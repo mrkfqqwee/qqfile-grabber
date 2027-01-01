@@ -1,0 +1,55 @@
+name: sync-v1-4-1
+on:
+  push:
+    paths:
+      - '.github/workflows/sync22.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify v1.4.1 artifacts
+        run: |
+          set -uo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          fail() {
+            msg="$1"
+            echo "SYNC22_ERROR: $msg"
+            mkdir -p .github/workflows
+            printf '%s\n' "$msg" > .sync_error.txt
+            git add .sync_error.txt
+            git commit -m "debug: sync22 failed" || true
+            git push origin HEAD:main || true
+            exit 1
+          }
+          mkdir -p /tmp/sync141
+          fetch() {
+            name="$1"; url="$2"; want="$3"
+            echo "== fetch $name"
+            code=$(curl -4 -sS -L --retry 3 --retry-delay 2 --retry-all-errors --connect-timeout 20 --max-time 240 -A "Mozilla/5.0" -o "/tmp/sync141/$name" -w "%{http_code}" "$url" 2>/tmp/sync141/curl.err) || fail "curl failed for $name url=$url err=$(head -c 400 /tmp/sync141/curl.err)"
+            echo "http=$code size=$(stat -c%s "/tmp/sync141/$name" 2>/dev/null || echo 0)"
+            [ "$code" = "200" ] || fail "HTTP $code for $name url=$url"
+            got=$(sha256sum "/tmp/sync141/$name" | awk '{print $1}')
+            [ "$got" = "$want" ] || fail "sha256 mismatch $name got=$got want=$want"
+          }
+          fetch "QQ群文件抓取器-v1.4.1.apk" "https://aka.doubaocdn.com/s/3mkWAyQpHG" "83bab100a1411ff7111f1ea79d8c5d72d3b5a76296f7b1ca99d7ce5992454d45"
+          fetch "QQ群文件抓取器-v1.4.1-source.zip" "https://aka.doubaocdn.com/s/DVl1pJrh5j" "9d0e14ac13255e8fbc6e36d2b047c1c25e8594378533954ecc678d7ac99ac62e"
+          fetch "使用说明.md" "https://aka.doubaocdn.com/s/fe1PhEWDUG" "3a22c88cb671230108f3b0dd70cbbc8026ef620a1e6e0325d89cce57a75a0372"
+          fetch "验证记录.md" "https://aka.doubaocdn.com/s/G0a6gbyaVb" "e40713cc1ba49ff2c83855ade0954c0634b64d5bdf45bfed9ee3abaaf2cd0a12"
+          cp "/tmp/sync141/QQ群文件抓取器-v1.4.1.apk" .
+          cp "/tmp/sync141/QQ群文件抓取器-v1.4.1-source.zip" .
+          cp "/tmp/sync141/使用说明.md" .
+          cp "/tmp/sync141/验证记录.md" .
+          rm -rf /tmp/sync141/unz && mkdir -p /tmp/sync141/unz
+          unzip -q "/tmp/sync141/QQ群文件抓取器-v1.4.1-source.zip" -d /tmp/sync141/unz
+          rm -rf module
+          cp -a "/tmp/sync141/unz/QQ群文件抓取器-v1.4.1/module" module
+          rm -f module/keystore.properties module/local.properties
+          find module \( -name "*.jks" -o -name "*.keystore" -o -name "*.iml" \) -delete
+          rm -f .github/workflows/sync*.yml
+          git add -A
+          git commit -m "release: v1.4.1 artifacts + module source"
+          git push origin HEAD:main
