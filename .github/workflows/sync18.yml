@@ -1,0 +1,60 @@
+name: sync-v1.3.3
+
+on:
+  push:
+    paths:
+      - '.github/workflows/sync18.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download and verify v1.3.3 artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/dl
+          curl -fL --retry 5 --retry-delay 3 --max-time 280 -o /tmp/dl/qqfile-grabber-v1.3.3.apk "https://aka.doubaocdn.com/s/UbBLYqSTLn"
+          curl -fL --retry 5 --retry-delay 3 --max-time 280 -o /tmp/dl/qqfile-grabber-v1.3.3-source.zip "https://aka.doubaocdn.com/s/rRVCPL9yGV"
+          curl -fL --retry 5 --retry-delay 3 --max-time 280 -o /tmp/dl/使用说明.md "https://aka.doubaocdn.com/s/aqgMBqVbg8"
+          curl -fL --retry 5 --retry-delay 3 --max-time 280 -o /tmp/dl/验证记录.md "https://aka.doubaocdn.com/s/BK1DJqRUde"
+          echo "0a2882ea973f5d09930324e1b0e1be433c49f75f45d25aaf12582e955b988e5a  /tmp/dl/qqfile-grabber-v1.3.3.apk" | sha256sum -c -
+          echo "ae95c2fc477417e618fa8522cfc76e7fbf22fd76ff29e61621f58aadef306974  /tmp/dl/qqfile-grabber-v1.3.3-source.zip" | sha256sum -c -
+          echo "0fc895ce490319865dd59bf14647eb45a0ad30402e0bdf72c6bcf5515fcc5c1b  /tmp/dl/使用说明.md" | sha256sum -c -
+          echo "8556743dd61edfe7c28e90d4d8b03254ab2393604610c02883953e1ac672b2a7  /tmp/dl/验证记录.md" | sha256sum -c -
+          cp /tmp/dl/qqfile-grabber-v1.3.3.apk "./QQ群文件抓取器-v1.3.3.apk"
+          cp /tmp/dl/qqfile-grabber-v1.3.3-source.zip "./QQ群文件抓取器-v1.3.3-source.zip"
+          cp "/tmp/dl/使用说明.md" "./使用说明.md"
+          cp "/tmp/dl/验证记录.md" "./验证记录.md"
+
+      - name: Replace module source tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/unz && mkdir -p /tmp/unz
+          unzip -q "/tmp/dl/qqfile-grabber-v1.3.3-source.zip" -d /tmp/unz
+          SRC="/tmp/unz/QQ群文件抓取器-v1.3.3"
+          test -d "$SRC/module"
+          rm -rf ./module
+          cp -a "$SRC/module" ./module
+          rm -rf ./module/.gradle ./module/.kotlin ./module/build ./module/app/build
+          rm -rf ./module/keystore ./module/keystore.properties ./module/local.properties
+          find ./module -name "*.iml" -delete
+
+      - name: Remove self workflow and push
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f .github/workflows/sync*.yml
+          rmdir .github/workflows .github 2>/dev/null || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "release: v1.3.3 同步 APK、源码 ZIP、使用说明、验证记录与 module 源码" || echo "no changes"
+          git push origin HEAD:main
