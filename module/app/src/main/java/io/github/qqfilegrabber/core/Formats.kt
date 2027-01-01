@@ -108,4 +108,12 @@ object Formats {
             SimpleDateFormat("yyyy-MM", Locale.US).format(Date(uploadTimeSec * 1000L))
         }.getOrDefault("未知时间")
     }
+
+    /**
+     * 文本类文件（清单 CSV / 运行日志 TXT）写到 MediaStore 时用的 MIME（v1.1.1 修复）：
+     * `.csv`（不分大小写）→ `text/csv`，其余（`.txt` 日志等）→ `text/plain`。
+     * 之前 writeText 的 MediaStore 分支固定写死 `text/csv`，导出的日志文件也被标成 CSV。
+     */
+    fun textMimeOf(fileName: String): String =
+        if (fileName.endsWith(".csv", ignoreCase = true)) "text/csv" else "text/plain"
 }

@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.1.0"
+    const val VERSION = "1.1.1"
 
     private val started = AtomicBoolean(false)
 
@@ -45,10 +45,11 @@ object GrabServer {
 
     private fun runLoop() {
         while (true) {
+            var server: ServerSocket? = null
             try {
                 // v1.0.9：SO_REUSEADDR 必须在 bind 之前设置（原来在 ServerSocket(PORT) 构造之后才设，是空操作），
                 // 否则 QQ 重启后旧连接的 TIME_WAIT 会让 38471 端口短时间绑不上
-                val server = ServerSocket()
+                server = ServerSocket()
                 server.reuseAddress = true
                 server.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT), 16)
                 GrabLog.i("控制端口已启动：127.0.0.1:$PORT")
@@ -58,6 +59,9 @@ object GrabServer {
                 }
             } catch (t: Throwable) {
                 GrabLog.w("控制端口异常：${t.javaClass.simpleName} ${t.message}，2 秒后重试")
+                // v1.1.1：异常退出时先关掉旧 ServerSocket，否则它一直占着 38471 端口，
+                // 下一轮重新 bind 同端口必抛 BindException → 控制端口永久起不来
+                runCatching { server?.close() }
                 try {
                     Thread.sleep(2000)
                 } catch (_: InterruptedException) {

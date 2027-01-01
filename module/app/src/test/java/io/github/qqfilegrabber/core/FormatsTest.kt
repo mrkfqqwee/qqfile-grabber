@@ -82,4 +82,14 @@ class FormatsTest {
         assertEquals("未知时间", Formats.monthOf(0))
         assertEquals("未知时间", Formats.monthOf(-5))
     }
+
+    // ---------- v1.1.1：文本类附件写入 MediaStore 的 MIME ----------
+
+    @Test
+    fun textMimeOf_csvIsCsv_otherTextIsPlain() {
+        assertEquals("text/csv", Formats.textMimeOf("清单_20270102_010203.csv"))
+        assertEquals("text/csv", Formats.textMimeOf("SCAN.CSV"))
+        assertEquals("text/plain", Formats.textMimeOf("日志_20270102_010203.txt"))
+        assertEquals("text/plain", Formats.textMimeOf("README"))
+    }
 }

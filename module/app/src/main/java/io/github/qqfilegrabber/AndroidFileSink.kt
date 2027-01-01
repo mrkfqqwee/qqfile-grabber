@@ -6,6 +6,8 @@ import android.os.Environment
 import android.provider.MediaStore
 import io.github.qqfilegrabber.core.DownloadTask
 import io.github.qqfilegrabber.core.FileSink
+import io.github.qqfilegrabber.core.Formats
+import io.github.qqfilegrabber.core.LedgerPolicy
 import java.io.File
 
 /**
@@ -61,7 +63,13 @@ class AndroidFileSink(private val ctx: Context) : FileSink {
     private fun directPart(task: DownloadTask): File = File(directRoot, task.relDir + "/" + task.fileName + ".part")
 
     override fun exists(task: DownloadTask): Boolean {
-        if (prefs.contains(key(task.match.fileId))) return true
+        val recorded = prefs.getString(key(task.match.fileId), null)
+        if (recorded != null) {
+            if (mode == Mode.MEDIASTORE) return true
+            // v1.1.1：直写/应用外部目录模式下还要确认台账里记的文件真的还在；
+            // 用户手删/移走下载目录里的文件后不能再误判「已下载」跳过，要重新下回来
+            if (LedgerPolicy.recordedPresent(recorded) { p -> File(p).isFile }) return true
+        }
         return when (mode) {
             Mode.MEDIASTORE -> false
             else -> {
@@ -197,7 +205,8 @@ class AndroidFileSink(private val ctx: Context) : FileSink {
                 val relDir = "Download/QQ群文件抓取器/" + relPath.substringBeforeLast('/', "")
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                    put(MediaStore.MediaColumns.MIME_TYPE, "text/csv")
+                    // v1.1.1：按扩展名给 MIME——清单 .csv → text/csv，导出日志 .txt → text/plain（之前固定 text/csv）
+                    put(MediaStore.MediaColumns.MIME_TYPE, Formats.textMimeOf(name))
                     put(MediaStore.MediaColumns.RELATIVE_PATH, relDir)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }

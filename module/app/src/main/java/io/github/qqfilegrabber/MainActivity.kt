@@ -58,6 +58,10 @@ class MainActivity : Activity() {
 
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
+    // v1.1.1：状态轮询、批量查群名各用独立线程——之前都挤在 io 一条线程上，
+    // 批量查群名（几十个群号可能跑几十秒）或刷新群列表（最长 12 秒）会把状态轮询/按钮响应全堵在后面，界面看着像死机
+    private val pollIo = Executors.newSingleThreadExecutor()
+    private val resolveIo = Executors.newSingleThreadExecutor()
     private var destroyed = false
     private var connected = false
     private var busy = false
@@ -147,6 +151,8 @@ class MainActivity : Activity() {
         destroyed = true
         main.removeCallbacks(pollRunnable)
         io.shutdownNow()
+        pollIo.shutdownNow()
+        resolveIo.shutdownNow()
         super.onDestroy()
     }
 
@@ -508,7 +514,10 @@ class MainActivity : Activity() {
             sendJob("grab", cfg)
         }
         btnStop.setOnClickListener {
-            ioExec { ProtocolClient.call(JSONObject().put("cmd", "stop"), 2000) }
+            // v1.1.1：停止请求单独起线程直发，不排在 io 上（刷新群列表/导出清单等慢请求可能占着 io 十几秒）
+            if (!destroyed) {
+                Thread({ ProtocolClient.call(JSONObject().put("cmd", "stop"), 2000) }, "qqgrab-ui-stop").apply { isDaemon = true }.start()
+            }
             toast("正在停止…")
         }
         tvScanSummary = TextView(this).apply {
@@ -1081,11 +1090,19 @@ class MainActivity : Activity() {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
-    /** 页面销毁后单线程池已 shutdown：再 submit 会抛 RejectedExecutionException，统一走这里兜底（v1.0.9）。 */
-    private fun ioExec(block: () -> Unit) {
+    /** 页面销毁后线程池已 shutdown：再 submit 会抛 RejectedExecutionException，统一走这里兜底（v1.0.9）。 */
+    private fun ioExec(block: () -> Unit) = execOn(io, block)
+
+    /** v1.1.1：状态轮询专用线程（不和任何用户操作互相排队）。 */
+    private fun pollExec(block: () -> Unit) = execOn(pollIo, block)
+
+    /** v1.1.1：批量查群名专用线程。 */
+    private fun resolveExec(block: () -> Unit) = execOn(resolveIo, block)
+
+    private fun execOn(exec: java.util.concurrent.ExecutorService, block: () -> Unit) {
         if (destroyed) return
         try {
-            io.execute(block)
+            exec.execute(block)
         } catch (_: java.util.concurrent.RejectedExecutionException) {
         }
     }
@@ -1121,8 +1138,11 @@ class MainActivity : Activity() {
             for (code in groupChecked) {
                 if (groupsAll.none { it.code == code }) groupsAll.add(GroupItem(code, "", ""))
             }
+            // v1.1.1：勾选了但还没有名字的占位群（手动加过 / 之前查询失败），列表加载完后顺手再查一次群名
+            val needNames = groupsAll.filter { it.name.isBlank() && it.remark.isBlank() && groupChecked.contains(it.code) }.map { it.code }
             tvHint.text = "已加载 ${groupsAll.size} 个群（来源：${r.optString("source")}）。在下面列表勾选一个或多个群（可搜索过滤，点「全选」一键勾上当前列表；长按某个群可星标为常用群，★ 的排最前），也可以手动输入一个或多个群号添加。"
             applyGroupFilter()
+            if (needNames.isNotEmpty()) resolveGroupNames(needNames)
         }
     }
 
@@ -1289,26 +1309,36 @@ class MainActivity : Activity() {
             return
         }
         val needNames = ArrayList<Long>()
+        val added = ArrayList<GroupItem>()
         for (code in codes) {
-            if (groupsAll.none { it.code == code }) {
-                groupsAll.add(0, GroupItem(code, "", ""))
+            val existing = groupsAll.firstOrNull { it.code == code }
+            if (existing == null) {
+                added.add(GroupItem(code, "", ""))
+                needNames.add(code)
+            } else if (existing.name.isBlank() && existing.remark.isBlank()) {
+                // v1.1.1：之前没查到名字的占位群，这次顺手再查一次
                 needNames.add(code)
             }
             groupChecked.add(code)
         }
+        // v1.1.1：按输入顺序整体放到最前面（之前逐个 add(0) 会把用户输入的顺序倒过来）
+        if (added.isNotEmpty()) groupsAll.addAll(0, added)
         etManual.setText("")
         applyGroupFilter()
         updateSelectedText()
-        val suffix = if (needNames.isNotEmpty()) "（正在查群名…）" else ""
-        toast("已添加并勾选 ${codes.size} 个群$suffix")
+        val parts = ArrayList<String>()
+        if (added.isNotEmpty()) parts.add("新增 ${added.size} 个")
+        if (needNames.isNotEmpty()) parts.add("正在查群名…")
+        val suffix = if (parts.isEmpty()) "" else "（${parts.joinToString("，")}）"
+        toast("已勾选 ${codes.size} 个群$suffix")
         if (needNames.isNotEmpty()) resolveGroupNames(needNames)
     }
 
-    /** 批量查群名（v1.1.0）：后台单线程逐个问 QQ 进程，查到一个更新一个列表项。 */
+    /** 批量查群名（v1.1.0）：后台单线程逐个问 QQ 进程，查到一个更新一个列表项（v1.1.1 起走独立 resolveIo，不堵状态轮询）。 */
     private fun resolveGroupNames(codes: List<Long>) {
-        ioExec {
+        resolveExec {
             for (code in codes) {
-                if (destroyed) return@ioExec
+                if (destroyed) return@resolveExec
                 val r = ProtocolClient.call(JSONObject().put("cmd", "resolveGroup").put("code", code.toString()), 5000)
                 val name = r?.optString("name", "").orEmpty()
                 if (name.isNotBlank()) {
@@ -1455,7 +1485,7 @@ class MainActivity : Activity() {
 
     private fun pollOnce() {
         if (destroyed) return
-        ioExec {
+        pollExec {
             val st = ProtocolClient.call(JSONObject().put("cmd", "status"), 2500)
             main.post {
                 if (!destroyed) {

@@ -280,44 +280,61 @@ object GrabController {
             state = if (cancelled) "cancelled" else "done"
 
             // 写下载清单 CSV（UTF-8 BOM）：每个群写到自己群目录下的一份
-            runCatching {
-                val rows = tasks.map { t ->
-                    val ok = rawSink.exists(t)
-                    ManifestRow(
-                        name = t.match.name,
-                        size = t.match.size,
-                        uploader = t.match.uploader,
-                        uploadTimeSec = t.match.uploadTimeSec,
-                        folderPath = t.match.folderPath,
-                        category = t.match.category.label,
-                        localPath = rawSink.donePath(t.match.fileId) ?: if (ok) rawSink.finalPath(t) else "",
-                        md5 = t.match.md5,
-                        fileId = t.match.fileId,
-                        status = if (ok) "已完成" else if (cancelled) "已取消" else "失败",
-                        error = snapshot.errors.firstOrNull { it.startsWith(t.match.name + ":") }?.substringAfter(": ").orEmpty(),
-                    )
-                }
-                val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-                val byGroup = tasks.indices.groupBy { i ->
-                    val m = tasks[i].match
-                    val gCode = if (m.groupCode > 0L) m.groupCode else cfg.groupCode
-                    val gName = m.groupName.ifBlank { "群" }
-                    gCode to gName
-                }
-                for ((gk, idxs) in byGroup) {
-                    val groupDir = Formats.groupDirName(gk.second, gk.first)
-                    rawSink.writeText("$groupDir/清单_$ts.csv", ManifestCsv.toCsv(idxs.map { rows[it] }))?.let {
-                        GrabLog.i("下载清单已写入：$it")
-                    }
-                }
-            }
+            writeDownloadManifest(rawSink, tasks, snapshot.errors, cancelled, cfg, "清单", "下载清单已写入")
             GrabLog.i("下载结束：完成 ${snapshot.done}，跳过 ${snapshot.skipped}，失败 ${snapshot.failed}")
         } catch (t: Throwable) {
             lastError = "${t.javaClass.simpleName}: ${t.message}"
             GrabLog.w("任务异常：$lastError")
             if (state == "scanning") scan = scan.copy(state = "error", errors = scan.errors + lastError)
-            if (state == "downloading") download = download.copy(state = "error")
+            // v1.1.1：出错时把「正在下载」也清掉，界面不再挂着已经停掉的线程名
+            if (state == "downloading") download = download.copy(state = "error", current = emptyList())
             state = "error"
+        }
+    }
+
+    /**
+     * 写下载清单 CSV（UTF-8 BOM）：每个群写到自己的群目录下 `<filePrefix>_<时间>.csv`（v1.1.1 从 runJob 抽出，
+     * runJob 传「清单」，runRetry 传「清单_重试」——之前重试下载完不写清单，失败项补下成功后旧清单里还永远写着「失败」）。
+     */
+    private fun writeDownloadManifest(
+        rawSink: AndroidFileSink,
+        tasks: List<DownloadTask>,
+        errors: List<String>,
+        cancelled: Boolean,
+        cfg: ScanConfig,
+        filePrefix: String,
+        logLabel: String,
+    ) {
+        runCatching {
+            val rows = tasks.map { t ->
+                val ok = rawSink.exists(t)
+                ManifestRow(
+                    name = t.match.name,
+                    size = t.match.size,
+                    uploader = t.match.uploader,
+                    uploadTimeSec = t.match.uploadTimeSec,
+                    folderPath = t.match.folderPath,
+                    category = t.match.category.label,
+                    localPath = rawSink.donePath(t.match.fileId) ?: if (ok) rawSink.finalPath(t) else "",
+                    md5 = t.match.md5,
+                    fileId = t.match.fileId,
+                    status = if (ok) "已完成" else if (cancelled) "已取消" else "失败",
+                    error = errors.firstOrNull { it.startsWith(t.match.name + ":") }?.substringAfter(": ").orEmpty(),
+                )
+            }
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val byGroup = tasks.indices.groupBy { i ->
+                val m = tasks[i].match
+                val gCode = if (m.groupCode > 0L) m.groupCode else cfg.groupCode
+                val gName = m.groupName.ifBlank { "群" }
+                gCode to gName
+            }
+            for ((gk, idxs) in byGroup) {
+                val groupDir = Formats.groupDirName(gk.second, gk.first)
+                rawSink.writeText("$groupDir/${filePrefix}_$ts.csv", ManifestCsv.toCsv(idxs.map { rows[it] }))?.let {
+                    GrabLog.i("$logLabel：$it")
+                }
+            }
         }
     }
 
@@ -446,11 +463,13 @@ object GrabController {
                 errors = snapshot.errors,
             )
             state = if (cancelled) "cancelled" else "done"
+            // v1.1.1：重试也写一份清单（清单_重试_时间.csv），把失败/已取消/已完成的最新状态记下来
+            writeDownloadManifest(sink, tasks, snapshot.errors, cancelled, cfg, "清单_重试", "重试清单已写入")
             GrabLog.i("重试结束：完成 ${snapshot.done}，跳过 ${snapshot.skipped}，失败 ${snapshot.failed}")
         } catch (t: Throwable) {
             lastError = "${t.javaClass.simpleName}: ${t.message}"
             GrabLog.w("重试异常：$lastError")
-            download = download.copy(state = "error")
+            download = download.copy(state = "error", current = emptyList())
             state = "error"
         }
     }
