@@ -1,0 +1,41 @@
+name: sync-v1.3.1
+on:
+  push:
+    paths:
+      - .github/workflows/sync15.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download artifacts
+        run: |
+          set -e
+          curl -fL --retry 3 --max-time 280 -o /tmp/qfg.apk "https://aka.doubaocdn.com/s/AoQIiUqfcU"
+          curl -fL --retry 3 --max-time 280 -o /tmp/qfg.zip "https://aka.doubaocdn.com/s/OHZpK9rrUt"
+          echo "90f761de69117407983d4cb30f0913502168d9801b426f393d5bf3273a2005c7  /tmp/qfg.apk" | sha256sum -c -
+          echo "70fb6519a58873aaf5e9b0cb265fc4ef4c43158bd099806d50666838ebb4221c  /tmp/qfg.zip" | sha256sum -c -
+      - name: Unpack and clean
+        run: |
+          set -e
+          rm -rf /tmp/qfg_src && mkdir -p /tmp/qfg_src
+          unzip -q /tmp/qfg.zip -d /tmp/qfg_src
+          cp -f /tmp/qfg.apk "QQ群文件抓取器-v1.3.1.apk"
+          cp -f "/tmp/qfg_src/QQ群文件抓取器-v1.3.1/使用说明.md" ./使用说明.md
+          cp -f "/tmp/qfg_src/QQ群文件抓取器-v1.3.1/验证记录.md" ./验证记录.md
+          rm -rf module
+          cp -a "/tmp/qfg_src/QQ群文件抓取器-v1.3.1/module" ./module
+          rm -rf module/.gradle module/.kotlin module/build module/app/build module/keystore module/keystore.properties module/local.properties
+          find module -name "*.iml" -delete
+          rm -f .github/workflows/sync*.yml
+          rmdir .github/workflows .github 2>/dev/null || true
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "sync: v1.3.1 全量源码+APK+文档" || echo "nothing to commit"
+          git push origin HEAD:main
