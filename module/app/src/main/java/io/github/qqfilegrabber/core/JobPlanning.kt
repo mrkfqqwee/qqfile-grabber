@@ -117,4 +117,16 @@ object JobPlanner {
      */
     fun retryPending(tasks: List<DownloadTask>, isDone: (DownloadTask) -> Boolean): List<DownloadTask> =
         tasks.filter { !isDone(it) }
+
+    /**
+     * 重试失败项（v1.3.3）：[failedIds] 是上一次下载快照里失败项的 fileId 集合。
+     * 这些文件哪怕旧文件还在盘上（开了「强制重新下载」覆盖失败时很常见）也必须重试；
+     * 其余任务按 [isDone] 判断是否已经在本地（已完成/跳过）。保持原任务顺序。
+     */
+    fun retryPending(
+        tasks: List<DownloadTask>,
+        failedIds: Set<String>,
+        isDone: (DownloadTask) -> Boolean,
+    ): List<DownloadTask> =
+        tasks.filter { it.match.fileId in failedIds || !isDone(it) }
 }

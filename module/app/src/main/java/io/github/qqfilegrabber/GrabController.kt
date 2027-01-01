@@ -103,6 +103,10 @@ object GrabController {
     @Volatile
     private var lastGrabConfig: ScanConfig? = null
 
+    /** v1.3.3：上一次下载/重试快照里的失败 fileId 集合——「强制重新下载」时失败项的旧文件还在盘上，不能只靠 exists 判断。 */
+    @Volatile
+    private var lastFailedIds: Set<String> = emptySet()
+
     private val cancelFlag = AtomicBoolean(false)
     private val jobLock = Any()
     private var jobThread: Thread? = null
@@ -268,6 +272,7 @@ object GrabController {
             if (cfg.forceRedownload) GrabLog.i("强制重新下载已开启：已下载过的文件也会重新下一遍")
             lastTasks = tasks
             lastGrabConfig = cfg
+            lastFailedIds = emptySet()
             // v1.2.1：空间检查只算真正要写盘的任务——本地已有、队列里会直接跳过的任务不占新空间。
             // 之前把跳过的也算进去，已经下过大半再重抓时会被误判「存储空间不足」直接中止。
             val needBytes = JobPlanner.downloadBytes(tasks) { sink.exists(it) }
@@ -310,6 +315,7 @@ object GrabController {
 
             val backend = QqDownloadBackend(api, cfg.groupCode, cfg.speedLimitKbps.coerceAtLeast(0).toLong() * 1024L)
             val snapshot = runDownloads(tasks, sink, backend, cfg)
+            lastFailedIds = snapshot.failures.mapTo(HashSet()) { it.fileId }
             val cancelled = cancelFlag.get()
             download = download.copy(
                 state = if (cancelled) "cancelled" else "done",
@@ -352,15 +358,10 @@ object GrabController {
         val maxRounds = cfg.autoRetry.coerceIn(0, 3)
         var pending = tasks
         var round = 0
-        var accDone = 0
-        var accSkipped = 0
-        var accBytes = 0L
         var last = DownloadSnapshot(total = tasks.size, bytesTotal = bytesTotalAll)
         while (true) {
             if (round > 0) GrabLog.i("自动重试第 $round / $maxRounds 轮：补下 ${pending.size} 个文件")
-            val baseDone = accDone
-            val baseSkipped = accSkipped
-            val baseBytes = accBytes
+            val base = last
             val snap = DownloadQueue.run(
                 tasks = pending,
                 backend = backend,
@@ -369,29 +370,18 @@ object GrabController {
                 isCancelled = { cancelFlag.get() },
                 onUpdate = { s ->
                     download = download.copy(
-                        done = baseDone + s.done,
+                        done = base.done + s.done,
                         failed = s.failed,
-                        skipped = baseSkipped + s.skipped,
+                        skipped = base.skipped + s.skipped,
                         bytesTotal = bytesTotalAll,
-                        bytesDone = baseBytes + s.bytesDone,
+                        bytesDone = base.bytesDone + s.bytesDone,
                         current = s.current,
                         errors = s.errors,
                     )
                 },
             )
-            accDone += snap.done
-            accSkipped += snap.skipped
-            accBytes += snap.bytesDone
-            last = DownloadSnapshot(
-                total = tasks.size,
-                done = accDone,
-                failed = snap.failed,
-                skipped = accSkipped,
-                bytesTotal = bytesTotalAll,
-                bytesDone = accBytes,
-                current = emptyList(),
-                errors = snap.errors,
-            )
+            // v1.3.3：用 mergeRound 合并，保留最后一轮的 failures（之前手动 new DownloadSnapshot 漏了它）
+            last = DownloadQueue.mergeRound(base, snap)
             if (cancelFlag.get() || snap.failed <= 0 || round >= maxRounds) break
             // v1.2.1：用队列同一个 sink 的 exists 判定（强制重新下载时 sink 是 ForceRedownloadSink，exists 恒 false）——
             // 之前用 rawSink.exists，强制重新下载时上一轮失败但旧文件还在的任务会被当成「已下好」跳过，根本不重试
@@ -413,7 +403,7 @@ object GrabController {
         failures: List<DownloadFailure>,
         cancelled: Boolean,
         cfg: ScanConfig,
-        filePrefix: String,
+        manifestPrefix: String,
         logLabel: String,
     ) {
         runCatching {
@@ -444,7 +434,7 @@ object GrabController {
             }
             for ((gk, idxs) in byGroup) {
                 val groupDir = Formats.groupDirName(gk.second, gk.first)
-                rawSink.writeText("$groupDir/${filePrefix}_$ts.csv", ManifestCsv.toCsv(idxs.map { rows[it] }))?.let {
+                rawSink.writeText("$groupDir/${manifestPrefix}_$ts.csv", ManifestCsv.toCsv(idxs.map { rows[it] }))?.let {
                     GrabLog.i("$logLabel：$it")
                 }
             }
@@ -460,11 +450,17 @@ object GrabController {
         cfg: ScanConfig,
     ) {
         if (!cfg.autoExportFailures || cancelled || failed <= 0 || errors.isEmpty()) return
-        runCatching {
+        try {
             val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            sink.writeText("失败清单_$ts.csv", FailureCsv.build(errors, System.currentTimeMillis()))?.let {
-                GrabLog.i("失败清单已自动导出：$it")
+            val path = sink.writeText("失败清单_$ts.csv", FailureCsv.build(errors, System.currentTimeMillis()))
+            if (path != null) {
+                GrabLog.i("失败清单已自动导出：$path")
+            } else {
+                GrabLog.w("失败清单自动导出失败：写文件返回空")
             }
+        } catch (t: Throwable) {
+            // v1.3.3：之前 runCatching 静默吞异常，自动导出失败时日志里什么都没写
+            GrabLog.w("失败清单自动导出异常：${t.javaClass.simpleName}: ${t.message}")
         }
     }
 
@@ -481,21 +477,8 @@ object GrabController {
             val relDir = Formats.relativeDir(gName, gCode, m.category, layout, m.uploader, m.uploadTimeSec, m.name, m.size)
             // v1.3.2：保存文件名前缀（支持 {群名} 占位）；非法字符/长度统一交给 fileName 清洗
             val rawName = Formats.prefixedFileName(cfg.filePrefix, gName, m.name)
-            var name = Formats.fileName(rawName, "file_${m.fileId.take(8)}")
-            val key = relDir + "/" + name.lowercase(Locale.ROOT)
-            if (!used.add(key)) {
-                val ext = FileClassifier.extensionOf(name)
-                val base = if (ext.isEmpty()) name else name.dropLast(ext.length + 1)
-                var i = 2
-                while (true) {
-                    val candidate = if (ext.isEmpty()) "$base($i)" else "$base($i).$ext"
-                    if (used.add(relDir + "/" + candidate.lowercase(Locale.ROOT))) {
-                        name = candidate
-                        break
-                    }
-                    i++
-                }
-            }
+            // v1.3.3：重名加 (2)/(3) 前先按 120 字上限截断基名，避免长文件名/带前缀文件名撑破上限
+            val name = Formats.uniqueFileName(rawName, "file_${m.fileId.take(8)}", relDir, used)
             out.add(DownloadTask(m, relDir, name))
         }
         return out
@@ -527,6 +510,8 @@ object GrabController {
     /**
      * 重试失败项（v1.1.0）：把上一次抓取里「现在本地还没有」的文件（上次失败 / 取消没下完的）再下一次。
      * 复用上次的任务清单与配置（并发数、群号、目录结构）；已完成/已跳过的不再动。
+     * v1.3.3：上一次快照里的失败 fileId（[lastFailedIds]）无论如何都会纳入重试——
+     * 「强制重新下载」覆盖失败时旧文件还在盘上，只看 exists 会把失败项误当成已完成。
      * @return 这次要重试的文件个数；已有任务在跑 / 没抓取记录 / 没有要补的 时抛 [IllegalStateException]
      */
     fun retryFailed(): Int {
@@ -537,7 +522,7 @@ object GrabController {
             if (prev.isEmpty() || cfg == null) throw IllegalStateException("还没有可重试的下载记录，请先抓取一次")
             val ctx = HostEnv.appContext ?: throw IllegalStateException("宿主 Context 未就绪")
             val sink = AndroidFileSink(ctx)
-            val pending = JobPlanner.retryPending(prev) { sink.exists(it) }
+            val pending = JobPlanner.retryPending(prev, lastFailedIds) { sink.exists(it) }
             if (pending.isEmpty()) throw IllegalStateException("上次的文件都已经下载好了，没有需要重试的")
             cancelFlag.set(false)
             lastError = ""
@@ -564,9 +549,12 @@ object GrabController {
             val pb = Pb(cl)
             val api = GroupFileApi(pb, OidbClient(pb))
             val ctx = HostEnv.appContext ?: throw IllegalStateException("宿主 Context 未就绪")
-            val sink = AndroidFileSink(ctx)
+            val rawSink = AndroidFileSink(ctx)
+            // v1.3.3：强制重新下载时，重试队列也要用 ForceRedownloadSink，否则旧文件还在的失败项会被下载队列当成「已存在」跳过
+            val sink: FileSink = if (cfg.forceRedownload) ForceRedownloadSink(rawSink) else rawSink
             val backend = QqDownloadBackend(api, cfg.groupCode, cfg.speedLimitKbps.coerceAtLeast(0).toLong() * 1024L)
             val snapshot = runDownloads(tasks, sink, backend, cfg)
+            lastFailedIds = snapshot.failures.mapTo(HashSet()) { it.fileId }
             val cancelled = cancelFlag.get()
             download = download.copy(
                 state = if (cancelled) "cancelled" else "done",
@@ -579,8 +567,8 @@ object GrabController {
             )
             state = if (cancelled) "cancelled" else "done"
             // v1.1.1：重试也写一份清单（清单_重试_时间.csv），把失败/已取消/已完成的最新状态记下来
-            writeDownloadManifest(sink, tasks, snapshot.failures, cancelled, cfg, "清单_重试", "重试清单已写入")
-            autoExportFailuresIfNeeded(sink, snapshot.errors, snapshot.failed, cancelled, cfg)
+            writeDownloadManifest(rawSink, tasks, snapshot.failures, cancelled, cfg, "清单_重试", "重试清单已写入")
+            autoExportFailuresIfNeeded(rawSink, snapshot.errors, snapshot.failed, cancelled, cfg)
             GrabLog.i("重试结束：完成 ${snapshot.done}，跳过 ${snapshot.skipped}，失败 ${snapshot.failed}")
         } catch (t: Throwable) {
             lastError = "${t.javaClass.simpleName}: ${t.message}"

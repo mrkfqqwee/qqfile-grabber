@@ -401,4 +401,52 @@ class DownloadQueueTest {
         assertFalse(ForceRedownloadSink(sink).exists(tasks[0]))
         assertEquals(sink.partFile(tasks[0]), ForceRedownloadSink(sink).partFile(tasks[0]))
     }
+
+    // ---------- v1.3.3：自动重试多轮快照合并 ----------
+
+    @Test
+    fun mergeRound_accumulatesDoneAndKeepsLastRoundFailures() {
+        val prev = DownloadSnapshot(
+            total = 3, done = 1, failed = 2, skipped = 1, bytesTotal = 300, bytesDone = 150,
+            errors = listOf("old.pdf: 旧错误"),
+            failures = listOf(DownloadFailure("old", "old.pdf", "旧错误")),
+        )
+        val round = DownloadSnapshot(
+            total = 1, done = 0, failed = 1, skipped = 0, bytesTotal = 50, bytesDone = 25,
+            current = listOf("同名.pdf"),
+            errors = listOf("同名.pdf: HTTP 404"),
+            failures = listOf(DownloadFailure("bad", "同名.pdf", "HTTP 404")),
+        )
+
+        val merged = DownloadQueue.mergeRound(prev, round)
+
+        assertEquals(3, merged.total)
+        assertEquals(1, merged.done)
+        assertEquals(1, merged.failed)
+        assertEquals(1, merged.skipped)
+        assertEquals(300L, merged.bytesTotal)
+        assertEquals(175L, merged.bytesDone)
+        assertTrue(merged.current.isEmpty())
+        assertEquals(listOf("同名.pdf: HTTP 404"), merged.errors)
+        // v1.3.1 按 fileId 对原因的关键字段：合并后不能丢
+        assertEquals(listOf(DownloadFailure("bad", "同名.pdf", "HTTP 404")), merged.failures)
+    }
+
+    @Test
+    fun mergeRound_zeroAutoRetry_preservesSingleRoundFailures() {
+        val round = DownloadSnapshot(
+            total = 2, done = 1, failed = 1, bytesTotal = 100, bytesDone = 60,
+            errors = listOf("b.pdf: timeout"),
+            failures = listOf(DownloadFailure("b", "b.pdf", "timeout")),
+        )
+
+        val merged = DownloadQueue.mergeRound(DownloadSnapshot(total = 2, bytesTotal = 100), round)
+
+        assertEquals(2, merged.total)
+        assertEquals(1, merged.done)
+        assertEquals(1, merged.failed)
+        assertEquals(100L, merged.bytesTotal)
+        assertEquals(60L, merged.bytesDone)
+        assertEquals(listOf(DownloadFailure("b", "b.pdf", "timeout")), merged.failures)
+    }
 }

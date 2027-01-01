@@ -123,6 +123,32 @@ object Formats {
     }
 
     /**
+     * 生成不重名的安全文件名（v1.3.3）：先用 [fileName] 清洗；如果 [relDir] 下的同名文件已经用过
+     * （[used] 里存 `目录/文件小写名`），自动在扩展名前加 `(2)`、`(3)`……
+     * 加序号前先按 120 字上限截断基名（<=12 位的扩展名保留），避免「已到 120 字的文件名 + (2)」撑破上限；
+     * 重名判断仍忽略大小写。
+     */
+    fun uniqueFileName(rawName: String?, fallback: String, relDir: String, used: MutableSet<String>): String {
+        fun keyOf(n: String): String = relDir + "/" + n.lowercase(Locale.ROOT)
+        val name = fileName(rawName, fallback)
+        if (used.add(keyOf(name))) return name
+        val ext = FileClassifier.extensionOf(name)
+        val keepExt = ext.isNotEmpty() && ext.length <= 12
+        val base = if (keepExt) name.dropLast(ext.length + 1) else name
+        val extPart = if (keepExt) ".$ext" else ""
+        var i = 2
+        while (true) {
+            val suffix = "($i)"
+            val maxBase = (120 - suffix.length - extPart.length).coerceAtLeast(1)
+            val cut = if (base.length > maxBase) base.substring(0, maxBase).trimEnd('.', ' ') else base
+            val head = cut.ifEmpty { "file" }
+            val candidate = head + suffix + extPart
+            if (used.add(keyOf(candidate))) return candidate
+            i++
+        }
+    }
+
+    /**
      * 保存文件名前缀（v1.3.2）：把前缀加在原文件名前面，支持 `{群名}` 占位（全角 `｛群名｝` 也认）。
      * 前缀为空（或只有空白）时原样返回；非法字符/长度由调用方随后交给 [fileName] 清洗。
      */

@@ -91,6 +91,9 @@ class MainActivity : Activity() {
     private lateinit var groupPresetRow: LinearLayout
     private var previewGroupsTotal = 1
     private var previewKey = ""
+    // v1.3.3：预览基础 key（任务号 + 扫描统计）与当前任务号；下载结束/切换「只看还没下载」都靠它重新拉预览
+    private var previewBaseKey = ""
+    private var currentJobId = 0L
     private var speedLastBytes = 0L
     private var speedLastAt = 0L
     private var speedBps = 0L
@@ -790,9 +793,11 @@ class MainActivity : Activity() {
         }
         cbPreviewUndone.setOnCheckedChangeListener { _, checked ->
             appPrefs().edit().putBoolean(KEY_PREVIEW_UNDONE, checked).apply()
-            if (::tvPreview.isInitialized && connected && previewKey.isNotEmpty() && !busy) {
-                previewKey = ""
-                loadPreview("toggle_${System.currentTimeMillis()}")
+            // v1.3.3：下载进行中也能立刻切「只看还没下载」；用稳定的 baseKey 记住当前结果，
+            // 下一次轮询不会因为临时 key 不同而重复请求；下载/重试结束由状态变化统一重拉
+            if (::tvPreview.isInitialized && connected && previewBaseKey.isNotEmpty() && lastState != "scanning") {
+                val key = "$previewBaseKey:undone=$checked"
+                if (key != previewKey) loadPreview(key)
             }
         }
         c5.addView(cbPreviewUndone)
@@ -1738,6 +1743,10 @@ class MainActivity : Activity() {
             cb.setOnCheckedChangeListener { _, checked ->
                 if (checked) groupChecked.add(g.code) else groupChecked.remove(g.code)
                 updateSelectedText()
+                // v1.3.3：「只看已勾选」开着时取消勾选，这一行要立刻从列表里消失
+                if (!checked && ::cbGroupOnlyChecked.isInitialized && cbGroupOnlyChecked.isChecked) {
+                    applyGroupFilter()
+                }
             }
             // v1.1.0：长按群星标 / 取消星标（常用群排在最前面）
             cb.setOnLongClickListener {
@@ -1748,34 +1757,40 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun emptyGroupsHint(): String {
+        val filtered = (::cbGroupOnlyChecked.isInitialized && cbGroupOnlyChecked.isChecked) ||
+            (::cbGroupOnlyFav.isInitialized && cbGroupOnlyFav.isChecked)
+        return if (filtered) "当前列表没有群：先取消「只看已勾选 / 只看星标」或清空搜索" else "列表里没有群：先点「刷新群列表」"
+    }
+
     private fun selectAllShownGroups() {
         if (groupsShown.isEmpty()) {
-            toast("列表里没有群：先点「刷新群列表」")
+            toast(emptyGroupsHint())
             return
         }
+        val n = groupsShown.size
         for (g in groupsShown) groupChecked.add(g.code)
-        rebuildGroupList()
-        updateSelectedText()
-        toast("已勾选当前列表的 ${groupsShown.size} 个群")
+        // v1.3.3：统一走 applyGroupFilter，按钮计数 / 空提示 / 「只看已勾选」列表一起刷新
+        applyGroupFilter()
+        toast("已勾选当前列表的 $n 个群")
     }
 
     private fun invertGroupSelection() {
         if (groupsShown.isEmpty()) {
-            toast("列表里没有群：先点「刷新群列表」")
+            toast(emptyGroupsHint())
             return
         }
+        val n = groupsShown.size
         for (g in groupsShown) {
             if (!groupChecked.remove(g.code)) groupChecked.add(g.code)
         }
-        rebuildGroupList()
-        updateSelectedText()
-        toast("已反选当前列表的 ${groupsShown.size} 个群")
+        applyGroupFilter()
+        toast("已反选当前列表的 $n 个群")
     }
 
     private fun clearGroupSelection() {
         groupChecked.clear()
-        rebuildGroupList()
-        updateSelectedText()
+        applyGroupFilter()
         toast("已取消全部勾选")
     }
 
@@ -2089,13 +2104,19 @@ class MainActivity : Activity() {
         tvConn.text = "● 已连接 QQ $ver · 账号 ${if (uin.isBlank()) "未知" else uin} · 模块 v${st.optString("version")}"
         tvConn.setTextColor(getColor(R.color.ok_green))
 
+        currentJobId = st.optLong("jobId", 0L)
         val state = st.optString("state")
         busy = state == "scanning" || state == "downloading"
         if (state != lastState) {
             lastState = state
+            // v1.3.3：任务状态一变（开扫/扫描完/下载中/下载完/取消/出错）都让预览失效重拉：
+            // 之前只在 scanning 清 key，下载完不会重拉，「只看还没下载」和〔已下载〕标记会停在旧结果
+            previewKey = ""
             if (state == "scanning") {
-                previewKey = ""
+                previewBaseKey = ""
                 tvPreview.text = "扫描中，完成后显示命中预览…"
+            } else if (state == "idle") {
+                previewBaseKey = ""
             }
         }
         updateButtons()
@@ -2192,15 +2213,19 @@ class MainActivity : Activity() {
                     if (errs.length() > 3) sb.append(" …共 ${errs.length()} 条")
                 }
                 tvScanSummary.text = sb.toString()
-                val key = "${scan.optString("groupCode")}:$groupsTotal:$matched:$matchedBytes:$folders:$files"
+                // v1.3.3：baseKey 带任务号防两次统计完全相同的任务不刷新；预览 key 再带「只看还没下载」维度
+                previewBaseKey = "$currentJobId:${scan.optString("groupCode")}:$groupsTotal:$matched:$matchedBytes:$folders:$files"
+                val key = "$previewBaseKey:undone=${cbPreviewUndone.isChecked}"
                 if (key != previewKey) loadPreview(key)
                 if (overall == "done" && (matched == 0)) tvPreview.text = "（没有符合条件的文件）"
             }
             "cancelled" -> {
+                previewBaseKey = ""
                 val extra = if (groupsTotal > 1) "（已完成 $groupsDone / $groupsTotal 个群）" else ""
                 tvScanSummary.text = "扫描已取消：已扫目录 $folders · 已读文件 $files · 已命中 $matched$extra"
             }
             "error" -> {
+                previewBaseKey = ""
                 tvScanSummary.text = "扫描出错：${scan.optJSONArray("errors")?.optString(0) ?: "未知错误"}"
             }
             else -> {
@@ -2290,6 +2315,8 @@ class MainActivity : Activity() {
             )
             main.post {
                 if (destroyed) return@post
+                // v1.3.3：切开关/换任务后旧请求才回来时丢弃，别覆盖新预览
+                if (previewKey != key) return@post
                 if (r == null || !r.optBoolean("ok")) {
                     tvPreview.text = "预览加载失败"
                     return@post

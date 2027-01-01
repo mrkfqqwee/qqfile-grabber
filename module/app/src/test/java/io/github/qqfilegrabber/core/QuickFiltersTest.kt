@@ -17,7 +17,11 @@ class QuickFiltersTest {
         // 「不限」两个框都空
         assertEquals("", QuickFilters.sizePreset("all")!!.minMb)
         assertEquals("", QuickFilters.sizePreset("all")!!.maxMb)
-        // 档位边界：小于1MB / 1~10MB / 10~100MB / 100MB以上
+        // 标签按输入框含边界写（v1.3.3 修正）：1MB及以下 / 1~10MB / 10~100MB / 100MB及以上
+        assertEquals(
+            listOf("不限", "1MB及以下", "1~10MB", "10~100MB", "100MB及以上"),
+            list.map { it.label },
+        )
         assertEquals("", QuickFilters.sizePreset("small")!!.minMb)
         assertEquals("1", QuickFilters.sizePreset("small")!!.maxMb)
         assertEquals("1", QuickFilters.sizePreset("medium")!!.minMb)

@@ -186,4 +186,43 @@ class FormatsTest {
         // 群名为空：{群名} 替成空串，前缀仍拼上
         assertEquals("_a.pdf", Formats.prefixedFileName("{群名}_", "", "a.pdf"))
     }
+
+    // ---------- v1.3.3：重名文件名在 120 字上限内加序号 ----------
+
+    @Test
+    fun uniqueFileName_appendsSuffix_andAvoidsCaseInsensitiveDuplicates() {
+        val used = HashSet<String>()
+        assertEquals("a.pdf", Formats.uniqueFileName("a.pdf", "fb", "群_1/文档", used))
+        // 同目录大小写不同也算重名；加序号后基名保留本次大小写、扩展名按小写
+        assertEquals("A(2).pdf", Formats.uniqueFileName("A.PDF", "fb", "群_1/文档", used))
+        assertEquals("a(3).pdf", Formats.uniqueFileName("a.pdf", "fb", "群_1/文档", used))
+        // 不同目录互不影响
+        assertEquals("a.pdf", Formats.uniqueFileName("a.pdf", "fb", "群_1/图片", used))
+        // fallback 名也走同样查重
+        val used2 = HashSet<String>()
+        assertEquals("fb", Formats.uniqueFileName("  ", "fb", "d", used2))
+        assertEquals("fb(2)", Formats.uniqueFileName("...", "fb", "d", used2))
+    }
+
+    @Test
+    fun uniqueFileName_longNames_stayWithin120CharsAndKeepExtension() {
+        val used = HashSet<String>()
+        val long = "a".repeat(118) + ".pdf"
+        val first = Formats.uniqueFileName(long, "fb", "群_1/文档", used)
+        assertEquals(120, first.length)
+        assertTrue(first.endsWith(".pdf"))
+        val second = Formats.uniqueFileName(long, "fb", "群_1/文档", used)
+        assertEquals(120, second.length)
+        assertTrue(second.endsWith("(2).pdf"))
+        val third = Formats.uniqueFileName(long, "fb", "群_1/文档", used)
+        assertEquals(120, third.length)
+        assertTrue(third.endsWith("(3).pdf"))
+        // 没扩展名的 120 字长名也不能超长
+        val longNoExt = "b".repeat(125)
+        val n1 = Formats.uniqueFileName(longNoExt, "fb", "群_1/文档", used)
+        assertEquals(120, n1.length)
+        val n2 = Formats.uniqueFileName(longNoExt, "fb", "群_1/文档", used)
+        assertEquals(120, n2.length)
+        assertTrue(n2.endsWith("(2)"))
+    }
 }

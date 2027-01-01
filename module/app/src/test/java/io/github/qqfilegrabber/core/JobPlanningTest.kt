@@ -220,4 +220,29 @@ class JobPlanningTest {
         assertEquals("按文件夹", SortMode.labelOf("path"))
         assertTrue(SortMode.KEYS.contains("path"))
     }
+
+    // ---------- v1.3.3：重试失败项 + 强制重新下载 ----------
+
+    @Test
+    fun retryPending_withFailedIds_keepsFailedOldFiles_andOnlyThose() {
+        val a = task(m("a", 10))
+        val b = task(m("b", 10))
+        val c = task(m("c", 10))
+        // 三个旧文件都还在盘上（exists 全 true）：只强制重试上次失败快照里的 b
+        val pending = JobPlanner.retryPending(listOf(a, b, c), setOf("b")) { true }
+        assertEquals(listOf("b"), pending.map { it.match.fileId })
+    }
+
+    @Test
+    fun retryPending_withoutFailedIds_keepsOldBehavior() {
+        val a = task(m("a", 10))
+        val b = task(m("b", 10))
+        val c = task(m("c", 10))
+        // a 本地已有（完成/跳过），b、c 本地没有（失败/取消）→ 只补 b、c
+        val pending = JobPlanner.retryPending(listOf(a, b, c)) { it.match.fileId == "a" }
+        assertEquals(listOf("b", "c"), pending.map { it.match.fileId })
+        // 失败集合里的 + 本地没有的都保留，顺序不变
+        val both = JobPlanner.retryPending(listOf(a, b, c), setOf("a")) { it.match.fileId != "b" }
+        assertEquals(listOf("a", "b"), both.map { it.match.fileId })
+    }
 }

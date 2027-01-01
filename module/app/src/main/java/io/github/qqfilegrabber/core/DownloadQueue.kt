@@ -89,6 +89,26 @@ data class DownloadSnapshot(
  * - 支持取消（每处理一个任务/每个分块回调前检查 [isCancelled]）。
  */
 object DownloadQueue {
+    /**
+     * 合并「自动重试多轮」的下载快照（v1.3.3 修复）：
+     * - done / skipped / bytesDone 在上一轮基础上累加；
+     * - failed / errors / failures 取本轮（也就是最后一轮）的结果；
+     * - total / bytesTotal 保持原任务总量。
+     * 之前 GrabController.runDownloads 手动拼 DownloadSnapshot 时漏传了 failures，
+     * 导致下载清单按 fileId 对失败原因时拿到空列表、清单「错误原因」列全空。
+     */
+    fun mergeRound(previous: DownloadSnapshot, round: DownloadSnapshot): DownloadSnapshot = DownloadSnapshot(
+        total = previous.total,
+        done = previous.done + round.done,
+        failed = round.failed,
+        skipped = previous.skipped + round.skipped,
+        bytesTotal = previous.bytesTotal,
+        bytesDone = previous.bytesDone + round.bytesDone,
+        current = emptyList(),
+        errors = round.errors,
+        failures = round.failures,
+    )
+
     fun run(
         tasks: List<DownloadTask>,
         backend: DownloadBackend,
