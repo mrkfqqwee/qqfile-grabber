@@ -177,6 +177,51 @@ class GroupBatchTest {
 
     // ---------- v1.0.8：maxResults 所有群合计 ----------
 
+    // ---------- 只抓新文件过滤后重算各群统计（v1.2.1） ----------
+
+    private fun match(id: String, groupCode: Long, groupName: String, size: Long = 10) = MatchEntry(
+        fileId = id,
+        name = "$id.pdf",
+        folderPath = "",
+        category = FileCategory.DOC,
+        size = size,
+        busId = 102,
+        uploader = "u",
+        uploadTimeSec = now,
+        md5 = "",
+        groupCode = groupCode,
+        groupName = groupName,
+    )
+
+    @Test
+    fun recountStats_usesFilteredMatchesPerGroup() {
+        val stats = listOf(
+            GroupStat(code = 111L, name = "群A", folders = 3, files = 9, matched = 5, matchedBytes = 500, errors = 1, ok = false),
+            GroupStat(code = 222L, name = "群B", folders = 2, files = 4, matched = 2, matchedBytes = 200, errors = 0, ok = true),
+        )
+        // 只抓新文件：群A 只剩 2 个（30+70），群B 全被剔除 → 命中 0
+        val kept = listOf(match("a1", 111L, "群A", 30), match("a2", 111L, "群A", 70))
+        val r = GroupBatch.recountStats(stats, kept)
+        assertEquals(2, r.size)
+        assertEquals(2, r[0].matched)
+        assertEquals(100L, r[0].matchedBytes)
+        // 其余扫描统计原样保留
+        assertEquals(3, r[0].folders)
+        assertEquals(9, r[0].files)
+        assertEquals(1, r[0].errors)
+        assertFalse(r[0].ok)
+        assertEquals(0, r[1].matched)
+        assertEquals(0L, r[1].matchedBytes)
+        assertEquals(2, r[1].folders)
+        assertEquals(4, r[1].files)
+        assertTrue(r[1].ok)
+        // 一个都没剩：所有群命中归零，统计条数不变
+        val none = GroupBatch.recountStats(stats, emptyList())
+        assertTrue(none.all { it.matched == 0 && it.matchedBytes == 0L })
+        // 空统计原样返回
+        assertTrue(GroupBatch.recountStats(emptyList(), kept).isEmpty())
+    }
+
     @Test
     fun maxResults_isSharedAcrossGroups_andStopsFurtherGroups() {
         val sources = mapOf(

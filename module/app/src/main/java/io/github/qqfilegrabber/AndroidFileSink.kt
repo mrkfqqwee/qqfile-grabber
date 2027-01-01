@@ -188,6 +188,17 @@ class AndroidFileSink(private val ctx: Context) : FileSink {
 
     fun donePath(fileId: String): String? = prefs.getString(key(fileId), null)
 
+    /**
+     * 预览里的「已下载」判定（v1.2.1）：和 [exists] 同一套口径——
+     * 直写 / 应用外部目录模式下还要确认台账记的那个文件真的还在；用户手删之后不再算已下载
+     * （之前只看台账，预览挂着〔已下载〕，实际抓取却会重新下回来）。
+     */
+    fun isDownloaded(fileId: String): Boolean {
+        val recorded = donePath(fileId) ?: return false
+        if (mode == Mode.MEDIASTORE) return true
+        return LedgerPolicy.recordedPresent(recorded) { p -> File(p).isFile }
+    }
+
     fun ledgerSize(): Int = prefs.all.size
 
     fun clearLedger() {

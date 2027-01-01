@@ -4,8 +4,8 @@ import io.github.qqfilegrabber.core.DownloadBackend
 import io.github.qqfilegrabber.core.DownloadSource
 import io.github.qqfilegrabber.core.DownloadTask
 import io.github.qqfilegrabber.core.FetchResult
-import io.github.qqfilegrabber.core.RateLimit
 import io.github.qqfilegrabber.core.ResolveResult
+import io.github.qqfilegrabber.core.SharedRateLimiter
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -23,6 +23,10 @@ class QqDownloadBackend(
     /** 下载限速：字节/秒（v1.2.0；0 = 不限速）。 */
     private val speedLimitBps: Long = 0L,
 ) : DownloadBackend {
+
+    /** v1.2.1：限速账本由本 backend 的所有并发连接共享（一条时间线），总速度不超过限速。 */
+    private val limiter: SharedRateLimiter? =
+        if (speedLimitBps > 0L) SharedRateLimiter(speedLimitBps) else null
 
     override fun resolve(task: DownloadTask): ResolveResult {
         // 多群抓取：每个文件用自己所属的群号取下载地址；老数据没带群号就退回默认群
@@ -92,8 +96,6 @@ class QqDownloadBackend(
                 }
             }
 
-            val startedMs = System.currentTimeMillis()
-            var sentThisConn = 0L
             FileOutputStream(part, append).use { out ->
                 conn.inputStream.use { input ->
                     val buf = ByteArray(64 * 1024)
@@ -103,13 +105,17 @@ class QqDownloadBackend(
                         if (n <= 0) break
                         out.write(buf, 0, n)
                         onBytes(n.toLong())
-                        // v1.2.0 下载限速：按本连接已传字节数和耗时算要不要补睡（单次最多睡 1 秒，睡完再看取消）
-                        if (speedLimitBps > 0L) {
-                            sentThisConn += n.toLong()
-                            val wait = RateLimit.waitMs(System.currentTimeMillis() - startedMs, sentThisConn, speedLimitBps)
-                            if (wait > 0L) {
+                        // v1.2.1 下载限速：所有并发连接共用一个账本（之前每条连接各自计时，并发 2~4 时总速度能到 N 倍限速）
+                        val lim = limiter
+                        if (lim != null) {
+                            lim.add(n.toLong())
+                            while (true) {
+                                if (isCancelled()) return FetchResult.Cancelled
+                                val wait = lim.waitMs()
+                                if (wait <= 0L) break
                                 try {
-                                    Thread.sleep(minOf(wait, 1000L))
+                                    // 分段睡（最多 200ms 一段），睡的过程里随时能响应取消
+                                    Thread.sleep(minOf(wait, 200L))
                                 } catch (_: InterruptedException) {
                                     Thread.currentThread().interrupt()
                                     return FetchResult.Cancelled

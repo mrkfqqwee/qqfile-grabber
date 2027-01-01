@@ -118,4 +118,22 @@ class JobPlanningTest {
         assertEquals(4, JobPlanner.retryPending(tasks) { false }.size)
         assertTrue(JobPlanner.retryPending(emptyList()) { false }.isEmpty())
     }
+
+    // ---------- 真正要写盘的字节数（v1.2.1 空间检查修复） ----------
+
+    @Test
+    fun downloadBytes_excludesAlreadyDownloadedTasks() {
+        val tasks = listOf(task(m("a", 80)), task(m("b", 30)), task(m("c", 10)), task(m("d", 60)))
+        // 不限 isAlready：全部加起来
+        assertEquals(180L, JobPlanner.downloadBytes(tasks))
+        // a、d 本地已有、队列会直接跳过 → 只算 b、c 的 40 字节（之前会把 180 全算成需要的空间）
+        assertEquals(40L, JobPlanner.downloadBytes(tasks) { it.match.fileId == "a" || it.match.fileId == "d" })
+        // 全都在本地 → 不需要新空间（空间检查直接放行）
+        assertEquals(0L, JobPlanner.downloadBytes(tasks) { true })
+        // 强制重新下载（isAlready 恒 false）→ 全算
+        assertEquals(180L, JobPlanner.downloadBytes(tasks) { false })
+        // 空列表 / 负大小按 0 处理
+        assertEquals(0L, JobPlanner.downloadBytes(emptyList()) { false })
+        assertEquals(0L, JobPlanner.downloadBytes(listOf(task(m("neg", -5)))) { false })
+    }
 }

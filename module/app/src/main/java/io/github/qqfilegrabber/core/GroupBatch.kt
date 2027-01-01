@@ -52,6 +52,26 @@ data class BatchResult(
  * - 取消时立刻停，返回已经扫到的部分。
  */
 object GroupBatch {
+    /**
+     * 只抓新文件过滤后重算每群的命中统计（v1.2.1）：多群扫描的「各群命中」用过滤后的命中列表
+     * 按群号重新数 matched / matchedBytes；folders / files / errors / ok 保持扫描时的结果。
+     * （之前只改了总的 matched / matchedBytes，各群命中还是过滤前的数字，前后对不上）
+     */
+    fun recountStats(stats: List<GroupStat>, matched: List<MatchEntry>): List<GroupStat> {
+        if (stats.isEmpty()) return stats
+        val byCode = HashMap<Long, MutableList<MatchEntry>>()
+        for (m in matched) {
+            byCode.getOrPut(m.groupCode) { ArrayList() }.add(m)
+        }
+        return stats.map { st ->
+            val ms = byCode[st.code]
+            st.copy(
+                matched = ms?.size ?: 0,
+                matchedBytes = ms?.sumOf { it.size.coerceAtLeast(0L) } ?: 0L,
+            )
+        }
+    }
+
     fun scan(
         groups: List<GroupTarget>,
         baseConfig: ScanConfig,

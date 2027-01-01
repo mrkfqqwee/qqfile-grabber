@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.2.0"
+    const val VERSION = "1.2.1"
 
     private val started = AtomicBoolean(false)
 
@@ -337,11 +337,11 @@ object GrabServer {
         val limit = req.optInt("limit", 100).coerceIn(1, 500)
         val arr = JSONArray()
         val end = minOf(list.size, offset + limit)
-        // v1.2.0：预览里标注「已下载」（本地已有该 fileId 的下载记录）
+        // v1.2.0：预览里标注「已下载」（v1.2.1 起和 exists 同口径：直写模式还会校验台账里记的文件真的还在）
         val doneSink = sinkOrNull()
         for (i in offset until end) {
             val m = list[i]
-            val done = doneSink?.donePath(m.fileId) != null
+            val done = doneSink?.isDownloaded(m.fileId) == true
             arr.put(
                 JSONObject()
                     .put("done", done)

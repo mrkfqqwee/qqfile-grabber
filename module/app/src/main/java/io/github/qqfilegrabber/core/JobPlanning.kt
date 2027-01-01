@@ -76,6 +76,20 @@ object JobPlanner {
     }
 
     /**
+     * 真正需要写盘的字节数（v1.2.1）：下载前空间检查用。
+     * [isAlready] 为 true 的任务（本地已有、下载队列会直接跳过）不占新空间，不能算进去；
+     * 否则「已经下过大半再重抓一遍」时，会把跳过的部分也算成需要的空间，误报「存储空间不足」。
+     */
+    fun downloadBytes(tasks: List<DownloadTask>, isAlready: (DownloadTask) -> Boolean = { false }): Long {
+        var sum = 0L
+        for (t in tasks) {
+            if (isAlready(t)) continue
+            sum += t.match.size.coerceAtLeast(0L)
+        }
+        return sum
+    }
+
+    /**
      * 重试失败项（v1.1.0）：从上次下载任务里挑出「现在本地还没有」的任务（= 上次没下成功的：失败 / 取消没下完）。
      * [isDone] 为 true 表示文件已经在本地（已完成或被跳过）。保持原任务顺序。
      */
