@@ -22,6 +22,10 @@ data class ScanDelta(
     fun summary(): String = "较上次扫描：新增 ${added.size} · 消失 ${removed.size} · 大小变化 ${changed.size}"
 
     companion object {
+        /** v1.4.2「只抓较上次扫描新增」：只保留本次相比上次新增的命中，顺序按本次命中顺序（身份规则同 [compare]）。 */
+        fun keepAdded(previous: List<MatchEntry>, current: List<MatchEntry>): List<MatchEntry> =
+            compare(previous, current).added
+
         private fun idOf(m: MatchEntry): String =
             if (m.fileId.isNotBlank()) {
                 "id:" + m.fileId.trim()

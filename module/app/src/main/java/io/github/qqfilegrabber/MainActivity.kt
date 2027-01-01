@@ -164,6 +164,15 @@ class MainActivity : Activity() {
     private lateinit var cbWifiOnly: CheckBox
     private lateinit var cbChargeOnly: CheckBox
     private lateinit var etFileNameTemplate: EditText
+    // ---- v1.4.2 新增控件 ----
+    private lateinit var cbExcludeNoExt: CheckBox
+    private lateinit var etMaxDownloadTimes: EditText
+    private lateinit var etRecentHours: EditText
+    private lateinit var etMinNameLen: EditText
+    private lateinit var etMaxNameLen: EditText
+    private lateinit var cbOnlyAdded: CheckBox
+    private lateinit var cbDedupeByName: CheckBox
+    private lateinit var cbAutoCleanParts: CheckBox
     private var keywordMode: String = NameMatchMode.CONTAINS.key
     private val keywordModeButtons = LinkedHashMap<String, Button>()
     private var dedupeKeep: String = DedupeKeep.FIRST.key
@@ -424,6 +433,14 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c2.addView(cbNoExt)
+        // v1.4.2：排除空白后缀（只要带扩展名的文件）
+        cbExcludeNoExt = CheckBox(this).apply {
+            text = "排除空白后缀：没有扩展名的文件一律不要（只要带扩展名的文件）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c2.addView(cbExcludeNoExt)
         // 常用后缀快捷词（v1.1.0）：和常用关键词一样，点一下直接填进上面的自定义后缀框，长按删除
         c2.addView(TextView(this).apply {
             text = "常用后缀（点一下直接填进上面的自定义后缀框；长按某个删除；最多 ${ExtFavorites.MAX_COUNT} 个）"
@@ -647,9 +664,10 @@ class MainActivity : Activity() {
             }
             for (i in chunk.size until 3) r.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
         }
-        // 旧文件筛选（v1.1.0）：只抓 N 天以前上传的
+        // v1.1.0：只抓 N 天以前上传的 + v1.4.2：最近 N 小时内上传
         val rowOlder = row(c3)
         etOlderDays = edit(rowOlder, "早于 N 天（只抓 N 天前上传的旧文件，空 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        etRecentHours = edit(rowOlder, "最近 N 小时（只抓 N 小时内上传的，空 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
         // v1.3.4：上传日期区间（含起止当天，格式 YYYY-MM-DD，可只填一边）
         c3.addView(TextView(this).apply {
             text = "上传日期区间（可选，格式 YYYY-MM-DD，含起止当天；可只填一边；和「最近 N 天 / 早于 N 天」可叠加）"
@@ -718,9 +736,14 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c3.addView(cbSkipEmpty)
-        // v1.4.0：只抓热门文件（下载次数 >= N）
+        // v1.4.0：只抓热门文件（下载次数 >= N）+ v1.4.2：最多下载次数上限（<= N）
         val rowHot = row(c3)
         etMinDownloadTimes = edit(rowHot, "只抓下载次数 ≥ N 的热门文件（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        etMaxDownloadTimes = edit(rowHot, "最多下载次数 ≤ N（冷门文件，空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        // v1.4.2：文件名长度范围（按完整文件名的字符数）
+        val rowNameLen = row(c3)
+        etMinNameLen = edit(rowNameLen, "文件名最短字数（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        etMaxNameLen = edit(rowNameLen, "文件名最长字数（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
         // v1.4.0：跳过已失效文件
         cbSkipDead = CheckBox(this).apply {
             text = "跳过已失效文件（群文件条目带失效标记时不抓）"
@@ -736,6 +759,14 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c3.addView(cbOnlyNew)
+        // v1.4.2：只抓较上次扫描新增的文件
+        cbOnlyAdded = CheckBox(this).apply {
+            text = "只抓较上次扫描新增的文件（第一次扫描没有对比基准不过滤；从第二次扫描起只留新增项）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbOnlyAdded)
 
         // ---- 4. 操作 ----
         val c4 = card(root, "4. 扫描 / 抓取")
@@ -847,6 +878,14 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c4.addView(cbDedupe)
+        // v1.4.2：同名去重（按文件名归组，不看 MD5/大小）
+        cbDedupeByName = CheckBox(this).apply {
+            text = "同名文件只下一次（按文件名去重，不看 MD5/大小；上面「重复文件只下一次」和下面的「去重保留策略」同时生效）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c4.addView(cbDedupeByName)
         // v1.3.4：去重保留策略（勾了「重复文件只下一次」才生效）
         c4.addView(TextView(this).apply {
             text = "去重时保留哪个（勾上面「重复文件只下一次」才生效；输出位置仍按这组重复第一次出现的位置）"
@@ -906,6 +945,14 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c4.addView(cbAutoExportFailures)
+        // v1.4.2：任务结束后自动清理残留 .part 临时文件
+        cbAutoCleanParts = CheckBox(this).apply {
+            text = "任务结束后自动清理残留 .part 临时文件（下载/重试完成或取消后自动清，日志会记清理数量与释放空间）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c4.addView(cbAutoCleanParts)
         val rowOps = row(c4)
         btnScan = button(rowOps, "扫描匹配文件", primary = false)
         btnGrab = button(rowOps, "开始抓取", primary = true)
@@ -969,6 +1016,10 @@ class MainActivity : Activity() {
         // v1.3.0：导出下载失败清单 CSV
         val btnExportFailures = button(rowTools2, "导出失败清单", primary = false)
         btnExportFailures.setOnClickListener { exportFailures() }
+        // v1.4.2：导出命中文件 HTML 报告（离线网页，可搜索/排序）
+        val rowTools3 = row(c4)
+        val btnExportHtml = button(rowTools3, "导出 HTML 报告（网页版，可搜索/排序）", primary = false)
+        btnExportHtml.setOnClickListener { exportHtmlReport() }
 
         // ---- 5. 命中预览 ----
         val c5 = card(root, "5. 命中文件预览（最多 200 个）")
@@ -1158,6 +1209,15 @@ class MainActivity : Activity() {
             perGroupMaxMb = etPerGroupMaxMb.text.toString(),
             wifiOnly = cbWifiOnly.isChecked,
             chargeOnly = cbChargeOnly.isChecked,
+            // v1.4.2 新字段
+            maxDownloadTimes = etMaxDownloadTimes.text.toString(),
+            recentHours = etRecentHours.text.toString(),
+            minNameLen = etMinNameLen.text.toString(),
+            maxNameLen = etMaxNameLen.text.toString(),
+            excludeNoExt = cbExcludeNoExt.isChecked,
+            dedupeByName = cbDedupeByName.isChecked,
+            autoCleanParts = cbAutoCleanParts.isChecked,
+            onlyAdded = cbOnlyAdded.isChecked,
         )
     }
 
@@ -1229,6 +1289,15 @@ class MainActivity : Activity() {
         etPerGroupMaxMb.setText(d.perGroupMaxMb)
         cbWifiOnly.isChecked = d.wifiOnly
         cbChargeOnly.isChecked = d.chargeOnly
+        // v1.4.2 新字段
+        cbExcludeNoExt.isChecked = d.excludeNoExt
+        etMaxDownloadTimes.setText(d.maxDownloadTimes)
+        etRecentHours.setText(d.recentHours)
+        etMinNameLen.setText(d.minNameLen)
+        etMaxNameLen.setText(d.maxNameLen)
+        cbOnlyAdded.isChecked = d.onlyAdded
+        cbDedupeByName.isChecked = d.dedupeByName
+        cbAutoCleanParts.isChecked = d.autoCleanParts
         refreshSortButtons()
         refreshDirLayoutButtons()
         refreshConcurrencyButtons()
@@ -2277,6 +2346,39 @@ class MainActivity : Activity() {
             toast("只抓下载次数请填 0~1000000000 的整数（留空或 0 = 不限）")
             return null
         }
+        // v1.4.2：最多下载次数 / 最近 N 小时 / 文件名长度范围 输入校验
+        val maxDlRaw = etMaxDownloadTimes.text.toString().trim()
+        val maxDownloadTimes = if (maxDlRaw.isEmpty()) 0 else maxDlRaw.toIntOrNull()
+        if (maxDownloadTimes == null || maxDownloadTimes < 0 || maxDownloadTimes > 1_000_000_000) {
+            toast("最多下载次数请填 0~1000000000 的整数（留空或 0 = 不限）")
+            return null
+        }
+        if (minDownloadTimes > 0 && maxDownloadTimes > 0 && maxDownloadTimes < minDownloadTimes) {
+            toast("最多下载次数不能小于最少下载次数（两者留空或 0 = 不限）")
+            return null
+        }
+        val recentRaw = etRecentHours.text.toString().trim()
+        val recentHours = if (recentRaw.isEmpty()) 0 else recentRaw.toIntOrNull()
+        if (recentHours == null || recentHours < 0 || recentHours > 1_000_000) {
+            toast("最近 N 小时请填 0~1000000 的整数（留空或 0 = 不限）")
+            return null
+        }
+        val minLenRaw = etMinNameLen.text.toString().trim()
+        val minNameLen = if (minLenRaw.isEmpty()) 0 else minLenRaw.toIntOrNull()
+        if (minNameLen == null || minNameLen < 0 || minNameLen > 10_000) {
+            toast("文件名最短字数请填 0~10000 的整数（留空或 0 = 不限）")
+            return null
+        }
+        val maxLenRaw = etMaxNameLen.text.toString().trim()
+        val maxNameLen = if (maxLenRaw.isEmpty()) 0 else maxLenRaw.toIntOrNull()
+        if (maxNameLen == null || maxNameLen < 0 || maxNameLen > 10_000) {
+            toast("文件名最长字数请填 0~10000 的整数（留空或 0 = 不限）")
+            return null
+        }
+        if (minNameLen > 0 && maxNameLen > 0 && minNameLen > maxNameLen) {
+            toast("文件名最短字数不能大于最长字数（两者留空或 0 = 不限）")
+            return null
+        }
         val perGroupMbRaw = etPerGroupMaxMb.text.toString().trim()
         val perGroupMaxMb = if (perGroupMbRaw.isEmpty()) 0.0 else perGroupMbRaw.toDoubleOrNull()
         if (perGroupMaxMb == null || perGroupMaxMb.isNaN() || perGroupMaxMb.isInfinite() || perGroupMaxMb < 0.0) {
@@ -2356,6 +2458,15 @@ class MainActivity : Activity() {
             put("perGroupMaxMb", perGroupMaxMb)
             put("wifiOnly", cbWifiOnly.isChecked)
             put("chargeOnly", cbChargeOnly.isChecked)
+            // v1.4.2 新增
+            put("maxDownloadTimes", maxDownloadTimes)
+            put("recentHours", recentHours)
+            put("minNameLen", minNameLen)
+            put("maxNameLen", maxNameLen)
+            put("excludeNoExt", cbExcludeNoExt.isChecked)
+            put("dedupeByName", cbDedupeByName.isChecked)
+            put("autoCleanParts", cbAutoCleanParts.isChecked)
+            put("onlyAdded", cbOnlyAdded.isChecked)
         }
     }
 
@@ -2414,6 +2525,14 @@ class MainActivity : Activity() {
     private fun exportSummary() {
         asyncCall(JSONObject().put("cmd", "exportSummary"), 5000) { r ->
             if (r != null && r.optBoolean("ok")) toast("总清单已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.4.2：导出命中文件 HTML 报告（离线网页，可搜索/排序）。 */
+    private fun exportHtmlReport() {
+        asyncCall(JSONObject().put("cmd", "exportReport"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("HTML 报告已导出：${r.optString("path")}")
             else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }

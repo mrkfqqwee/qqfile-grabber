@@ -4,7 +4,7 @@ import java.util.Locale
 
 /**
  * 下载顺序（v1.0.8；v1.3.0 新增按类型 / 按上传者；v1.3.2 新增按扩展名 / 按文件夹；
- * v1.3.4 新增文件名升序 / 降序 / 按群聊；v1.4.0 新增按下载次数 / 旧到新）。
+ * v1.3.4 新增文件名升序 / 降序 / 按群聊；v1.4.0 新增按下载次数 / 旧到新；v1.4.2 新增文件名自然序）。
  */
 enum class SortMode(val key: String, val label: String) {
     DEFAULT("", "默认顺序"),
@@ -19,7 +19,8 @@ enum class SortMode(val key: String, val label: String) {
     NAME_DESC("name_desc", "文件名降序"),
     GROUP("group", "按群聊"),
     DOWNLOAD_DESC("downloads_desc", "按下载次数"),
-    TIME_ASC("time_asc", "旧到新");
+    TIME_ASC("time_asc", "旧到新"),
+    NAME_NATURAL("name_natural", "自然排序");
 
     companion object {
         val KEYS: List<String> = values().map { it.key }
@@ -95,7 +96,49 @@ object JobPlanner {
             compareBy<MatchEntry> { if (it.uploadTimeSec > 0L) it.uploadTimeSec else Long.MAX_VALUE }
                 .thenBy { it.name },
         )
+        // v1.4.2 文件名自然序：忽略大小写，连续数字按数值比较（2 < 10，第2课排在 第10课 前），并列按原名稳定
+        SortMode.NAME_NATURAL -> matches.sortedWith { a, b ->
+            val c = naturalCompare(a.name, b.name)
+            if (c != 0) c else a.name.compareTo(b.name)
+        }
         SortMode.DEFAULT -> matches
+    }
+
+    /**
+     * 自然序比较（v1.4.2）：忽略大小写；连续数字段按数值比较（去前导零后先比位数再比字典序），
+     * 其它字符逐字符比较；数值相同（如 2 和 02）时位数少的排前，再按原字符比较。
+     * 纯函数，供 [SortMode.NAME_NATURAL] 使用。
+     */
+    internal fun naturalCompare(a: String, b: String): Int {
+        val x = a.lowercase(Locale.ROOT)
+        val y = b.lowercase(Locale.ROOT)
+        var i = 0
+        var j = 0
+        while (i < x.length && j < y.length) {
+            val cx = x[i]
+            val cy = y[j]
+            val dx = cx in '0'..'9'
+            val dy = cy in '0'..'9'
+            if (dx && dy) {
+                var i2 = i
+                while (i2 < x.length && x[i2] in '0'..'9') i2++
+                var j2 = j
+                while (j2 < y.length && y[j2] in '0'..'9') j2++
+                val nx = x.substring(i, i2).trimStart('0')
+                val ny = y.substring(j, j2).trimStart('0')
+                if (nx.length != ny.length) return nx.length - ny.length
+                if (nx != ny) return nx.compareTo(ny)
+                val pad = (i2 - i) - (j2 - j)
+                if (pad != 0) return pad
+                i = i2
+                j = j2
+            } else {
+                if (cx != cy) return cx.compareTo(cy)
+                i++
+                j++
+            }
+        }
+        return (x.length - i) - (y.length - j)
     }
 
     /**
@@ -104,14 +147,18 @@ object JobPlanner {
      * - first（默认，老行为）：保留先出现的那一条；
      * - largest / smallest：保留体积最大 / 最小的（一样大保留先出现的）；
      * - newest：保留上传时间最新的（时间一样保留先出现的）。
+     * v1.4.2 新增 [byNameOnly]：true 时按文件名（忽略大小写）归组，不看 MD5/大小，同名不同版本/大小也只留一条，
+     * 保留哪条仍由 [keep] 决定；默认 false 保持老行为。
      * 输出位置固定按该重复组第一次出现的位置排，不受保留哪一条影响。
      */
-    fun dedupe(matches: List<MatchEntry>, keep: String = DedupeKeep.FIRST.key): List<MatchEntry> {
+    fun dedupe(matches: List<MatchEntry>, keep: String = DedupeKeep.FIRST.key, byNameOnly: Boolean = false): List<MatchEntry> {
         val mode = DedupeKeep.fromKey(keep)
         val order = ArrayList<String>(matches.size)
         val best = HashMap<String, MatchEntry>(matches.size)
         for (m in matches) {
-            val key = if (m.md5.isNotBlank()) {
+            val key = if (byNameOnly) {
+                "name:" + m.name.trim().lowercase(Locale.ROOT)
+            } else if (m.md5.isNotBlank()) {
                 "md5:" + m.md5.trim().lowercase(Locale.ROOT)
             } else {
                 "ns:" + m.name.lowercase(Locale.ROOT) + "|" + m.size

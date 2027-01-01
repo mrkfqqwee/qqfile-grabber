@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.4.1"
+    const val VERSION = "1.4.2"
 
     private val started = AtomicBoolean(false)
 
@@ -124,6 +124,11 @@ object GrabServer {
         }
         "exportSummary" -> {
             val path = GrabController.exportSummary()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的扫描结果，或写不进保存目录")
+        }
+        "exportReport" -> {
+            val path = GrabController.exportHtmlReport()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("没有可导出的扫描结果，或写不进保存目录")
         }
@@ -307,6 +312,15 @@ object GrabServer {
                 .coerceAtLeast(0.0).times(1024.0 * 1024.0).toLong(),
             wifiOnly = c.optBoolean("wifiOnly", false),
             chargeOnly = c.optBoolean("chargeOnly", false),
+            // ---- v1.4.2 新增 ----
+            maxDownloadTimes = c.optInt("maxDownloadTimes", 0).coerceIn(0, 1_000_000_000),
+            recentHours = c.optInt("recentHours", 0).coerceIn(0, 1_000_000),
+            minNameLen = c.optInt("minNameLen", 0).coerceIn(0, 10_000),
+            maxNameLen = c.optInt("maxNameLen", 0).coerceIn(0, 10_000),
+            excludeNoExt = c.optBoolean("excludeNoExt", false),
+            dedupeByName = c.optBoolean("dedupeByName", false),
+            autoCleanParts = c.optBoolean("autoCleanParts", false),
+            onlyAdded = c.optBoolean("onlyAdded", false),
         )
     }
 

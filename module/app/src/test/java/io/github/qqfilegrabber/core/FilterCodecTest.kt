@@ -59,6 +59,15 @@ class FilterCodecTest {
         perGroupMaxMb = "2048",
         wifiOnly = true,
         chargeOnly = true,
+        // v1.4.2
+        maxDownloadTimes = "99",
+        recentHours = "12",
+        minNameLen = "3",
+        maxNameLen = "80",
+        excludeNoExt = true,
+        dedupeByName = true,
+        autoCleanParts = true,
+        onlyAdded = true,
     )
 
     @Test
@@ -127,6 +136,14 @@ class FilterCodecTest {
         assertEquals("2048", back.perGroupMaxMb)
         assertTrue(back.wifiOnly)
         assertTrue(back.chargeOnly)
+        assertEquals("99", back.maxDownloadTimes)
+        assertEquals("12", back.recentHours)
+        assertEquals("3", back.minNameLen)
+        assertEquals("80", back.maxNameLen)
+        assertTrue(back.excludeNoExt)
+        assertTrue(back.dedupeByName)
+        assertTrue(back.autoCleanParts)
+        assertTrue(back.onlyAdded)
     }
 
     @Test

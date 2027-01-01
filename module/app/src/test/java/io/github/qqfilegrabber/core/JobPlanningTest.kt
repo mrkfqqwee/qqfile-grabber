@@ -339,7 +339,7 @@ class JobPlanningTest {
         assertEquals(SortMode.TIME_ASC, SortMode.fromKey("time_asc"))
         assertEquals("按下载次数", SortMode.labelOf("downloads_desc"))
         assertEquals("旧到新", SortMode.labelOf("time_asc"))
-        assertEquals(13, SortMode.KEYS.size)
+        assertEquals(14, SortMode.KEYS.size)
         // v1.3.5：key 前后带空格也能认
         assertEquals(SortMode.TIME_ASC, SortMode.fromKey(" time_asc "))
     }
@@ -366,5 +366,46 @@ class JobPlanningTest {
         // 0 / 负数 = 不限
         assertEquals(tasks, JobPlanner.applyGroupBudget(tasks, 0))
         assertEquals(tasks, JobPlanner.applyGroupBudget(tasks, -1))
+    }
+
+    // ---------- v1.4.2 新增 ----------
+
+    @Test
+    fun sort_nameNatural_comparesDigitRunsByValue() {
+        val list = listOf(
+            m("a", 1, name = "img10.png"),
+            m("b", 1, name = "img2.PNG"),
+            m("c", 1, name = "img1.png"),
+            m("d", 1, name = "IMG3.png"),
+            m("e", 1, name = "img2补充.png"),
+        )
+        // 数字按数值比较：1 < 2 < 3 < 10；2.png 排在 2补充.png 前（'.' < '补'）；忽略大小写
+        assertEquals(
+            listOf("c", "b", "e", "d", "a"),
+            JobPlanner.sort(list, SortMode.NAME_NATURAL.key).map { it.fileId },
+        )
+        assertEquals(SortMode.NAME_NATURAL, SortMode.fromKey("name_natural"))
+        assertEquals("自然排序", SortMode.labelOf("name_natural"))
+        assertTrue(SortMode.KEYS.contains("name_natural"))
+        // key 前后带空格也能认
+        assertEquals(SortMode.NAME_NATURAL, SortMode.fromKey(" name_natural "))
+    }
+
+    @Test
+    fun dedupeByName_collapsesSameNameIgnoringSizeAndMd5() {
+        val list = listOf(
+            m("old", 100, t = 100, md5 = "AAA", name = "讲义.pdf"),
+            m("other", 50, t = 100, md5 = "BBB", name = "其他.pdf"),
+            m("new", 200, t = 300, md5 = "AAA", name = "讲义.pdf"),
+            m("diff", 300, t = 200, md5 = "CCC", name = "讲义.PDF"),
+        )
+        // 默认（按 MD5 / 同名同大小）：old 和 new 同 MD5 归组，diff 名字大小写不同但 MD5 不同、大小不同 → 另算一条
+        assertEquals(listOf("old", "other", "diff"), JobPlanner.dedupe(list).map { it.fileId })
+        // 同名去重：讲义.pdf / 讲义.PDF 归一组（不看大小写、大小、MD5）；默认保留第一个
+        assertEquals(listOf("old", "other"), JobPlanner.dedupe(list, DedupeKeep.FIRST.key, byNameOnly = true).map { it.fileId })
+        // 保留最新的：new（上传时间 300）胜出，位置仍在该组第一次出现处
+        assertEquals(listOf("new", "other"), JobPlanner.dedupe(list, DedupeKeep.NEWEST.key, byNameOnly = true).map { it.fileId })
+        // 保留最大的：diff（300 字节）胜出
+        assertEquals(listOf("diff", "other"), JobPlanner.dedupe(list, DedupeKeep.LARGEST.key, byNameOnly = true).map { it.fileId })
     }
 }

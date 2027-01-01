@@ -55,6 +55,14 @@ import java.util.Locale
  * @param perGroupMaxBytes 每个群下载体积上限（v1.4.0；0 = 不限；按下载顺序装，超出的跳过）
  * @param wifiOnly 仅 Wi-Fi 时下载（v1.4.0）：移动网络下拒绝开始下载
  * @param chargeOnly 仅充电时下载（v1.4.0）：未充电时拒绝开始下载
+ * @param maxDownloadTimes 最多下载次数上限（v1.4.2）：只抓下载次数 <= N 的冷门文件（0 = 不限；可和 minDownloadTimes 叠加成区间）
+ * @param recentHours 只抓最近 N 小时内上传的文件（v1.4.2；0 = 不限；上传时间缺失时不过滤）
+ * @param minNameLen 文件名最短长度（v1.4.2；按文件名完整字符数，0 = 不限）
+ * @param maxNameLen 文件名最长长度（v1.4.2；按文件名完整字符数，0 = 不限）
+ * @param excludeNoExt 排除空白后缀（v1.4.2）：没有扩展名的文件一律不要，只要带扩展名的
+ * @param dedupeByName 同名去重（v1.4.2）：去重时按文件名（忽略大小写）归组，不看 MD5/大小；dedupe = true 时生效
+ * @param autoCleanParts 任务结束后自动清理残留 .part 临时文件（v1.4.2；下载/重试完成、取消后自动清）
+ * @param onlyAdded 只抓较上次扫描新增的文件（v1.4.2；首次扫描没有对比基准不剔除；和只抓新文件可叠加）
  */
 data class ScanConfig(
     val groupCode: Long = 0,
@@ -111,6 +119,15 @@ data class ScanConfig(
     val perGroupMaxBytes: Long = 0,
     val wifiOnly: Boolean = false,
     val chargeOnly: Boolean = false,
+    // ---- v1.4.2 新增 ----
+    val maxDownloadTimes: Int = 0,
+    val recentHours: Int = 0,
+    val minNameLen: Int = 0,
+    val maxNameLen: Int = 0,
+    val excludeNoExt: Boolean = false,
+    val dedupeByName: Boolean = false,
+    val autoCleanParts: Boolean = false,
+    val onlyAdded: Boolean = false,
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
@@ -177,12 +194,21 @@ data class ScanConfig(
 
         // 1) 排除后缀：后缀 / 去掉扩展名后的名字结尾 / 扩展名命中任意一个 → 直接排除
         if (excludeExts.isNotEmpty() && excludeExts.any { token -> matchesSuffix(lower, ext, extToken(token)) }) return false
+        // 1a) v1.4.2：排除空白后缀（只要带扩展名的文件）
+        if (excludeNoExt && ext.isEmpty()) return false
 
         // 1b) 跳过 0 字节空文件（v1.2.0）
         if (skipEmpty && entry.size <= 0L) return false
-        // 1c) 只抓热门文件 / 跳过已失效文件（v1.4.0）
+        // 1c) 只抓热门文件 / 跳过已失效文件（v1.4.0）；最多下载次数上限（v1.4.2）
         if (minDownloadTimes > 0 && entry.downloadTimes < minDownloadTimes) return false
+        if (maxDownloadTimes > 0 && entry.downloadTimes > maxDownloadTimes) return false
         if (skipDead && entry.deadTime > 0) return false
+        // 1d) v1.4.2：文件名长度范围（按完整文件名的字符数，去首尾空白）
+        if (minNameLen > 0 || maxNameLen > 0) {
+            val len = entry.name.trim().length
+            if (minNameLen > 0 && len < minNameLen) return false
+            if (maxNameLen > 0 && len > maxNameLen) return false
+        }
 
         // 2) 类型：大类勾选 ∪ 自定义后缀 ∪ 空白后缀；三者都没填 = 不限类型（只靠名称/大小/时间过滤）
         val noTypeFilter = types.isEmpty() && customExts.isEmpty() && !noExt
@@ -234,6 +260,11 @@ data class ScanConfig(
         if (maxSizeBytes > 0 && entry.size > maxSizeBytes) return false
         if (afterDays > 0 && entry.uploadTimeSec > 0) {
             val cutoff = nowSec - afterDays.toLong() * 86400L
+            if (entry.uploadTimeSec < cutoff) return false
+        }
+        // 5e) 最近 N 小时（v1.4.2）：比天数更细，只看最近 N 小时上传的；上传时间缺失不过滤
+        if (recentHours > 0 && entry.uploadTimeSec > 0) {
+            val cutoff = nowSec - recentHours.toLong() * 3600L
             if (entry.uploadTimeSec < cutoff) return false
         }
         // 5c) 旧文件筛选（v1.1.0）：只抓 N 天以前上传的（上传时间缺失时不过滤）

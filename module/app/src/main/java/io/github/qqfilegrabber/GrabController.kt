@@ -14,6 +14,7 @@ import io.github.qqfilegrabber.core.Formats
 import io.github.qqfilegrabber.core.GroupBatch
 import io.github.qqfilegrabber.core.GroupStat
 import io.github.qqfilegrabber.core.GroupTarget
+import io.github.qqfilegrabber.core.HtmlReport
 import io.github.qqfilegrabber.core.JobPlanner
 import io.github.qqfilegrabber.core.LogExport
 import io.github.qqfilegrabber.core.ManifestCsv
@@ -268,8 +269,29 @@ object GrabController {
             // v1.3.4：扫描对比（只和上一次成功完成的扫描比；取消 / 出错的不更新基准）
             if (scan.state == "done") {
                 val prev = previousScanMatches
-                scanDelta = if (prev != null) ScanDelta.compare(prev, effective) else null
+                val delta = if (prev != null) ScanDelta.compare(prev, effective) else null
+                scanDelta = delta
+                // 基准用本次完整命中（过滤前），这样下一次「较上次扫描」不会把已被剔掉的当成新增
                 previousScanMatches = effective
+                // v1.4.2：只抓较上次扫描新增的文件——第一次扫描没有对比基准时不过滤，从第二次扫描起只保留新增项
+                if (cfg.onlyAdded) {
+                    if (prev != null && delta != null) {
+                        val added = ScanDelta.keepAdded(prev, effective)
+                        val removed = effective.size - added.size
+                        if (removed > 0) {
+                            effective = added
+                            matches = effective
+                            groupStats = GroupBatch.recountStats(groupStats, effective)
+                            scan = scan.copy(
+                                matched = effective.size,
+                                matchedBytes = effective.sumOf { it.size.coerceAtLeast(0) },
+                            )
+                            GrabLog.i("只抓新增：较上次扫描未新增的 $removed 个已剔除，剩 ${effective.size} 个")
+                        }
+                    } else {
+                        GrabLog.i("只抓新增：第一次扫描还没有对比基准，本次不剔除（从下次扫描起生效）")
+                    }
+                }
             }
             if (!grab) {
                 state = "done"
@@ -364,7 +386,7 @@ object GrabController {
         val sink: FileSink = if (cfg.forceRedownload) ForceRedownloadSink(rawSink) else rawSink
         // 下载计划（v1.0.8）：去重（可选）→ 排序 → 数量/体积上限
         var planned = effective
-        if (cfg.dedupe) planned = JobPlanner.dedupe(planned, cfg.dedupeKeep)
+        if (cfg.dedupe) planned = JobPlanner.dedupe(planned, cfg.dedupeKeep, cfg.dedupeByName)
         planned = JobPlanner.sort(planned, cfg.sortMode)
         val builtTasks = buildTasks(cfg, planned)
         // v1.4.0：每群体积上限（先按群各自算，再算全局体积上限）
@@ -439,6 +461,7 @@ object GrabController {
         // 写下载清单 CSV（UTF-8 BOM）：每个群写到自己群目录下的一份
         writeDownloadManifest(rawSink, tasks, snapshot.failures, cancelled, cfg, "清单", "下载清单已写入")
         autoExportFailuresIfNeeded(rawSink, snapshot.errors, snapshot.failed, cancelled, cfg)
+        autoCleanPartsIfNeeded(rawSink, cfg)
         GrabLog.i("下载结束：完成 ${snapshot.done}，跳过 ${snapshot.skipped}，失败 ${snapshot.failed}")
     }
 
@@ -552,6 +575,34 @@ object GrabController {
                 }
             }
         }
+    }
+
+    /** v1.4.2：任务结束后自动清理残留的 .part 临时文件（下载 / 重试结束、取消后调用；失败只记日志不影响任务结果）。 */
+    private fun autoCleanPartsIfNeeded(rawSink: AndroidFileSink, cfg: ScanConfig) {
+        if (!cfg.autoCleanParts) return
+        try {
+            val r = rawSink.cleanParts()
+            GrabLog.i("自动清理残留 .part 临时文件：${r.count} 个（释放 ${Formats.size(r.bytes)}）")
+        } catch (t: Throwable) {
+            GrabLog.w("自动清理 .part 临时文件失败：${t.javaClass.simpleName}: ${t.message}")
+        }
+    }
+
+    /**
+     * 导出命中文件 HTML 报告（v1.4.2）：把当前扫描命中写成 保存根目录/扫描报告_时间.html（离线单文件，可搜索/排序）。
+     * 没有命中或写盘失败返回 null。
+     */
+    fun exportHtmlReport(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val path = sink.writeText("扫描报告_$ts.html", HtmlReport.build(list, System.currentTimeMillis() / 1000L))
+            if (path != null) GrabLog.i("HTML 报告已导出：$path")
+            path
+        }.getOrNull()
     }
 
     /** v1.3.2：自动导出失败清单——下载/重试有失败项且勾了「自动导出失败清单」时，写一份 失败清单_时间.csv 到保存根目录。 */
@@ -710,6 +761,7 @@ object GrabController {
             // v1.1.1：重试也写一份清单（清单_重试_时间.csv），把失败/已取消/已完成的最新状态记下来
             writeDownloadManifest(rawSink, tasks, snapshot.failures, cancelled, cfg, "清单_重试", "重试清单已写入")
             autoExportFailuresIfNeeded(rawSink, snapshot.errors, snapshot.failed, cancelled, cfg)
+            autoCleanPartsIfNeeded(rawSink, cfg)
             GrabLog.i("重试结束：完成 ${snapshot.done}，跳过 ${snapshot.skipped}，失败 ${snapshot.failed}")
         } catch (t: Throwable) {
             lastError = "${t.javaClass.simpleName}: ${t.message}"

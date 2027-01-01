@@ -83,6 +83,7 @@ object Formats {
      * - 按类型：<群名_群号>/<类型>
      * - 按上传者：<群名_群号>/<上传者>（空名字用「未知上传者」，非法字符清洗）
      * - 按上传年月：<群名_群号>/<yyyy-MM>（上传时间缺失用「未知时间」）
+     * - 按上传周（v1.4.2）：<群名_群号>/<yyyy-Www>（上传时间缺失用「未知时间」）
      * - 按扩展名：<群名_群号>/<扩展名小写>（无后缀用「无后缀」；[fileName] 不传时按无后缀算）
      * - 按大小：<群名_群号>/<大小档位>（见 [sizeBucket]；[sizeBytes] 不传按 0 算「小于1MB」）
      * - 不分目录：<群名_群号>
@@ -104,6 +105,7 @@ object Formats {
             DirLayout.CATEGORY -> "$group/${category.label}"
             DirLayout.UPLOADER -> "$group/${pathSegment(uploader.ifBlank { "未知上传者" }, "未知上传者")}"
             DirLayout.MONTH -> "$group/${monthOf(uploadTimeSec)}"
+            DirLayout.WEEK -> "$group/${weekOf(uploadTimeSec)}"
             DirLayout.EXT -> {
                 val ext = FileClassifier.extensionOf(fileName).lowercase(Locale.ROOT).ifEmpty { "无后缀" }
                 "$group/${pathSegment(ext, "无后缀")}"
@@ -265,6 +267,14 @@ object Formats {
         }.getOrDefault("未知时间")
     }
 
+    /** 上传时间（秒）→ yyyy-Www（按上传周归档用，v1.4.2）；<=0 或无法格式化返回「未知时间」。 */
+    fun weekOf(uploadTimeSec: Long): String {
+        if (uploadTimeSec <= 0L) return "未知时间"
+        return runCatching {
+            SimpleDateFormat("yyyy-'W'ww", Locale.US).format(Date(uploadTimeSec * 1000L))
+        }.getOrDefault("未知时间")
+    }
+
     /** 上传时间（秒）→ yyyy-MM-dd；<=0 或无法格式化返回「未知时间」。 */
     fun dateOf(uploadTimeSec: Long): String {
         if (uploadTimeSec <= 0L) return "未知时间"
@@ -307,10 +317,13 @@ object Formats {
     }
 
     /**
-     * 文本类文件（清单 CSV / 运行日志 TXT）写到 MediaStore 时用的 MIME（v1.1.1 修复）：
-     * `.csv`（不分大小写）→ `text/csv`，其余（`.txt` 日志等）→ `text/plain`。
+     * 文本类文件（清单 CSV / 运行日志 TXT / HTML 报告）写到 MediaStore 时用的 MIME（v1.1.1 修复，v1.4.2 补 HTML）：
+     * `.csv`（不分大小写）→ `text/csv`，`.html` / `.htm` → `text/html`，其余（`.txt` 日志等）→ `text/plain`。
      * 之前 writeText 的 MediaStore 分支固定写死 `text/csv`，导出的日志文件也被标成 CSV。
      */
-    fun textMimeOf(fileName: String): String =
-        if (fileName.endsWith(".csv", ignoreCase = true)) "text/csv" else "text/plain"
+    fun textMimeOf(fileName: String): String = when {
+        fileName.endsWith(".csv", ignoreCase = true) -> "text/csv"
+        fileName.endsWith(".html", ignoreCase = true) || fileName.endsWith(".htm", ignoreCase = true) -> "text/html"
+        else -> "text/plain"
+    }
 }

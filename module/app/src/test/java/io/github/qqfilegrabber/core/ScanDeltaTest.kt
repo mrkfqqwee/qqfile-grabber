@@ -75,4 +75,20 @@ class ScanDeltaTest {
         assertEquals("b|c.pdf", d.added[0].name)
         assertEquals("c.pdf", d.removed[0].name)
     }
+
+    // ---------- v1.4.2：只抓较上次扫描新增 ----------
+
+    @Test
+    fun keepAdded_returnsOnlyNewEntriesInCurrentOrder() {
+        val old = listOf(m("a", "a.pdf", 10), m("b", "b.pdf", 20), m("c", "c.pdf", 30))
+        val cur = listOf(m("d", "d.pdf", 40), m("b", "b.pdf", 25), m("e", "e.pdf", 50), m("a", "a.pdf", 10))
+        // d、e 是新增（b 只是大小变了不算新增，a 没变，c 消失）
+        assertEquals(listOf("d", "e"), ScanDelta.keepAdded(old, cur).map { it.fileId })
+        // 没有新增时返回空列表
+        assertTrue(ScanDelta.keepAdded(cur, cur).isEmpty())
+        // 和 compare 的 added 完全一致（含无 fileId 时按 群号+目录+文件名 回退）
+        val oldBlank = listOf(m("", "同名.pdf", 10, group = 1L, folder = "/"))
+        val curBlank = listOf(m("", "同名.pdf", 10, group = 1L, folder = "/"), m("", "新文件.pdf", 10, group = 1L, folder = "/"))
+        assertEquals(listOf("新文件.pdf"), ScanDelta.keepAdded(oldBlank, curBlank).map { it.name })
+    }
 }

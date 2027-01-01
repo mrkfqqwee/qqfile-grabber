@@ -304,4 +304,48 @@ class FilterDraftTest {
         assertFalse(bad.wifiOnly)
         assertFalse(bad.chargeOnly)
     }
+
+    // ---------- v1.4.2 新增 8 个字段 ----------
+
+    @Test
+    fun v142Fields_roundTrip_and_oldDraftDefaults() {
+        val d = FilterDraft(
+            maxDownloadTimes = "99",
+            recentHours = "12",
+            minNameLen = "3",
+            maxNameLen = "80",
+            excludeNoExt = true,
+            dedupeByName = true,
+            autoCleanParts = true,
+            onlyAdded = true,
+        )
+        assertEquals(d, FilterDraft.decode(d.encode()))
+        // 默认值
+        val def = FilterDraft()
+        assertEquals("", def.maxDownloadTimes)
+        assertEquals("", def.recentHours)
+        assertEquals("", def.minNameLen)
+        assertEquals("", def.maxNameLen)
+        assertFalse(def.excludeNoExt)
+        assertFalse(def.dedupeByName)
+        assertFalse(def.autoCleanParts)
+        assertFalse(def.onlyAdded)
+        // 老草稿（没有 v1.4.2 的 key）：走默认值
+        val old = FilterDraft.decode("types=doc\nminDownloadTimes=10\nperGroupMaxMb=1024\nkeyword=讲义\n")
+        assertEquals("", old.maxDownloadTimes)
+        assertEquals("", old.recentHours)
+        assertEquals("", old.minNameLen)
+        assertEquals("", old.maxNameLen)
+        assertFalse(old.excludeNoExt)
+        assertFalse(old.dedupeByName)
+        assertFalse(old.autoCleanParts)
+        assertFalse(old.onlyAdded)
+        assertEquals("讲义", old.keyword)
+        // 非法布尔值按 false
+        val bad = FilterDraft.decode("excludeNoExt=yes\ndedupeByName=1\nautoCleanParts=bogus\nonlyAdded=bogus\n")
+        assertFalse(bad.excludeNoExt)
+        assertFalse(bad.dedupeByName)
+        assertFalse(bad.autoCleanParts)
+        assertFalse(bad.onlyAdded)
+    }
 }

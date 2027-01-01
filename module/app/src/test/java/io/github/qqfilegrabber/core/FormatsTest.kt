@@ -91,6 +91,9 @@ class FormatsTest {
         assertEquals("text/csv", Formats.textMimeOf("SCAN.CSV"))
         assertEquals("text/plain", Formats.textMimeOf("日志_20270102_010203.txt"))
         assertEquals("text/plain", Formats.textMimeOf("README"))
+        // v1.4.2：HTML 报告 → text/html
+        assertEquals("text/html", Formats.textMimeOf("扫描报告_20270102_010203.html"))
+        assertEquals("text/html", Formats.textMimeOf("REPORT.HTM"))
     }
 
     // ---------- v1.3.0：按扩展名分目录 ----------
@@ -354,5 +357,26 @@ class FormatsTest {
         assertEquals("数学 作业.PDF", Formats.fileNameFromTemplate("{基名}.PDF", "数学 作业.pdf", "学习群", 123456L, "张三", t, 1))
         // 手写后缀和原扩展名不同：仍自动补原扩展名
         assertEquals("数学 作业.final.pdf", Formats.fileNameFromTemplate("{基名}.final", "数学 作业.pdf", "学习群", 123456L, "张三", t, 1))
+    }
+
+    // ---------- v1.4.2：按上传周归档 ----------
+
+    @Test
+    fun relativeDir_layoutWeek_groupsByYearWeek() {
+        val thuNoonUtc = 1686830400L // 2023-06-15 12:00:00 UTC（星期四，大多数时区都落在第 24 周）
+        assertEquals("2023-W24", Formats.weekOf(thuNoonUtc))
+        assertEquals("未知时间", Formats.weekOf(0L))
+        assertEquals("未知时间", Formats.weekOf(-1L))
+        assertEquals(
+            "学习群_123456/2023-W24",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.WEEK, "", thuNoonUtc),
+        )
+        assertEquals(
+            "学习群_123456/未知时间",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.WEEK, "", 0L),
+        )
+        assertEquals(DirLayout.WEEK, DirLayout.fromKey("week"))
+        assertEquals("按上传周", DirLayout.labelOf("week"))
+        assertTrue(DirLayout.KEYS.contains("week"))
     }
 }

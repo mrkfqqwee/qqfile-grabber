@@ -59,6 +59,15 @@ data class FilterDraft(
     val perGroupMaxMb: String = "",
     val wifiOnly: Boolean = false,
     val chargeOnly: Boolean = false,
+    // ---- v1.4.2 新增字段（老草稿里没有这些 key 时走默认值） ----
+    val maxDownloadTimes: String = "",
+    val recentHours: String = "",
+    val minNameLen: String = "",
+    val maxNameLen: String = "",
+    val excludeNoExt: Boolean = false,
+    val dedupeByName: Boolean = false,
+    val autoCleanParts: Boolean = false,
+    val onlyAdded: Boolean = false,
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -108,6 +117,14 @@ data class FilterDraft(
         append("perGroupMaxMb=").append(sanitize(perGroupMaxMb)).append('\n')
         append("wifiOnly=").append(wifiOnly).append('\n')
         append("chargeOnly=").append(chargeOnly).append('\n')
+        append("maxDownloadTimes=").append(sanitize(maxDownloadTimes)).append('\n')
+        append("recentHours=").append(sanitize(recentHours)).append('\n')
+        append("minNameLen=").append(sanitize(minNameLen)).append('\n')
+        append("maxNameLen=").append(sanitize(maxNameLen)).append('\n')
+        append("excludeNoExt=").append(excludeNoExt).append('\n')
+        append("dedupeByName=").append(dedupeByName).append('\n')
+        append("autoCleanParts=").append(autoCleanParts).append('\n')
+        append("onlyAdded=").append(onlyAdded).append('\n')
     }
 
     companion object {
@@ -173,6 +190,14 @@ data class FilterDraft(
                     "perGroupMaxMb" -> d.copy(perGroupMaxMb = v)
                     "wifiOnly" -> d.copy(wifiOnly = v.toBoolean())
                     "chargeOnly" -> d.copy(chargeOnly = v.toBoolean())
+                    "maxDownloadTimes" -> d.copy(maxDownloadTimes = v)
+                    "recentHours" -> d.copy(recentHours = v)
+                    "minNameLen" -> d.copy(minNameLen = v)
+                    "maxNameLen" -> d.copy(maxNameLen = v)
+                    "excludeNoExt" -> d.copy(excludeNoExt = v.toBoolean())
+                    "dedupeByName" -> d.copy(dedupeByName = v.toBoolean())
+                    "autoCleanParts" -> d.copy(autoCleanParts = v.toBoolean())
+                    "onlyAdded" -> d.copy(onlyAdded = v.toBoolean())
                     else -> d
                 }
             }

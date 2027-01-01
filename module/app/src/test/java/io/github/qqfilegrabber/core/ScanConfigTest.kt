@@ -643,4 +643,72 @@ class ScanConfigTest {
         assertFalse(ScanConfig(excludeKeyword = "旧版\u3000备份").matches(entry("旧版资料.pdf"), now))
         assertTrue(ScanConfig(excludeKeyword = "旧版\u3000备份").matches(entry("新资料.pdf"), now))
     }
+
+    // ---------- v1.4.2 新增 ----------
+
+    @Test
+    fun maxDownloadTimes_upperBoundInclusive_andCombinesWithMin() {
+        val cfg = ScanConfig(maxDownloadTimes = 10)
+        assertTrue(cfg.matches(entry("a.pdf", downloadTimes = 0), now))
+        assertTrue(cfg.matches(entry("a.pdf", downloadTimes = 10), now))
+        assertFalse(cfg.matches(entry("a.pdf", downloadTimes = 11), now))
+        // 0 = 不限
+        assertTrue(ScanConfig(maxDownloadTimes = 0).matches(entry("a.pdf", downloadTimes = 1_000_000), now))
+        // 和「只抓热门 ≥ N」叠加成区间 [5, 10]
+        val range = ScanConfig(minDownloadTimes = 5, maxDownloadTimes = 10)
+        assertFalse(range.matches(entry("a.pdf", downloadTimes = 4), now))
+        assertTrue(range.matches(entry("a.pdf", downloadTimes = 5), now))
+        assertTrue(range.matches(entry("a.pdf", downloadTimes = 10), now))
+        assertFalse(range.matches(entry("a.pdf", downloadTimes = 11), now))
+    }
+
+    @Test
+    fun recentHours_filtersWithinHours_andIgnoresMissingTime() {
+        val hour = 3600L
+        val cfg = ScanConfig(recentHours = 3)
+        assertTrue(cfg.matches(entry("now.pdf", uploadTimeSec = now), now))
+        assertTrue(cfg.matches(entry("edge.pdf", uploadTimeSec = now - 3 * hour), now))
+        assertFalse(cfg.matches(entry("old.pdf", uploadTimeSec = now - 3 * hour - 1), now))
+        assertFalse(cfg.matches(entry("yesterday.pdf", uploadTimeSec = now - 24 * 3600L), now))
+        // 上传时间缺失（0）不过滤
+        assertTrue(cfg.matches(entry("notime.pdf", uploadTimeSec = 0L), now))
+        // 0 = 不限
+        assertTrue(ScanConfig(recentHours = 0).matches(entry("ancient.pdf", uploadTimeSec = now - 100 * 86400L), now))
+    }
+
+    @Test
+    fun nameLengthRange_and_excludeNoExt() {
+        val cfg = ScanConfig(minNameLen = 5, maxNameLen = 8)
+        assertFalse(cfg.matches(entry("a.b"), now))        // 3 字
+        assertTrue(cfg.matches(entry("a.pdf"), now))       // 5 字（下边界）
+        assertTrue(cfg.matches(entry("abcd.pdf"), now))    // 8 字（上边界）
+        assertFalse(cfg.matches(entry("abcde.pdf"), now))  // 9 字
+        assertTrue(cfg.matches(entry(" a.pdf "), now))     // 首尾空白不算长度
+        // 只限制一边
+        assertTrue(ScanConfig(minNameLen = 5).matches(entry("abcdefghijk.pdf"), now))
+        assertTrue(ScanConfig(maxNameLen = 5).matches(entry("a.pdf"), now))
+        assertFalse(ScanConfig(maxNameLen = 4).matches(entry("a.pdf"), now))
+
+        // 排除空白后缀：没有扩展名的一律不要（默认不排除）
+        val noExtCfg = ScanConfig(excludeNoExt = true)
+        assertFalse(noExtCfg.matches(entry("README"), now))
+        assertFalse(noExtCfg.matches(entry("无后缀"), now))
+        assertFalse(noExtCfg.matches(entry("name."), now))
+        assertTrue(noExtCfg.matches(entry("a.pdf"), now))
+        assertTrue(noExtCfg.matches(entry("photo.PNG"), now))
+        assertTrue(ScanConfig().matches(entry("README"), now))
+    }
+
+    @Test
+    fun v142Fields_defaultValues() {
+        val cfg = ScanConfig()
+        assertEquals(0, cfg.maxDownloadTimes)
+        assertEquals(0, cfg.recentHours)
+        assertEquals(0, cfg.minNameLen)
+        assertEquals(0, cfg.maxNameLen)
+        assertFalse(cfg.excludeNoExt)
+        assertFalse(cfg.dedupeByName)
+        assertFalse(cfg.autoCleanParts)
+        assertFalse(cfg.onlyAdded)
+    }
 }
