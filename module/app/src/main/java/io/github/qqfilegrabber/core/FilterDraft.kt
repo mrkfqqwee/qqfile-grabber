@@ -31,6 +31,12 @@ data class FilterDraft(
     val olderDays: String = "",
     val dirLayout: String = "category",
     val forceRedownload: Boolean = false,
+    // ---- v1.2.0 新增字段（老草稿里没有这些 key 时走默认值） ----
+    val pruneKeywords: String = "",
+    val skipEmpty: Boolean = false,
+    val onlyNew: Boolean = false,
+    val autoRetry: String = "0",
+    val speedLimitKbps: String = "",
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -57,6 +63,11 @@ data class FilterDraft(
         append("olderDays=").append(sanitize(olderDays)).append('\n')
         append("dirLayout=").append(sanitize(dirLayout)).append('\n')
         append("forceRedownload=").append(forceRedownload).append('\n')
+        append("pruneKeywords=").append(sanitize(pruneKeywords)).append('\n')
+        append("skipEmpty=").append(skipEmpty).append('\n')
+        append("onlyNew=").append(onlyNew).append('\n')
+        append("autoRetry=").append(sanitize(autoRetry)).append('\n')
+        append("speedLimitKbps=").append(sanitize(speedLimitKbps)).append('\n')
     }
 
     companion object {
@@ -99,6 +110,11 @@ data class FilterDraft(
                     "olderDays" -> d.copy(olderDays = v)
                     "dirLayout" -> d.copy(dirLayout = DirLayout.fromKey(v.trim()).key)
                     "forceRedownload" -> d.copy(forceRedownload = v.toBoolean())
+                    "pruneKeywords" -> d.copy(pruneKeywords = v)
+                    "skipEmpty" -> d.copy(skipEmpty = v.toBoolean())
+                    "onlyNew" -> d.copy(onlyNew = v.toBoolean())
+                    "autoRetry" -> d.copy(autoRetry = v)
+                    "speedLimitKbps" -> d.copy(speedLimitKbps = v)
                     else -> d
                 }
             }

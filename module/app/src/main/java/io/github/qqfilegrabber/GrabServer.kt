@@ -5,6 +5,7 @@ import io.github.qqfilegrabber.core.FileCategory
 import io.github.qqfilegrabber.core.GroupTarget
 import io.github.qqfilegrabber.core.ScanConfig
 import io.github.qqfilegrabber.core.ScanEngine
+import io.github.qqfilegrabber.core.ScanStats
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -23,7 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.1.1"
+    const val VERSION = "1.2.0"
 
     private val started = AtomicBoolean(false)
 
@@ -123,6 +124,16 @@ object GrabServer {
             val path = GrabController.exportLogs()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("导出日志失败：写不进保存目录")
+        }
+        "exportHistory" -> {
+            val content = req.optString("content", "")
+            if (content.isBlank()) {
+                err("导出内容为空")
+            } else {
+                val path = GrabController.exportHistory(content)
+                if (path != null) JSONObject().put("ok", true).put("path", path)
+                else err("导出抓取记录失败：写不进保存目录")
+            }
         }
         "logs" -> JSONObject().put("ok", true).put("logs", JSONArray(GrabLog.snapshot()))
         else -> JSONObject().put("ok", false).put("error", "unknown cmd: ${req.optString("cmd")}")
@@ -236,6 +247,12 @@ object GrabServer {
             olderThanDays = c.optInt("olderDays", 0).coerceAtLeast(0),
             dirLayout = DirLayout.fromKey(c.optString("dirLayout", DirLayout.CATEGORY.key)).key,
             forceRedownload = c.optBoolean("forceRedownload", false),
+            // ---- v1.2.0 新增 ----
+            pruneKeywords = c.optString("pruneKeywords", ""),
+            skipEmpty = c.optBoolean("skipEmpty", false),
+            onlyNew = c.optBoolean("onlyNew", false),
+            autoRetry = c.optInt("autoRetry", 0).coerceIn(0, 3),
+            speedLimitKbps = c.optInt("speedLimitKbps", 0).coerceIn(0, 102400),
         )
     }
 
@@ -287,6 +304,12 @@ object GrabServer {
             )
         }
         sj.put("byType", byType)
+        // v1.2.0：命中文件扩展名 Top（最多 8 个）
+        val teArr = JSONArray()
+        for ((ext, count) in ScanStats.topExtensions(GrabController.matches, 8)) {
+            teArr.put(JSONObject().put("ext", ext).put("count", count))
+        }
+        sj.put("topExts", teArr)
         j.put("scan", sj)
 
         val d = GrabController.download
@@ -314,10 +337,14 @@ object GrabServer {
         val limit = req.optInt("limit", 100).coerceIn(1, 500)
         val arr = JSONArray()
         val end = minOf(list.size, offset + limit)
+        // v1.2.0：预览里标注「已下载」（本地已有该 fileId 的下载记录）
+        val doneSink = sinkOrNull()
         for (i in offset until end) {
             val m = list[i]
+            val done = doneSink?.donePath(m.fileId) != null
             arr.put(
                 JSONObject()
+                    .put("done", done)
                     .put("name", m.name)
                     .put("size", m.size)
                     .put("uploader", m.uploader)

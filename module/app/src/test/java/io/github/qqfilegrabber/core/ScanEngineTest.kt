@@ -254,4 +254,36 @@ class ScanEngineTest {
         assertFalse(r2.hitMaxResults)
         assertEquals(listOf("/@0", "/@2", "/@4"), src2.calls)
     }
+
+    // ---------- v1.2.0：跳过这些目录（剪枝） ----------
+
+    @Test
+    fun pruneFolder_skipsWholeSubtree() {
+        val root = listOf(folder("d1", "备份"), folder("d2", "资料"), file("f1", "a.pdf"))
+        val d1 = listOf(file("f2", "bak.pdf"), folder("d11", "深层"))
+        val d11 = listOf(file("f3", "deep.pdf"))
+        val d2 = listOf(file("f4", "keep.pdf"))
+        val folders = mapOf("/" to root, "d1" to d1, "d11" to d11, "d2" to d2)
+
+        // 命中「备份」：/备份 整棵子树（含更深层）都不请求、不命中
+        val src = FakeSource(folders)
+        val r = ScanEngine.scan(ScanConfig(pruneKeywords = "备份"), now, src)
+        assertEquals(listOf("f1", "f4"), r.matched.map { it.fileId })
+        assertEquals(2, r.folders) // 只算了 根 + /资料
+        assertTrue(src.calls.none { it.startsWith("d1@") || it.startsWith("d11@") })
+        assertTrue(r.errors.isEmpty())
+
+        // 按路径词剪：只剪 /备份/深层，/备份 本身照常扫
+        val src2 = FakeSource(folders)
+        val r2 = ScanEngine.scan(ScanConfig(pruneKeywords = "备份/深层"), now, src2)
+        assertEquals(listOf("f1", "f2", "f4"), r2.matched.map { it.fileId })
+        assertTrue(src2.calls.any { it.startsWith("d1@") })
+        assertTrue(src2.calls.none { it.startsWith("d11@") })
+
+        // 不配跳过目录：全部照常扫
+        val src3 = FakeSource(folders)
+        val r3 = ScanEngine.scan(ScanConfig(), now, src3)
+        assertEquals(4, r3.matched.size)
+        assertTrue(src3.calls.any { it.startsWith("d11@") })
+    }
 }

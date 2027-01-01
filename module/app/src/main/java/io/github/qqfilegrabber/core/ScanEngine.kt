@@ -85,6 +85,8 @@ object ScanEngine {
                 break
             }
             val task = queue.removeFirst()
+            // v1.2.0：跳过这些目录（剪枝）——命中关键词的文件夹整棵子树都不下探（根目录 "" 永不命中）
+            if (config.isPrunedFolder(task.path)) continue
             val label = if (task.path.isEmpty()) "/" else task.path
             emit(label)
             var startIndex = 0

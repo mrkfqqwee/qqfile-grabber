@@ -4,6 +4,7 @@ import io.github.qqfilegrabber.core.DownloadBackend
 import io.github.qqfilegrabber.core.DownloadSource
 import io.github.qqfilegrabber.core.DownloadTask
 import io.github.qqfilegrabber.core.FetchResult
+import io.github.qqfilegrabber.core.RateLimit
 import io.github.qqfilegrabber.core.ResolveResult
 import java.io.File
 import java.io.FileOutputStream
@@ -19,6 +20,8 @@ import java.net.URL
 class QqDownloadBackend(
     private val api: GroupFileApi,
     private val defaultGroupCode: Long,
+    /** 下载限速：字节/秒（v1.2.0；0 = 不限速）。 */
+    private val speedLimitBps: Long = 0L,
 ) : DownloadBackend {
 
     override fun resolve(task: DownloadTask): ResolveResult {
@@ -89,6 +92,8 @@ class QqDownloadBackend(
                 }
             }
 
+            val startedMs = System.currentTimeMillis()
+            var sentThisConn = 0L
             FileOutputStream(part, append).use { out ->
                 conn.inputStream.use { input ->
                     val buf = ByteArray(64 * 1024)
@@ -98,6 +103,19 @@ class QqDownloadBackend(
                         if (n <= 0) break
                         out.write(buf, 0, n)
                         onBytes(n.toLong())
+                        // v1.2.0 下载限速：按本连接已传字节数和耗时算要不要补睡（单次最多睡 1 秒，睡完再看取消）
+                        if (speedLimitBps > 0L) {
+                            sentThisConn += n.toLong()
+                            val wait = RateLimit.waitMs(System.currentTimeMillis() - startedMs, sentThisConn, speedLimitBps)
+                            if (wait > 0L) {
+                                try {
+                                    Thread.sleep(minOf(wait, 1000L))
+                                } catch (_: InterruptedException) {
+                                    Thread.currentThread().interrupt()
+                                    return FetchResult.Cancelled
+                                }
+                            }
+                        }
                     }
                     out.flush()
                 }

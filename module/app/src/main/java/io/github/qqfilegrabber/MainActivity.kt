@@ -35,6 +35,7 @@ import io.github.qqfilegrabber.core.FilterPresets
 import io.github.qqfilegrabber.core.Formats
 import io.github.qqfilegrabber.core.GroupInput
 import io.github.qqfilegrabber.core.JobHistory
+import io.github.qqfilegrabber.core.JobHistoryCsv
 import io.github.qqfilegrabber.core.JobRecord
 import io.github.qqfilegrabber.core.KeywordFavorites
 import io.github.qqfilegrabber.core.SortMode
@@ -102,6 +103,12 @@ class MainActivity : Activity() {
     private lateinit var etMaxTotalMb: EditText
     private lateinit var cbDedupe: CheckBox
     private lateinit var cbForceRedownload: CheckBox
+    // v1.2.0 新增控件
+    private lateinit var etPrune: EditText
+    private lateinit var cbSkipEmpty: CheckBox
+    private lateinit var cbOnlyNew: CheckBox
+    private lateinit var etAutoRetry: EditText
+    private lateinit var etSpeedLimit: EditText
     private var sortMode: String = ""
     private val sortButtons = LinkedHashMap<String, Button>()
     private var dirLayout: String = DirLayout.CATEGORY.key
@@ -287,6 +294,19 @@ class MainActivity : Activity() {
         btnOnlyDoc.setOnClickListener { for ((cat, cb) in typeChecks) cb.isChecked = cat == FileCategory.DOC }
         val btnOnlyMedia = button(rowTypeOps, "仅音视频", primary = false)
         btnOnlyMedia.setOnClickListener { for ((cat, cb) in typeChecks) cb.isChecked = cat == FileCategory.VIDEO || cat == FileCategory.AUDIO }
+        // v1.2.0 类型快捷按钮扩充：仅图片 / 仅视频 / 仅压缩包 / 仅安装包
+        val rowTypeOps2 = row(c2)
+        fun onlyCats(cats: Set<FileCategory>) {
+            for ((cat, cb) in typeChecks) cb.isChecked = cat in cats
+        }
+        val btnOnlyImg = button(rowTypeOps2, "仅图片", primary = false)
+        btnOnlyImg.setOnClickListener { onlyCats(setOf(FileCategory.IMAGE)) }
+        val btnOnlyVideo = button(rowTypeOps2, "仅视频", primary = false)
+        btnOnlyVideo.setOnClickListener { onlyCats(setOf(FileCategory.VIDEO)) }
+        val btnOnlyZip = button(rowTypeOps2, "仅压缩包", primary = false)
+        btnOnlyZip.setOnClickListener { onlyCats(setOf(FileCategory.ARCHIVE)) }
+        val btnOnlyApk = button(rowTypeOps2, "仅安装包", primary = false)
+        btnOnlyApk.setOnClickListener { onlyCats(setOf(FileCategory.APK)) }
         c2.addView(TextView(this).apply {
             text = "自定义后缀（逗号分隔，如 sai, blend, _v2, .psd）：文件名结尾 / 去掉扩展名后的名字结尾 / 扩展名，命中任意一个就算通过（不分大小写）。想搜没有后缀的文件：勾下面的「空白后缀」，或直接在后缀框里写「无后缀」"
             textSize = 12f
@@ -440,6 +460,22 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c3.addView(cbForceRedownload)
+        // v1.2.0：跳过这些目录（剪枝）——整个子文件夹不下探
+        etPrune = edit(c3, "跳过这些目录（逗号/空格分隔，如 备份, 旧版）：整个子文件夹不下探", InputType.TYPE_CLASS_TEXT)
+        cbSkipEmpty = CheckBox(this).apply {
+            text = "跳过 0 字节空文件（群文件里的占位空文件不抓）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbSkipEmpty)
+        cbOnlyNew = CheckBox(this).apply {
+            text = "只抓还没下载过的新文件（预览/统计/下载都只算本地还没有的；勾「强制重新下载」时不生效）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbOnlyNew)
 
         // ---- 4. 操作 ----
         val c4 = card(root, "4. 扫描 / 抓取")
@@ -447,6 +483,10 @@ class MainActivity : Activity() {
         val rowCaps = row(c4)
         etMaxResults = edit(rowCaps, "最多抓前 N 个（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
         etMaxTotalMb = edit(rowCaps, "最多下 X MB（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, weight = 1f)
+        // v1.2.0：失败自动重试轮数 + 下载限速
+        val rowRetryLimit = row(c4)
+        etAutoRetry = edit(rowRetryLimit, "失败自动重试 N 轮（0~3，空/0 = 不重试）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        etSpeedLimit = edit(rowRetryLimit, "限速 KB/s（空/0 = 不限速）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
         // 保存目录结构（v1.1.0）：群目录下面按什么归档
         c4.addView(TextView(this).apply {
             text = "保存目录结构（群目录下面怎么归档；默认按类型分目录，和以前一样）"
@@ -589,6 +629,8 @@ class MainActivity : Activity() {
         val rowHist = row(c7)
         val btnClearHist = button(rowHist, "清空抓取记录", primary = false)
         btnClearHist.setOnClickListener { clearJobHistory() }
+        val btnExportHist = button(rowHist, "导出抓取记录", primary = false)
+        btnExportHist.setOnClickListener { exportHistory() }
 
         restoreFilterDraft()
         restoreCheckedGroups()
@@ -692,6 +734,12 @@ class MainActivity : Activity() {
             olderDays = etOlderDays.text.toString(),
             dirLayout = dirLayout,
             forceRedownload = cbForceRedownload.isChecked,
+            // v1.2.0 新字段
+            pruneKeywords = etPrune.text.toString(),
+            skipEmpty = cbSkipEmpty.isChecked,
+            onlyNew = cbOnlyNew.isChecked,
+            autoRetry = etAutoRetry.text.toString(),
+            speedLimitKbps = etSpeedLimit.text.toString(),
         )
     }
 
@@ -735,6 +783,12 @@ class MainActivity : Activity() {
         etOlderDays.setText(d.olderDays)
         dirLayout = DirLayout.fromKey(d.dirLayout).key
         cbForceRedownload.isChecked = d.forceRedownload
+        // v1.2.0 新字段
+        etPrune.setText(d.pruneKeywords)
+        cbSkipEmpty.isChecked = d.skipEmpty
+        cbOnlyNew.isChecked = d.onlyNew
+        etAutoRetry.setText(d.autoRetry)
+        etSpeedLimit.setText(d.speedLimitKbps)
         refreshSortButtons()
         refreshDirLayoutButtons()
         refreshConcurrencyButtons()
@@ -1412,6 +1466,12 @@ class MainActivity : Activity() {
             put("olderDays", etOlderDays.text.toString().trim().toIntOrNull()?.coerceAtLeast(0) ?: 0)
             put("dirLayout", dirLayout)
             put("forceRedownload", cbForceRedownload.isChecked)
+            // v1.2.0 新增
+            put("pruneKeywords", etPrune.text.toString().trim())
+            put("skipEmpty", cbSkipEmpty.isChecked)
+            put("onlyNew", cbOnlyNew.isChecked)
+            put("autoRetry", etAutoRetry.text.toString().trim().toIntOrNull()?.coerceIn(0, 3) ?: 0)
+            put("speedLimitKbps", etSpeedLimit.text.toString().trim().toIntOrNull()?.coerceIn(0, 102400) ?: 0)
         }
     }
 
@@ -1475,6 +1535,20 @@ class MainActivity : Activity() {
     private fun exportLogs() {
         asyncCall(JSONObject().put("cmd", "exportLogs"), 4000) { r ->
             if (r != null && r.optBoolean("ok")) toast("日志已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    // ---- 导出最近抓取记录 CSV（v1.2.0：本机拼好 CSV 文本，交给 QQ 进程写到保存目录） ----
+
+    private fun exportHistory() {
+        if (jobHistory.isEmpty()) {
+            toast("还没有抓取记录可导出")
+            return
+        }
+        val csv = JobHistoryCsv.build(jobHistory, System.currentTimeMillis())
+        asyncCall(JSONObject().put("cmd", "exportHistory").put("content", csv), 6000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("抓取记录已导出：${r.optString("path")}")
             else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }
@@ -1591,6 +1665,16 @@ class MainActivity : Activity() {
                     }
                     sb.append(parts.joinToString(" · "))
                 }
+                // v1.2.0：命中文件扩展名 Top
+                val topExts = scan.optJSONArray("topExts")
+                if (topExts != null && topExts.length() > 0) {
+                    val parts = ArrayList<String>()
+                    for (i in 0 until topExts.length()) {
+                        val o = topExts.optJSONObject(i) ?: continue
+                        parts.add("${o.optString("ext")} ${o.optInt("count")}")
+                    }
+                    if (parts.isNotEmpty()) sb.append("\n扩展名 Top：").append(parts.joinToString(" · "))
+                }
                 val errs = scan.optJSONArray("errors")
                 if (errs != null && errs.length() > 0) {
                     val es = ArrayList<String>()
@@ -1699,6 +1783,8 @@ class MainActivity : Activity() {
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
                     sb.append(i + 1).append(". ")
+                    // v1.2.0：本地已下载过的文件在预览里打标
+                    if (o.optBoolean("done")) sb.append("〔已下载〕")
                     val grp = o.optString("group")
                     if (previewGroupsTotal > 1 && grp.isNotBlank()) sb.append("【").append(grp).append("】")
                     sb.append("[").append(o.optString("categoryLabel")).append("] ")

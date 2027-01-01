@@ -439,4 +439,44 @@ class ScanConfigTest {
         assertEquals(DirLayout.CATEGORY.key, cfg.dirLayout)
         assertFalse(cfg.forceRedownload)
     }
+
+    // ---------- v1.2.0：跳过 0 字节空文件 / 跳过目录 ----------
+
+    @Test
+    fun skipEmpty_filtersZeroByteFiles() {
+        val zero = entry("占位.pdf", size = 0)
+        val normal = entry("正常.pdf", size = 10)
+        // 默认关：空文件照旧命中
+        assertTrue(ScanConfig().matches(zero, now))
+        val on = ScanConfig(skipEmpty = true)
+        assertFalse(on.matches(zero, now))
+        assertTrue(on.matches(normal, now))
+        // 负数体积（异常数据）也算空文件
+        assertFalse(on.matches(entry("坏.pdf", size = -1), now))
+    }
+
+    @Test
+    fun pruneKeywords_isPrunedFolder_ignoresRootAndCase() {
+        val cfg = ScanConfig(pruneKeywords = "备份, 旧版Old")
+        // 根目录永不命中，否则整个群都剪没了
+        assertFalse(cfg.isPrunedFolder(""))
+        assertTrue(cfg.isPrunedFolder("/备份"))
+        assertTrue(cfg.isPrunedFolder("/资料/备份/2024"))
+        assertTrue(cfg.isPrunedFolder("/资料/旧版OLD")) // 不分大小写
+        assertFalse(cfg.isPrunedFolder("/资料"))
+        assertFalse(ScanConfig().isPrunedFolder("/备份"))
+        // 逗号/空格/全角逗号拆词、小写、去重
+        assertEquals(listOf("a", "b"), ScanConfig(pruneKeywords = "A，b a").pruneTokens())
+    }
+
+    @Test
+    fun v120Fields_defaultValues_keepOldBehaviour() {
+        val cfg = ScanConfig()
+        assertEquals("", cfg.pruneKeywords)
+        assertFalse(cfg.skipEmpty)
+        assertFalse(cfg.onlyNew)
+        assertEquals(0, cfg.autoRetry)
+        assertEquals(0, cfg.speedLimitKbps)
+        assertTrue(cfg.pruneTokens().isEmpty())
+    }
 }

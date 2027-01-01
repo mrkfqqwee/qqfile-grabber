@@ -155,4 +155,38 @@ class FilterDraftTest {
         assertFalse(bad.wildcard)
         assertFalse(bad.forceRedownload)
     }
+
+    // ---------- v1.2.0 新增 5 个字段 ----------
+
+    @Test
+    fun v120Fields_roundTrip_and_oldDraftDefaults() {
+        val d = FilterDraft(
+            pruneKeywords = "备份 旧版",
+            skipEmpty = true,
+            onlyNew = true,
+            autoRetry = "2",
+            speedLimitKbps = "500",
+        )
+        val back = FilterDraft.decode(d.encode())
+        assertEquals("备份 旧版", back.pruneKeywords)
+        assertTrue(back.skipEmpty)
+        assertTrue(back.onlyNew)
+        assertEquals("2", back.autoRetry)
+        assertEquals("500", back.speedLimitKbps)
+
+        // 默认草稿
+        assertEquals("", FilterDraft().pruneKeywords)
+        assertFalse(FilterDraft().skipEmpty)
+        assertFalse(FilterDraft().onlyNew)
+        assertEquals("0", FilterDraft().autoRetry)
+        assertEquals("", FilterDraft().speedLimitKbps)
+
+        // 老草稿（没有 v1.2.0 的 key）：走默认值
+        val old = FilterDraft.decode("types=doc\nkeyword=讲义\nrecursive=true\n")
+        assertEquals("", old.pruneKeywords)
+        assertFalse(old.skipEmpty)
+        assertFalse(old.onlyNew)
+        assertEquals("0", old.autoRetry)
+        assertEquals("", old.speedLimitKbps)
+    }
 }

@@ -31,6 +31,11 @@ import java.util.Locale
  * @param olderThanDays 只抓 N 天以前上传的旧文件（v1.1.0；0 = 不限；上传时间缺失时不过滤）
  * @param dirLayout 保存目录结构（v1.1.0，见 [DirLayout]；默认按类型分目录）
  * @param forceRedownload 强制重新下载（v1.1.0）：忽略「已下载自动跳过」，已存在/已下过的也重新下一遍
+ * @param pruneKeywords 跳过这些目录（v1.2.0）：文件夹路径包含任意一个词就整棵子树不下探（不列文件、不入队）
+ * @param skipEmpty 跳过 0 字节空文件（v1.2.0）：群文件里的占位空文件不算命中
+ * @param onlyNew 只抓新文件（v1.2.0）：本地已经有的文件不算命中（只影响预览/统计/下载计划；和 forceRedownload 同时开时不生效）
+ * @param autoRetry 下载失败自动重试轮数（v1.2.0，0~3）：每一轮只补下上一轮没下成的
+ * @param speedLimitKbps 下载限速 KB/s（v1.2.0，0 = 不限速）
  */
 data class ScanConfig(
     val groupCode: Long = 0,
@@ -59,7 +64,28 @@ data class ScanConfig(
     val olderThanDays: Int = 0,
     val dirLayout: String = DirLayout.CATEGORY.key,
     val forceRedownload: Boolean = false,
+    // ---- v1.2.0 新增 ----
+    val pruneKeywords: String = "",
+    val skipEmpty: Boolean = false,
+    val onlyNew: Boolean = false,
+    val autoRetry: Int = 0,
+    val speedLimitKbps: Int = 0,
 ) {
+    /** 跳过目录关键词拆分后的词列表（小写）。 */
+    fun pruneTokens(): List<String> = splitTokens(pruneKeywords)
+
+    /**
+     * 文件夹路径是否命中「跳过这些目录」（v1.2.0）：路径包含任意一个词就整棵子树不下探。
+     * 根目录传 ""，永远不命中（不能把整个群都剪没了）。
+     */
+    fun isPrunedFolder(folderPath: String): Boolean {
+        if (folderPath.isEmpty()) return false
+        val tk = pruneTokens()
+        if (tk.isEmpty()) return false
+        val p = folderPath.lowercase(Locale.ROOT)
+        return tk.any { p.contains(it) }
+    }
+
     /** 单个关键词是否命中（v1.1.0：wildcard 开启时支持 * / ? 通配符）。 */
     private fun tokenHit(nameLower: String, token: String): Boolean =
         if (wildcard) Wildcard.matches(nameLower, token) else nameLower.contains(token)
@@ -81,6 +107,9 @@ data class ScanConfig(
 
         // 1) 排除后缀：后缀 / 去掉扩展名后的名字结尾 / 扩展名命中任意一个 → 直接排除
         if (excludeExts.isNotEmpty() && excludeExts.any { token -> matchesSuffix(lower, ext, token) }) return false
+
+        // 1b) 跳过 0 字节空文件（v1.2.0）
+        if (skipEmpty && entry.size <= 0L) return false
 
         // 2) 类型：大类勾选 ∪ 自定义后缀 ∪ 空白后缀；三者都没填 = 不限类型（只靠名称/大小/时间过滤）
         val noTypeFilter = types.isEmpty() && customExts.isEmpty() && !noExt
