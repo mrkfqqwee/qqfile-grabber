@@ -1,0 +1,69 @@
+name: sync-v1.2.0-retry
+
+on:
+  push:
+    paths:
+      - .github/workflows/sync12b.yml
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: dl-apk
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/v120
+          curl -4 -fSL --http1.1 --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 300 -o /tmp/v120/apk "https://aka.doubaocdn.com/s/TdrDQFAQzI"
+          ls -l /tmp/v120/apk
+      - name: dl-zip
+        run: |
+          set -euo pipefail
+          curl -4 -fSL --http1.1 --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 300 -o /tmp/v120/zip "https://aka.doubaocdn.com/s/8X1PrP5U44"
+          ls -l /tmp/v120/zip
+      - name: dl-docs
+        run: |
+          set -euo pipefail
+          curl -4 -fSL --http1.1 --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 300 -o /tmp/v120/doc.md "https://aka.doubaocdn.com/s/ZUlVoZ6U17"
+          curl -4 -fSL --http1.1 --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 300 -o /tmp/v120/verify.md "https://aka.doubaocdn.com/s/ebOwbmtOCE"
+          ls -l /tmp/v120
+      - name: check-hash
+        run: |
+          set -euo pipefail
+          cd /tmp/v120
+          echo "18a91e94c57cbc487b8c3b8ce3c6d5d59dd17528d32ce43195be7942e324542e  apk" | sha256sum -c -
+          echo "d0565edcf340f3cfa4e8b02d430e06490a421c05e3871c536f621dab366ab5fb  zip" | sha256sum -c -
+          echo "a115ff697f72e882e5545fe3924dbe01c189db183f09328ee57087ce4750d41a  doc.md" | sha256sum -c -
+          echo "f4ce1bf0b3fc54d95d75079b33e3023eb47777a8b1c2562987255342962e1be9  verify.md" | sha256sum -c -
+      - name: apply-files
+        run: |
+          set -euo pipefail
+          cd /tmp/v120
+          rm -rf unpack && mkdir unpack && unzip -q zip -d unpack
+          SRC=$(find /tmp/v120/unpack -maxdepth 1 -mindepth 1 -type d | head -1)
+          echo "SRC=$SRC"
+          ls "$SRC"
+          cd "$GITHUB_WORKSPACE"
+          rm -rf module
+          cp -r "$SRC/module" ./module
+          cp "$SRC/使用说明.md" ./使用说明.md
+          cp "$SRC/验证记录.md" ./验证记录.md
+          cp /tmp/v120/apk "./QQ群文件抓取器-v1.2.0.apk"
+          cp /tmp/v120/zip "./QQ群文件抓取器-v1.2.0-source.zip"
+          rm -rf module/.gradle module/.kotlin module/build module/app/build module/keystore
+          rm -f module/keystore.properties module/local.properties
+          find module -name '*.iml' -delete
+          ls -l module/app/src/main/java/io/github/qqfilegrabber/core/SpaceGuard.kt
+      - name: commit-push
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          git rm -f .github/workflows/sync12.yml .github/workflows/sync12b.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "sync v1.2.0 (module + apk + source zip + docs)"
+          git push origin HEAD:main
