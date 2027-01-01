@@ -13,7 +13,44 @@ object KeywordFavorites {
     const val PREFS_KEY = "fav_keywords"
 
     /** 解析存储串：按行切分、去空白、去空行、去重（忽略大小写，保留先出现的写法）、限个数。 */
-    fun parse(raw: String?): List<String> {
+    fun parse(raw: String?): List<String> = ChipList.parse(raw, MAX_COUNT)
+
+    /** 序列化为存储串（一行一个）。 */
+    fun serialize(items: List<String>): String = ChipList.serialize(items)
+
+    /** 是否已存在（忽略大小写与首尾空白）。 */
+    fun contains(items: List<String>, keyword: String): Boolean = ChipList.contains(items, keyword)
+
+    /** 添加一个常用关键词：去首尾空白；已存在（忽略大小写）则挪到最前面（用新写法）；超出 [MAX_COUNT] 丢最旧的。 */
+    fun add(items: List<String>, keyword: String): List<String> = ChipList.add(items, keyword, MAX_COUNT)
+
+    /** 删除一个常用关键词（忽略大小写与首尾空白）。 */
+    fun remove(items: List<String>, keyword: String): List<String> = ChipList.remove(items, keyword)
+}
+
+/**
+ * 常用后缀快捷词（v1.1.0）：和常用关键词一样的用法，但作用于「自定义后缀」输入框——
+ * 把常用的后缀组合（如 `sai, blend` 或 `无后缀`）存起来，点一下直接填进后缀框，长按删除。
+ * 单独存一个 key（[PREFS_KEY]），最多 [MAX_COUNT] 个。
+ */
+object ExtFavorites {
+    const val MAX_COUNT = 20
+    const val PREFS_KEY = "fav_exts"
+
+    fun parse(raw: String?): List<String> = ChipList.parse(raw, MAX_COUNT)
+
+    fun serialize(items: List<String>): String = ChipList.serialize(items)
+
+    fun contains(items: List<String>, ext: String): Boolean = ChipList.contains(items, ext)
+
+    fun add(items: List<String>, ext: String): List<String> = ChipList.add(items, ext, MAX_COUNT)
+
+    fun remove(items: List<String>, ext: String): List<String> = ChipList.remove(items, ext)
+}
+
+/** 常用词条（一行一个）的通用逻辑：常用关键词 / 常用后缀共用。 */
+internal object ChipList {
+    fun parse(raw: String?, max: Int): List<String> {
         if (raw.isNullOrBlank()) return emptyList()
         val out = ArrayList<String>()
         for (line in raw.split('\n', '\r')) {
@@ -21,30 +58,26 @@ object KeywordFavorites {
             if (kw.isEmpty()) continue
             if (out.any { it.equals(kw, ignoreCase = true) }) continue
             out.add(kw)
-            if (out.size >= MAX_COUNT) break
+            if (out.size >= max) break
         }
         return out
     }
 
-    /** 序列化为存储串（一行一个）。 */
     fun serialize(items: List<String>): String = items.joinToString("\n")
 
-    /** 是否已存在（忽略大小写与首尾空白）。 */
     fun contains(items: List<String>, keyword: String): Boolean {
         val kw = keyword.trim()
         if (kw.isEmpty()) return false
         return items.any { it.equals(kw, ignoreCase = true) }
     }
 
-    /** 添加一个常用关键词：去首尾空白；已存在（忽略大小写）则挪到最前面（用新写法）；超出 [MAX_COUNT] 丢最旧的。 */
-    fun add(items: List<String>, keyword: String): List<String> {
+    fun add(items: List<String>, keyword: String, max: Int): List<String> {
         val kw = keyword.trim()
         if (kw.isEmpty()) return items
         val rest = items.filter { !it.equals(kw, ignoreCase = true) }
-        return (listOf(kw) + rest).take(MAX_COUNT)
+        return (listOf(kw) + rest).take(max)
     }
 
-    /** 删除一个常用关键词（忽略大小写与首尾空白）。 */
     fun remove(items: List<String>, keyword: String): List<String> {
         val kw = keyword.trim()
         if (kw.isEmpty()) return items

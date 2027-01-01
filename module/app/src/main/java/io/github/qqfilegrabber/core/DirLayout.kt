@@ -1,0 +1,23 @@
+package io.github.qqfilegrabber.core
+
+/**
+ * 保存目录结构（v1.1.0）：下载的文件在「群名_群号」目录下面怎么归档。
+ * - [CATEGORY] 按类型（文档/图片/视频…），默认，和 v1.0.9 及之前一样
+ * - [UPLOADER] 按上传者名字
+ * - [MONTH] 按上传年月（yyyy-MM）
+ * - [FLAT] 不分目录，全部直接放在群目录下
+ */
+enum class DirLayout(val key: String, val label: String) {
+    CATEGORY("category", "按类型"),
+    UPLOADER("uploader", "按上传者"),
+    MONTH("month", "按年月"),
+    FLAT("flat", "不分目录");
+
+    companion object {
+        val KEYS: List<String> = values().map { it.key }
+
+        fun fromKey(key: String?): DirLayout = values().firstOrNull { it.key == key } ?: CATEGORY
+
+        fun labelOf(key: String?): String = fromKey(key).label
+    }
+}

@@ -1,5 +1,6 @@
 package io.github.qqfilegrabber
 
+import io.github.qqfilegrabber.core.DirLayout
 import io.github.qqfilegrabber.core.FileCategory
 import io.github.qqfilegrabber.core.GroupTarget
 import io.github.qqfilegrabber.core.ScanConfig
@@ -22,7 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.0.9"
+    const val VERSION = "1.1.0"
 
     private val started = AtomicBoolean(false)
 
@@ -108,6 +109,17 @@ object GrabServer {
             }
         }
         "clearLedger" -> JSONObject().put("ok", true).put("cleared", GrabController.clearLedger())
+        "retryFailed" -> try {
+            val n = GrabController.retryFailed()
+            JSONObject().put("ok", true).put("count", n)
+        } catch (t: Throwable) {
+            err(t.message ?: t.javaClass.simpleName)
+        }
+        "exportLogs" -> {
+            val path = GrabController.exportLogs()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("导出日志失败：写不进保存目录")
+        }
         "logs" -> JSONObject().put("ok", true).put("logs", JSONArray(GrabLog.snapshot()))
         else -> JSONObject().put("ok", false).put("error", "unknown cmd: ${req.optString("cmd")}")
     }
@@ -214,6 +226,12 @@ object GrabServer {
             maxSizeBytes = c.optLong("maxSize", 0L).coerceAtLeast(0L),
             afterDays = c.optInt("afterDays", 0).coerceAtLeast(0),
             recursive = c.optBoolean("recursive", true),
+            // ---- v1.1.0 新增 ----
+            wildcard = c.optBoolean("wildcard", false),
+            keywordAll = c.optBoolean("keywordAll", false),
+            olderThanDays = c.optInt("olderDays", 0).coerceAtLeast(0),
+            dirLayout = DirLayout.fromKey(c.optString("dirLayout", DirLayout.CATEGORY.key)).key,
+            forceRedownload = c.optBoolean("forceRedownload", false),
         )
     }
 

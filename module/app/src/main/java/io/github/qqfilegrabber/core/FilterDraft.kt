@@ -25,6 +25,12 @@ data class FilterDraft(
     val sortMode: String = "",
     val dedupe: Boolean = false,
     val concurrency: String = "2",
+    // ---- v1.1.0 新增字段（老草稿里没有这些 key 时走默认值） ----
+    val wildcard: Boolean = false,
+    val keywordAll: Boolean = false,
+    val olderDays: String = "",
+    val dirLayout: String = "category",
+    val forceRedownload: Boolean = false,
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -46,6 +52,11 @@ data class FilterDraft(
         append("sortMode=").append(sanitize(sortMode)).append('\n')
         append("dedupe=").append(dedupe).append('\n')
         append("concurrency=").append(sanitize(concurrency)).append('\n')
+        append("wildcard=").append(wildcard).append('\n')
+        append("keywordAll=").append(keywordAll).append('\n')
+        append("olderDays=").append(sanitize(olderDays)).append('\n')
+        append("dirLayout=").append(sanitize(dirLayout)).append('\n')
+        append("forceRedownload=").append(forceRedownload).append('\n')
     }
 
     companion object {
@@ -83,6 +94,11 @@ data class FilterDraft(
                     "sortMode" -> d.copy(sortMode = v)
                     "dedupe" -> d.copy(dedupe = v.toBoolean())
                     "concurrency" -> d.copy(concurrency = v)
+                    "wildcard" -> d.copy(wildcard = v.toBoolean())
+                    "keywordAll" -> d.copy(keywordAll = v.toBoolean())
+                    "olderDays" -> d.copy(olderDays = v)
+                    "dirLayout" -> d.copy(dirLayout = DirLayout.fromKey(v.trim()).key)
+                    "forceRedownload" -> d.copy(forceRedownload = v.toBoolean())
                     else -> d
                 }
             }

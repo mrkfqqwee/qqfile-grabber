@@ -120,4 +120,39 @@ class FilterDraftTest {
         assertFalse(od.dedupe)
         assertEquals("2", od.concurrency)
     }
+
+    // ---------- v1.1.0：新增字段 + 老草稿兼容 ----------
+
+    @Test
+    fun v110Fields_roundTrip_andOldDraftDefaults() {
+        val d = FilterDraft(
+            wildcard = true,
+            keywordAll = true,
+            olderDays = "30",
+            dirLayout = "uploader",
+            forceRedownload = true,
+        )
+        val back = FilterDraft.decode(d.encode())
+        assertTrue(back.wildcard)
+        assertTrue(back.keywordAll)
+        assertEquals("30", back.olderDays)
+        assertEquals("uploader", back.dirLayout)
+        assertTrue(back.forceRedownload)
+        assertEquals(FilterDraft().types, back.types)
+
+        // 老草稿（v1.0.9 及之前，没有新 key）：新字段回退默认值
+        val old = "types=doc,image\nkeyword=讲义\nrecursive=true\n"
+        val od = FilterDraft.decode(old)
+        assertFalse(od.wildcard)
+        assertFalse(od.keywordAll)
+        assertEquals("", od.olderDays)
+        assertEquals("category", od.dirLayout)
+        assertFalse(od.forceRedownload)
+
+        // 不认识的目录结构 / 非布尔值：安全回退
+        val bad = FilterDraft.decode("dirLayout=bogus\nwildcard=yes\nforceRedownload=1\n")
+        assertEquals("category", bad.dirLayout)
+        assertFalse(bad.wildcard)
+        assertFalse(bad.forceRedownload)
+    }
 }

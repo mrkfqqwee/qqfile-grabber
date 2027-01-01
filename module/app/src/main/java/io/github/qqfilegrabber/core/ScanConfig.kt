@@ -25,6 +25,12 @@ import java.util.Locale
  * @param maxSizeBytes 最大体积（0 = 不限）
  * @param afterDays 只抓最近 N 天内上传的（0 = 不限；上传时间缺失时不过滤）
  * @param recursive 是否递归子文件夹
+ * @param wildcard 关键词通配符（v1.1.0）：开 = 带 `*` / `?` 的词按整名通配符匹配（`*` 任意多个字符、`?` 单个字符，
+ *   不带通配符的词仍按包含匹配），对「自定义名称」和「排除词」都生效
+ * @param keywordAll 关键词全部命中（v1.1.0）：开 = 多个关键词必须「全部」命中才通过（默认任意一个命中即可）；只作用于「自定义名称」
+ * @param olderThanDays 只抓 N 天以前上传的旧文件（v1.1.0；0 = 不限；上传时间缺失时不过滤）
+ * @param dirLayout 保存目录结构（v1.1.0，见 [DirLayout]；默认按类型分目录）
+ * @param forceRedownload 强制重新下载（v1.1.0）：忽略「已下载自动跳过」，已存在/已下过的也重新下一遍
  */
 data class ScanConfig(
     val groupCode: Long = 0,
@@ -48,7 +54,16 @@ data class ScanConfig(
     val maxSizeBytes: Long = 0,
     val afterDays: Int = 0,
     val recursive: Boolean = true,
+    val wildcard: Boolean = false,
+    val keywordAll: Boolean = false,
+    val olderThanDays: Int = 0,
+    val dirLayout: String = DirLayout.CATEGORY.key,
+    val forceRedownload: Boolean = false,
 ) {
+    /** 单个关键词是否命中（v1.1.0：wildcard 开启时支持 * / ? 通配符）。 */
+    private fun tokenHit(nameLower: String, token: String): Boolean =
+        if (wildcard) Wildcard.matches(nameLower, token) else nameLower.contains(token)
+
     /** 自定义名称关键词拆分后的词列表（小写，已去空白/去重）。 */
     fun keywordTokens(): List<String> = splitTokens(keyword)
 
@@ -73,13 +88,17 @@ data class ScanConfig(
         val typeOk = noTypeFilter || category in types || suffixHit
         if (!typeOk) return false
 
-        // 3) 自定义名称：多个关键词，命中任意一个即可
+        // 3) 自定义名称：多个关键词，默认命中任意一个即可；keywordAll 开启时要求全部命中（v1.1.0）
+        //    wildcard 开启时带 * / ? 的词按通配符匹配（v1.1.0）
         val kw = keywordTokens()
-        if (kw.isNotEmpty() && kw.none { lower.contains(it) }) return false
+        if (kw.isNotEmpty()) {
+            val ok = if (keywordAll) kw.all { tokenHit(lower, it) } else kw.any { tokenHit(lower, it) }
+            if (!ok) return false
+        }
 
-        // 4) 排除词：命中任意一个就排除
+        // 4) 排除词：命中任意一个就排除（wildcard 开启时同样支持 * / ?）
         val ex = excludeTokens()
-        if (ex.any { lower.contains(it) }) return false
+        if (ex.any { tokenHit(lower, it) }) return false
 
         // 5) 路径关键词：所在文件夹路径包含任意一个词（根目录 "" 不算命中）
         val pk = splitTokens(pathKeyword)
@@ -114,6 +133,11 @@ data class ScanConfig(
         if (afterDays > 0 && entry.uploadTimeSec > 0) {
             val cutoff = nowSec - afterDays.toLong() * 86400L
             if (entry.uploadTimeSec < cutoff) return false
+        }
+        // 5c) 旧文件筛选（v1.1.0）：只抓 N 天以前上传的（上传时间缺失时不过滤）
+        if (olderThanDays > 0 && entry.uploadTimeSec > 0) {
+            val cutoff = nowSec - olderThanDays.toLong() * 86400L
+            if (entry.uploadTimeSec >= cutoff) return false
         }
         return true
     }

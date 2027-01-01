@@ -74,4 +74,11 @@ object JobPlanner {
         }
         return out
     }
+
+    /**
+     * 重试失败项（v1.1.0）：从上次下载任务里挑出「现在本地还没有」的任务（= 上次没下成功的：失败 / 取消没下完）。
+     * [isDone] 为 true 表示文件已经在本地（已完成或被跳过）。保持原任务顺序。
+     */
+    fun retryPending(tasks: List<DownloadTask>, isDone: (DownloadTask) -> Boolean): List<DownloadTask> =
+        tasks.filter { !isDone(it) }
 }

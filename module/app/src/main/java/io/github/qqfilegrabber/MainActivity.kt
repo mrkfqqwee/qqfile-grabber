@@ -25,11 +25,15 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import io.github.qqfilegrabber.core.DirLayout
+import io.github.qqfilegrabber.core.ExtFavorites
+import io.github.qqfilegrabber.core.FavoriteGroups
 import io.github.qqfilegrabber.core.FileCategory
 import io.github.qqfilegrabber.core.FilterDraft
 import io.github.qqfilegrabber.core.FilterPreset
 import io.github.qqfilegrabber.core.FilterPresets
 import io.github.qqfilegrabber.core.Formats
+import io.github.qqfilegrabber.core.GroupInput
 import io.github.qqfilegrabber.core.JobHistory
 import io.github.qqfilegrabber.core.JobRecord
 import io.github.qqfilegrabber.core.KeywordFavorites
@@ -62,6 +66,7 @@ class MainActivity : Activity() {
     private val groupsAll = ArrayList<GroupItem>()
     private val groupsShown = ArrayList<GroupItem>()
     private val groupChecked = LinkedHashSet<Long>()
+    private var favGroups: MutableList<Long> = ArrayList()
     private var previewGroupsTotal = 1
     private var previewKey = ""
     private var speedLastBytes = 0L
@@ -80,7 +85,11 @@ class MainActivity : Activity() {
     private lateinit var etCustomExt: EditText
     private lateinit var cbNoExt: CheckBox
     private lateinit var etExcludeExt: EditText
+    private lateinit var extFavRow: LinearLayout
+    private var favExts: MutableList<String> = ArrayList()
     private lateinit var etKeyword: EditText
+    private lateinit var cbWildcard: CheckBox
+    private lateinit var cbKeywordAll: CheckBox
     private lateinit var etPathKeyword: EditText
     private lateinit var etUploader: EditText
     private lateinit var etExcludeUploader: EditText
@@ -88,8 +97,11 @@ class MainActivity : Activity() {
     private lateinit var etMaxResults: EditText
     private lateinit var etMaxTotalMb: EditText
     private lateinit var cbDedupe: CheckBox
+    private lateinit var cbForceRedownload: CheckBox
     private var sortMode: String = ""
     private val sortButtons = LinkedHashMap<String, Button>()
+    private var dirLayout: String = DirLayout.CATEGORY.key
+    private val dirLayoutButtons = LinkedHashMap<String, Button>()
     private var concurrency: Int = 2
     private val concurrencyButtons = LinkedHashMap<Int, Button>()
     private lateinit var presetRow: LinearLayout
@@ -103,6 +115,7 @@ class MainActivity : Activity() {
     private lateinit var etMinMb: EditText
     private lateinit var etMaxMb: EditText
     private lateinit var etDays: EditText
+    private lateinit var etOlderDays: EditText
     private lateinit var cbRecursive: CheckBox
     private lateinit var btnScan: Button
     private lateinit var btnGrab: Button
@@ -225,8 +238,8 @@ class MainActivity : Activity() {
 
         val rowManual = row(c1)
         etManual = EditText(this).apply {
-            hint = "群列表里没有？手动输入群号"
-            inputType = InputType.TYPE_CLASS_NUMBER
+            hint = "群列表里没有？输入群号（可一次多个：空格/逗号/顿号隔开）"
+            inputType = InputType.TYPE_CLASS_TEXT
             textSize = 13f
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
@@ -282,6 +295,28 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c2.addView(cbNoExt)
+        // 常用后缀快捷词（v1.1.0）：和常用关键词一样，点一下直接填进上面的自定义后缀框，长按删除
+        c2.addView(TextView(this).apply {
+            text = "常用后缀（点一下直接填进上面的自定义后缀框；长按某个删除；最多 ${ExtFavorites.MAX_COUNT} 个）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        val rowExtFavOps = row(c2)
+        val btnSaveExtFav = button(rowExtFavOps, "＋ 把后缀框里的内容存为常用后缀", primary = false)
+        btnSaveExtFav.setOnClickListener { saveCurrentExtAsFav() }
+        val extFavScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        extFavRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        extFavScroll.addView(extFavRow)
+        c2.addView(extFavScroll)
+        loadFavExts()
+        rebuildFavExtChips()
         c2.addView(TextView(this).apply {
             text = "排除后缀（逗号分隔，如 png, jpg, _tmp, .zip）：文件名后缀 / 去掉扩展名后的名字结尾 / 扩展名命中任意一个就不要（不分大小写）"
             textSize = 12f
@@ -293,6 +328,30 @@ class MainActivity : Activity() {
         // ---- 3. 自定义名称 / 过滤条件 ----
         val c3 = card(root, "3. 自定义名称（搜索关键词）/ 过滤条件（都可留空）")
         etKeyword = edit(c3, "自定义名称：文件名包含这些词就命中（空格或逗号隔开多个，命中任意一个即可，不分大小写）", InputType.TYPE_CLASS_TEXT)
+        // 关键词规则开关（v1.1.0）：通配符 * / ?；全部命中（AND）
+        val rowKwRules = row(c3)
+        cbWildcard = CheckBox(this).apply {
+            text = "通配符 * ?"
+            textSize = 13f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        cbKeywordAll = CheckBox(this).apply {
+            text = "多个词要全部命中"
+            textSize = 13f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        rowKwRules.addView(cbWildcard)
+        rowKwRules.addView(cbKeywordAll)
+        c3.addView(TextView(this).apply {
+            text = "通配符：勾上后，带 * 或 ? 的词按整个文件名匹配（* = 任意多个字符，? = 单个字符，例：*答案*、第?课*、*.pdf）；不带 * ? 的词仍按包含匹配。「全部命中」只作用于自定义名称；排除词不勾也支持通配符。"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(2), 0, dp(2))
+        })
         // 常用关键词：和搜索关键词同一个板块；点一下填进上面的搜索框，长按删除
         c3.addView(TextView(this).apply {
             text = "常用关键词（点一下直接填进上面的搜索框；长按某个词删除）"
@@ -352,6 +411,9 @@ class MainActivity : Activity() {
         etMinMb = edit(rowSize, "最小 MB", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, weight = 1f)
         etMaxMb = edit(rowSize, "最大 MB", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, weight = 1f)
         etDays = edit(rowSize, "最近 N 天", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        // 旧文件筛选（v1.1.0）：只抓 N 天以前上传的
+        val rowOlder = row(c3)
+        etOlderDays = edit(rowOlder, "早于 N 天（只抓 N 天前上传的旧文件，空 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
         cbRecursive = CheckBox(this).apply {
             text = "递归抓取所有子文件夹"
             textSize = 13.5f
@@ -364,6 +426,14 @@ class MainActivity : Activity() {
             textSize = 12f
             setTextColor(getColor(R.color.text_secondary))
         })
+        // 强制重新下载（v1.1.0）：忽略上面的已下载跳过
+        cbForceRedownload = CheckBox(this).apply {
+            text = "强制重新下载：忽略「已下载自动跳过」，已下过的也重新下一遍（覆盖同名文件）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbForceRedownload)
 
         // ---- 4. 操作 ----
         val c4 = card(root, "4. 扫描 / 抓取")
@@ -371,6 +441,22 @@ class MainActivity : Activity() {
         val rowCaps = row(c4)
         etMaxResults = edit(rowCaps, "最多抓前 N 个（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
         etMaxTotalMb = edit(rowCaps, "最多下 X MB（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, weight = 1f)
+        // 保存目录结构（v1.1.0）：群目录下面按什么归档
+        c4.addView(TextView(this).apply {
+            text = "保存目录结构（群目录下面怎么归档；默认按类型分目录，和以前一样）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        val rowDirLayout = row(c4)
+        for (m in DirLayout.values()) {
+            val b = button(rowDirLayout, m.label, primary = false)
+            dirLayoutButtons[m.key] = b
+            b.setOnClickListener {
+                dirLayout = m.key
+                refreshDirLayoutButtons()
+            }
+        }
         c4.addView(TextView(this).apply {
             text = "下载顺序（先扫描再按这个顺序排下载任务；默认 = 扫描顺序）"
             textSize = 12f
@@ -407,6 +493,7 @@ class MainActivity : Activity() {
             }
         }
         refreshSortButtons()
+        refreshDirLayoutButtons()
         refreshConcurrencyButtons()
         val rowOps = row(c4)
         btnScan = button(rowOps, "扫描匹配文件", primary = false)
@@ -452,6 +539,12 @@ class MainActivity : Activity() {
         btnExport.setOnClickListener { exportManifest() }
         val btnClear = button(rowTools, "清空已下载记录", primary = false)
         btnClear.setOnClickListener { clearLedger() }
+        // v1.1.0：重试失败项 / 导出运行日志
+        val rowTools2 = row(c4)
+        val btnRetry = button(rowTools2, "重试失败项", primary = false)
+        btnRetry.setOnClickListener { retryFailed() }
+        val btnExportLogs = button(rowTools2, "导出运行日志", primary = false)
+        btnExportLogs.setOnClickListener { exportLogs() }
 
         // ---- 5. 命中预览 ----
         val c5 = card(root, "5. 命中文件预览（最多 200 个）")
@@ -490,6 +583,7 @@ class MainActivity : Activity() {
 
         restoreFilterDraft()
         restoreCheckedGroups()
+        loadFavGroups()
         restoreJobHistory()
         setContentView(scroll)
         updateSelectedText()
@@ -584,6 +678,11 @@ class MainActivity : Activity() {
             sortMode = sortMode,
             dedupe = cbDedupe.isChecked,
             concurrency = concurrency.toString(),
+            wildcard = cbWildcard.isChecked,
+            keywordAll = cbKeywordAll.isChecked,
+            olderDays = etOlderDays.text.toString(),
+            dirLayout = dirLayout,
+            forceRedownload = cbForceRedownload.isChecked,
         )
     }
 
@@ -621,7 +720,14 @@ class MainActivity : Activity() {
         sortMode = SortMode.fromKey(d.sortMode).key
         cbDedupe.isChecked = d.dedupe
         concurrency = d.concurrency.trim().toIntOrNull()?.coerceIn(1, 4) ?: 2
+        // v1.1.0 新字段
+        cbWildcard.isChecked = d.wildcard
+        cbKeywordAll.isChecked = d.keywordAll
+        etOlderDays.setText(d.olderDays)
+        dirLayout = DirLayout.fromKey(d.dirLayout).key
+        cbForceRedownload.isChecked = d.forceRedownload
         refreshSortButtons()
+        refreshDirLayoutButtons()
         refreshConcurrencyButtons()
     }
 
@@ -704,6 +810,87 @@ class MainActivity : Activity() {
         persistFavKeywords()
         rebuildFavChips()
         toast("已删除常用关键词：$kw")
+    }
+
+    // ---- 常用后缀快捷词（v1.1.0：和常用关键词一样，作用于「自定义后缀」输入框） ----
+
+    private fun loadFavExts() {
+        val raw = getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE)
+            .getString(ExtFavorites.PREFS_KEY, "")
+        favExts = ExtFavorites.parse(raw).toMutableList()
+    }
+
+    private fun persistFavExts() {
+        getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(ExtFavorites.PREFS_KEY, ExtFavorites.serialize(favExts))
+            .apply()
+    }
+
+    private fun rebuildFavExtChips() {
+        extFavRow.removeAllViews()
+        if (favExts.isEmpty()) {
+            extFavRow.addView(TextView(this).apply {
+                text = "（还没有常用后缀：在上面自定义后缀框填好后缀，再点「＋ 把后缀框里的内容存为常用后缀」）"
+                textSize = 12f
+                setTextColor(getColor(R.color.text_secondary))
+                setPadding(0, dp(4), 0, dp(4))
+            })
+            return
+        }
+        for (ex in favExts) {
+            val chip = TextView(this).apply {
+                text = ex
+                textSize = 13f
+                setTextColor(getColor(R.color.brand_primary))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                maxWidth = dp(220)
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(Color.parseColor("#E8F0FE"))
+                    setStroke(dp(1), getColor(R.color.brand_primary))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { rightMargin = dp(6); topMargin = dp(4); bottomMargin = dp(4) }
+                setOnClickListener {
+                    etCustomExt.setText(ex)
+                    etCustomExt.setSelection(etCustomExt.text.length)
+                    toast("已填入自定义后缀框：$ex")
+                }
+                setOnLongClickListener {
+                    deleteFavExt(ex)
+                    true
+                }
+            }
+            extFavRow.addView(chip)
+        }
+    }
+
+    private fun saveCurrentExtAsFav() {
+        val ex = etCustomExt.text.toString().trim()
+        if (ex.isEmpty()) {
+            toast("先在「自定义后缀」输入框里填好后缀（如 sai, blend 或 无后缀），再点保存")
+            return
+        }
+        if (ExtFavorites.contains(favExts, ex)) {
+            toast("已经在常用后缀里了：$ex")
+            return
+        }
+        val full = favExts.size >= ExtFavorites.MAX_COUNT
+        favExts = ExtFavorites.add(favExts, ex).toMutableList()
+        persistFavExts()
+        rebuildFavExtChips()
+        toast(if (full) "已存为常用后缀：$ex（最多 ${ExtFavorites.MAX_COUNT} 个，最旧的已挤掉）" else "已存为常用后缀：$ex")
+    }
+
+    private fun deleteFavExt(ex: String) {
+        favExts = ExtFavorites.remove(favExts, ex).toMutableList()
+        persistFavExts()
+        rebuildFavExtChips()
+        toast("已删除常用后缀：$ex")
     }
 
     // ---- 常用筛选预设（v1.0.8：整页筛选条件命名保存 / 一键套用 / 长按删除） ----
@@ -817,6 +1004,15 @@ class MainActivity : Activity() {
         }
     }
 
+    /** 保存目录结构切换按钮（v1.1.0）。 */
+    private fun refreshDirLayoutButtons() {
+        for ((key, b) in dirLayoutButtons) {
+            val active = key == dirLayout
+            b.text = if (active) "✓ " + DirLayout.labelOf(key) else DirLayout.labelOf(key)
+            styleToggle(b, active)
+        }
+    }
+
     private fun refreshConcurrencyButtons() {
         for ((n, b) in concurrencyButtons) {
             val active = n == concurrency
@@ -925,7 +1121,7 @@ class MainActivity : Activity() {
             for (code in groupChecked) {
                 if (groupsAll.none { it.code == code }) groupsAll.add(GroupItem(code, "", ""))
             }
-            tvHint.text = "已加载 ${groupsAll.size} 个群（来源：${r.optString("source")}）。在下面列表勾选一个或多个群（可搜索过滤，点「全选」一键勾上当前列表），也可以手动输入群号添加。"
+            tvHint.text = "已加载 ${groupsAll.size} 个群（来源：${r.optString("source")}）。在下面列表勾选一个或多个群（可搜索过滤，点「全选」一键勾上当前列表；长按某个群可星标为常用群，★ 的排最前），也可以手动输入一个或多个群号添加。"
             applyGroupFilter()
         }
     }
@@ -940,12 +1136,15 @@ class MainActivity : Activity() {
 
     private fun applyGroupFilter() {
         val q = etSearch.text.toString().trim()
-        groupsShown.clear()
+        val matched = ArrayList<GroupItem>()
         for (g in groupsAll) {
             if (q.isEmpty() || g.display.contains(q, true) || g.name.contains(q, true) || g.code.toString().contains(q)) {
-                groupsShown.add(g)
+                matched.add(g)
             }
         }
+        // v1.1.0：星标的常用群排在最前面（两组内部保持原顺序）
+        groupsShown.clear()
+        groupsShown.addAll(FavoriteGroups.order(matched, favGroups) { it.code })
         rebuildGroupList()
         updateSelectedText()
     }
@@ -972,8 +1171,9 @@ class MainActivity : Activity() {
             return
         }
         for (g in groupsShown) {
+            val starred = favGroups.contains(g.code)
             val cb = CheckBox(this).apply {
-                text = "${g.display}（${g.code}）"
+                text = (if (starred) "★ " else "") + "${g.display}（${g.code}）"
                 textSize = 13f
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -986,6 +1186,11 @@ class MainActivity : Activity() {
             cb.setOnCheckedChangeListener { _, checked ->
                 if (checked) groupChecked.add(g.code) else groupChecked.remove(g.code)
                 updateSelectedText()
+            }
+            // v1.1.0：长按群星标 / 取消星标（常用群排在最前面）
+            cb.setOnLongClickListener {
+                toggleFavGroup(g)
+                true
             }
             groupListBox.addView(cb)
         }
@@ -1054,28 +1259,70 @@ class MainActivity : Activity() {
         }
     }
 
+    // ---- 星标常用群（v1.1.0：长按群切换星标，存本机 SharedPreferences） ----
+
+    private fun loadFavGroups() {
+        val raw = getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE)
+            .getString(FavoriteGroups.PREFS_KEY, "")
+        favGroups = FavoriteGroups.parse(raw).toMutableList()
+    }
+
+    private fun persistFavGroups() {
+        getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(FavoriteGroups.PREFS_KEY, FavoriteGroups.serialize(favGroups))
+            .apply()
+    }
+
+    private fun toggleFavGroup(g: GroupItem) {
+        val wasFav = favGroups.contains(g.code)
+        favGroups = FavoriteGroups.toggle(favGroups, g.code).toMutableList()
+        persistFavGroups()
+        applyGroupFilter()
+        toast(if (wasFav) "已取消星标：${g.display}" else "已星标为常用群：${g.display}（排最前）")
+    }
+
     private fun useManualCode() {
-        val code = etManual.text.toString().trim().toLongOrNull()
-        if (code == null || code <= 0L) {
-            toast("请输入正确的群号")
+        // v1.1.0：支持一次输入/粘贴多个群号（空格/逗号/顿号/分号/换行分隔都行）
+        val codes = GroupInput.parseCodes(etManual.text.toString())
+        if (codes.isEmpty()) {
+            toast("请输入正确的群号（5~12 位数字，可一次输入多个，用空格/逗号隔开）")
             return
         }
-        val existing = groupsAll.firstOrNull { it.code == code }
-        if (existing != null) {
+        val needNames = ArrayList<Long>()
+        for (code in codes) {
+            if (groupsAll.none { it.code == code }) {
+                groupsAll.add(0, GroupItem(code, "", ""))
+                needNames.add(code)
+            }
             groupChecked.add(code)
-            applyGroupFilter()
-            updateSelectedText()
-            toast("已勾选群：${existing.display}（${existing.code}）")
-            return
         }
-        asyncCall(JSONObject().put("cmd", "resolveGroup").put("code", code.toString()), 5000) { r ->
-            val name = r?.optString("name", "").orEmpty()
-            val item = GroupItem(code, name, "")
-            if (groupsAll.none { it.code == code }) groupsAll.add(0, item)
-            groupChecked.add(code)
-            applyGroupFilter()
-            updateSelectedText()
-            toast(if (name.isBlank()) "已添加并勾选群号 $code（没查到群名，不影响抓取）" else "已添加并勾选群：$name")
+        etManual.setText("")
+        applyGroupFilter()
+        updateSelectedText()
+        val suffix = if (needNames.isNotEmpty()) "（正在查群名…）" else ""
+        toast("已添加并勾选 ${codes.size} 个群$suffix")
+        if (needNames.isNotEmpty()) resolveGroupNames(needNames)
+    }
+
+    /** 批量查群名（v1.1.0）：后台单线程逐个问 QQ 进程，查到一个更新一个列表项。 */
+    private fun resolveGroupNames(codes: List<Long>) {
+        ioExec {
+            for (code in codes) {
+                if (destroyed) return@ioExec
+                val r = ProtocolClient.call(JSONObject().put("cmd", "resolveGroup").put("code", code.toString()), 5000)
+                val name = r?.optString("name", "").orEmpty()
+                if (name.isNotBlank()) {
+                    main.post {
+                        if (destroyed) return@post
+                        val idx = groupsAll.indexOfFirst { it.code == code }
+                        if (idx >= 0 && groupsAll[idx].name.isBlank()) {
+                            val old = groupsAll[idx]
+                            groupsAll[idx] = GroupItem(code, name, old.remark)
+                            applyGroupFilter()
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1130,6 +1377,11 @@ class MainActivity : Activity() {
             put("sortMode", sortMode)
             put("dedupe", cbDedupe.isChecked)
             put("concurrency", concurrency)
+            put("wildcard", cbWildcard.isChecked)
+            put("keywordAll", cbKeywordAll.isChecked)
+            put("olderDays", etOlderDays.text.toString().trim().toIntOrNull()?.coerceAtLeast(0) ?: 0)
+            put("dirLayout", dirLayout)
+            put("forceRedownload", cbForceRedownload.isChecked)
         }
     }
 
@@ -1167,6 +1419,33 @@ class MainActivity : Activity() {
         asyncCall(JSONObject().put("cmd", "clearLedger"), 4000) { r ->
             if (r != null && r.optBoolean("ok")) toast("已清空 ${r.optInt("cleared")} 条已下载记录")
             else toast("操作失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    // ---- 重试失败项 / 导出运行日志（v1.1.0） ----
+
+    private fun retryFailed() {
+        asyncCall(JSONObject().put("cmd", "retryFailed"), 6000) { r ->
+            if (r == null) {
+                toast("发送失败：连不上 QQ 进程")
+                return@asyncCall
+            }
+            if (!r.optBoolean("ok")) {
+                toast("不能重试：${r.optString("error")}")
+                return@asyncCall
+            }
+            toast("开始重试失败项：补下 ${r.optInt("count")} 个文件")
+            busy = true
+            updateButtons()
+            main.removeCallbacks(pollRunnable)
+            main.postDelayed(pollRunnable, 250)
+        }
+    }
+
+    private fun exportLogs() {
+        asyncCall(JSONObject().put("cmd", "exportLogs"), 4000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("日志已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }
 

@@ -317,4 +317,32 @@ class DownloadQueueTest {
         assertEquals(1, snap.failed)
         assertEquals(0L, snap.bytesDone)
     }
+
+    // ---------- v1.1.0：强制重新下载（ForceRedownloadSink） ----------
+
+    @Test
+    fun forceRedownloadSink_bypassesSkip_andRedownloadsExistingFile() {
+        val dir = tempDir()
+        val sink = FakeSink(dir).apply { existingIds.add("1") }
+        val tasks = listOf(task("1", "a.pdf", 5), task("2", "b.pdf", 5))
+
+        // 普通模式：已存在的 1 被跳过，只下 2
+        val normal = DownloadQueue.run(tasks, FakeBackend("hello".toByteArray()), sink, concurrency = 1)
+        assertEquals(1, normal.skipped)
+        assertEquals(1, normal.done)
+        assertEquals(listOf("b.pdf"), sink.finalized)
+
+        // 强制重新下载：包装后的 sink 说「本地都没有」→ 两个都重新下，一个也不跳过
+        sink.finalized.clear()
+        val forced = DownloadQueue.run(tasks, FakeBackend("hello".toByteArray()), ForceRedownloadSink(sink), concurrency = 1)
+        assertEquals(0, forced.skipped)
+        assertEquals(2, forced.done)
+        assertEquals(0, forced.failed)
+        assertEquals(setOf("a.pdf", "b.pdf"), sink.finalized.toSet())
+        // 真正的 sink 记录不受影响：finalPath 正常委托
+        assertEquals(File(dir, "a.pdf").absolutePath, ForceRedownloadSink(sink).finalPath(tasks[0]))
+        // 包装后的 exists 恒为 false，partFile 正常委托
+        assertFalse(ForceRedownloadSink(sink).exists(tasks[0]))
+        assertEquals(sink.partFile(tasks[0]), ForceRedownloadSink(sink).partFile(tasks[0]))
+    }
 }

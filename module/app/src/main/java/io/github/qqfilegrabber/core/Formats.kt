@@ -73,7 +73,39 @@ object Formats {
     fun groupDirName(groupName: String, groupCode: Long): String =
         pathSegment(groupName, "群") + "_" + groupCode
 
-    /** 计算相对保存目录：<群名_群号>/<类型>（按类型分文件夹）。 */
+    /** 计算相对保存目录（默认按类型分目录）：<群名_群号>/<类型>。 */
     fun relativeDir(groupName: String, groupCode: Long, category: FileCategory): String =
-        groupDirName(groupName, groupCode) + "/" + category.label
+        relativeDir(groupName, groupCode, category, DirLayout.CATEGORY, "", 0L)
+
+    /**
+     * 计算相对保存目录（v1.1.0 支持 4 种目录结构，见 [DirLayout]）：
+     * - 按类型：<群名_群号>/<类型>
+     * - 按上传者：<群名_群号>/<上传者>（空名字用「未知上传者」，非法字符清洗）
+     * - 按上传年月：<群名_群号>/<yyyy-MM>（上传时间缺失用「未知时间」）
+     * - 不分目录：<群名_群号>
+     */
+    fun relativeDir(
+        groupName: String,
+        groupCode: Long,
+        category: FileCategory,
+        layout: DirLayout,
+        uploader: String = "",
+        uploadTimeSec: Long = 0L,
+    ): String {
+        val group = groupDirName(groupName, groupCode)
+        return when (layout) {
+            DirLayout.CATEGORY -> "$group/${category.label}"
+            DirLayout.UPLOADER -> "$group/${pathSegment(uploader.ifBlank { "未知上传者" }, "未知上传者")}"
+            DirLayout.MONTH -> "$group/${monthOf(uploadTimeSec)}"
+            DirLayout.FLAT -> group
+        }
+    }
+
+    /** 上传时间（秒）→ yyyy-MM；<=0 或无法格式化返回「未知时间」。 */
+    fun monthOf(uploadTimeSec: Long): String {
+        if (uploadTimeSec <= 0L) return "未知时间"
+        return runCatching {
+            SimpleDateFormat("yyyy-MM", Locale.US).format(Date(uploadTimeSec * 1000L))
+        }.getOrDefault("未知时间")
+    }
 }

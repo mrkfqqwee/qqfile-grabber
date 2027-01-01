@@ -53,4 +53,33 @@ class FormatsTest {
         val t = Formats.time(1700000000L)
         assertTrue(t.startsWith("2023-11-"))
     }
+
+    // ---------- v1.1.0：4 种保存目录结构 ----------
+
+    @Test
+    fun relativeDir_layouts_categoryUploaderMonthFlat() {
+        // 默认按类型：和以前完全一样
+        assertEquals("学习群_123456/文档", Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.CATEGORY))
+        // 按上传者：清洗非法字符；空名字用「未知上传者」
+        assertEquals("学习群_123456/张三", Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.UPLOADER, "张三", 0))
+        assertEquals("学习群_123456/上传_者", Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.UPLOADER, "上传/者", 0))
+        assertEquals("学习群_123456/未知上传者", Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.UPLOADER, "  ", 0))
+        // 按上传年月
+        assertEquals("学习群_123456/2023-11", Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.MONTH, "", 1700000000L))
+        assertEquals("学习群_123456/未知时间", Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.MONTH, "", 0))
+        // 不分目录
+        assertEquals("学习群_123456", Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.FLAT))
+        // DirLayout key 解析
+        assertEquals(DirLayout.UPLOADER, DirLayout.fromKey("uploader"))
+        assertEquals(DirLayout.CATEGORY, DirLayout.fromKey("bogus"))
+        assertEquals(DirLayout.CATEGORY, DirLayout.fromKey(null))
+        assertEquals("按年月", DirLayout.labelOf("month"))
+    }
+
+    @Test
+    fun monthOf_formatsAndFallback() {
+        assertEquals("2023-11", Formats.monthOf(1700000000L))
+        assertEquals("未知时间", Formats.monthOf(0))
+        assertEquals("未知时间", Formats.monthOf(-5))
+    }
 }

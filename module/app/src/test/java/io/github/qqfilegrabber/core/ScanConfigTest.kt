@@ -326,4 +326,117 @@ class ScanConfigTest {
         assertTrue(byUploader.matches(entry("a.xyz", uploader = "张三(管理员)"), now))
         assertFalse(byUploader.matches(entry("a.pdf", uploader = "李四"), now))
     }
+
+    // ---------- v1.1.0：关键词通配符 * ? ----------
+
+    @Test
+    fun wildcard_keywordStarQuestion_andPlainTokensStillContains() {
+        val cfg = ScanConfig(keyword = "*答案* 第?课*", wildcard = true)
+        assertTrue(cfg.matches(entry("2024高数答案.pdf"), now))
+        assertTrue(cfg.matches(entry("答案.pdf"), now))
+        assertTrue(cfg.matches(entry("第3课-函数.mp4"), now))
+        assertFalse(cfg.matches(entry("第10课-函数.mp4"), now))
+        assertFalse(cfg.matches(entry("高数讲义.pdf"), now))
+        // 不带通配符的词仍按包含匹配
+        val plain = ScanConfig(keyword = "讲义", wildcard = true)
+        assertTrue(plain.matches(entry("高数讲义.pdf"), now))
+        assertFalse(plain.matches(entry("高数答案.pdf"), now))
+        // 后缀通配：*.pdf
+        val pdf = ScanConfig(keyword = "*.pdf", wildcard = true)
+        assertTrue(pdf.matches(entry("a.pdf"), now))
+        assertFalse(pdf.matches(entry("a.docx"), now))
+    }
+
+    @Test
+    fun wildcard_off_treatsStarAndQuestionAsLiteralChars() {
+        // 没开通配符：* 和 ? 就是普通字符，按包含匹配（和 v1.0.9 一样）
+        val cfg = ScanConfig(keyword = "*答案*", wildcard = false)
+        assertTrue(cfg.matches(entry("a*答案*b.pdf"), now))
+        assertFalse(cfg.matches(entry("答案.pdf"), now))
+    }
+
+    @Test
+    fun wildcard_appliesToExcludeKeywordToo() {
+        val cfg = ScanConfig(excludeKeyword = "*.tmp 草稿?", wildcard = true)
+        assertFalse(cfg.matches(entry("缓存.tmp"), now))
+        assertFalse(cfg.matches(entry("草稿1"), now))      // 整名通配符：草稿 + 任意 1 个字符
+        assertTrue(cfg.matches(entry("正式.pdf"), now))
+        // 排除词不依赖 keyword 是否填了通配符：没填 keyword 也会生效
+        assertTrue(cfg.matches(entry("草稿10.pdf"), now))
+    }
+
+    // ---------- v1.1.0：关键词全部命中（AND） ----------
+
+    @Test
+    fun keywordAll_requiresEveryToken_defaultAnyStillWorks() {
+        val and = ScanConfig(keyword = "数学 答案", keywordAll = true)
+        assertTrue(and.matches(entry("数学答案.pdf"), now))
+        assertTrue(and.matches(entry("2024数学期末答案.pdf"), now))
+        assertFalse(and.matches(entry("数学讲义.pdf"), now))
+        assertFalse(and.matches(entry("英语答案.pdf"), now))
+        // 默认（关闭）= 任意一个命中即可
+        val any = ScanConfig(keyword = "数学 答案", keywordAll = false)
+        assertTrue(any.matches(entry("数学讲义.pdf"), now))
+        assertTrue(any.matches(entry("英语答案.pdf"), now))
+        assertFalse(any.matches(entry("物理课本.pdf"), now))
+        // 只有一个词时两种模式等价；关键词为空时不限
+        val one = ScanConfig(keyword = "讲义", keywordAll = true)
+        assertTrue(one.matches(entry("高数讲义.pdf"), now))
+        assertFalse(one.matches(entry("高数课本.pdf"), now))
+        assertTrue(ScanConfig(keyword = "  ", keywordAll = true).matches(entry("任意.pdf"), now))
+    }
+
+    @Test
+    fun keywordAll_combinedWithWildcard() {
+        val cfg = ScanConfig(keyword = "*数学* *第?章*", keywordAll = true, wildcard = true)
+        assertTrue(cfg.matches(entry("数学第3章.pdf"), now))
+        assertFalse(cfg.matches(entry("数学第10章.pdf"), now))
+        assertFalse(cfg.matches(entry("第3章.pdf"), now))
+    }
+
+    // ---------- v1.1.0：只抓 N 天前的旧文件 ----------
+
+    @Test
+    fun olderThanDays_keepsOnlyOldFiles_missingTimePasses_zeroUnlimited() {
+        val day = 86400L
+        val old = entry("旧.pdf", uploadTimeSec = now - 40 * day)
+        val recent = entry("新.pdf", uploadTimeSec = now - 10 * day)
+        val noTime = entry("无时间.pdf", uploadTimeSec = 0)
+        val cfg = ScanConfig(olderThanDays = 30)
+        assertTrue(cfg.matches(old, now))
+        assertFalse(cfg.matches(recent, now))
+        assertTrue(cfg.matches(noTime, now)) // 上传时间缺失不过滤
+        // 边界：刚好 30 天整不算「早于 30 天」
+        assertFalse(cfg.matches(entry("边界.pdf", uploadTimeSec = now - 30 * day), now))
+        // 0 = 不限
+        val off = ScanConfig(olderThanDays = 0)
+        assertTrue(off.matches(old, now))
+        assertTrue(off.matches(recent, now))
+    }
+
+    @Test
+    fun olderThanDays_combinesWithAfterDays() {
+        val day = 86400L
+        // 最近 5 天内 + 早于 10 天 → 两头不可能同时满足 → 什么都不命中
+        val cfg = ScanConfig(afterDays = 5, olderThanDays = 10)
+        assertFalse(cfg.matches(entry("3天前.pdf", uploadTimeSec = now - 3 * day), now))
+        assertFalse(cfg.matches(entry("20天前.pdf", uploadTimeSec = now - 20 * day), now))
+        // 最近 30 天内 + 早于 10 天 → 10~30 天之间的命中
+        val range = ScanConfig(afterDays = 30, olderThanDays = 10)
+        assertTrue(range.matches(entry("20天前.pdf", uploadTimeSec = now - 20 * day), now))
+        assertFalse(range.matches(entry("5天前.pdf", uploadTimeSec = now - 5 * day), now))
+        assertFalse(range.matches(entry("40天前.pdf", uploadTimeSec = now - 40 * day), now))
+    }
+
+    // ---------- v1.1.0：新增字段默认值（保证老行为不变） ----------
+
+    @Test
+    fun v110Fields_defaultValues_keepOldBehaviour() {
+        val cfg = ScanConfig()
+        assertFalse(cfg.wildcard)
+        assertFalse(cfg.keywordAll)
+        assertEquals(0, cfg.olderThanDays)
+        assertEquals(DirLayout.CATEGORY.key, cfg.dirLayout)
+        assertFalse(cfg.forceRedownload)
+    }
 }

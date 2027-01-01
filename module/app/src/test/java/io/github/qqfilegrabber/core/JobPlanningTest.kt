@@ -103,4 +103,19 @@ class JobPlanningTest {
         // 没有已下载文件时行为与旧版一致
         assertEquals(listOf("a", "c"), JobPlanner.applyBudget(tasks, 100).map { it.match.fileId })
     }
+
+    // ---------- 重试失败项（v1.1.0） ----------
+
+    @Test
+    fun retryPending_keepsOnlyNotDoneTasks_inOriginalOrder() {
+        val tasks = listOf(task(m("a", 80)), task(m("b", 30)), task(m("c", 10)), task(m("d", 60)))
+        // a、c 已在本地（上次成功）→ 只重试 b、d，且保持原顺序
+        val pending = JobPlanner.retryPending(tasks) { it.match.fileId == "a" || it.match.fileId == "c" }
+        assertEquals(listOf("b", "d"), pending.map { it.match.fileId })
+        // 全都完成 → 没有要重试的
+        assertTrue(JobPlanner.retryPending(tasks) { true }.isEmpty())
+        // 全都没完成 → 原样全部返回
+        assertEquals(4, JobPlanner.retryPending(tasks) { false }.size)
+        assertTrue(JobPlanner.retryPending(emptyList()) { false }.isEmpty())
+    }
 }
