@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">QQ群文件抓取器</string>
+    <string name="module_description">QQ 群文件批量抓取模块：递归扫描群文件，按类型/关键词/大小/时间筛选后批量下载到 Download/QQ群文件抓取器，并导出文件清单。需 LSPosed，作用域只勾 QQ（com.tencent.mobileqq），装好后强行停止 QQ 再重新打开。</string>
+</resources>

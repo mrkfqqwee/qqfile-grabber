@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- LSPosed 默认作用域：只勾 QQ 手机版 -->
+    <string-array name="xposedscope">
+        <item>com.tencent.mobileqq</item>
+    </string-array>
+</resources>

@@ -1,0 +1,231 @@
+package io.github.qqfilegrabber.core
+
+import java.io.File
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+
+/** 一个待下载任务：命中条目 + 相对保存目录 + 最终文件名（已清洗）。 */
+data class DownloadTask(
+    val match: MatchEntry,
+    val relDir: String,
+    val fileName: String,
+)
+
+sealed class ResolveResult {
+    data class Ok(val info: DownloadInfo) : ResolveResult()
+    data class Fail(val message: String) : ResolveResult()
+}
+
+sealed class FetchResult {
+    object Ok : FetchResult()
+    data class Fail(val message: String) : FetchResult()
+    object Cancelled : FetchResult()
+}
+
+/**
+ * 落盘抽象：QQ 侧有「直接写 Download 目录 / MediaStore / 应用外部目录」三种实现，
+ * 单元测试用临时目录实现。
+ */
+interface FileSink {
+    /** 最终文件是否已存在且完整（用于「跳过已下载」）。 */
+    fun exists(task: DownloadTask): Boolean
+
+    /** 临时的 .part 文件；返回 null 表示无法创建目录/文件。 */
+    fun partFile(task: DownloadTask): File?
+
+    /** 把 part 文件发布为最终文件（改名或写入 MediaStore）；成功返回 true。 */
+    fun finalize(task: DownloadTask): Boolean
+
+    /** 最终保存位置（给人看的路径）。 */
+    fun finalPath(task: DownloadTask): String
+}
+
+interface DownloadBackend {
+    /** 向 QQ 请求下载地址（OIDB 0x6d6_2）。 */
+    fun resolve(task: DownloadTask): ResolveResult
+
+    /**
+     * 从 [source] 下载到 [part]（支持 .part 断点续传，是否支持由实现决定）。
+     * [onBytes] 报告本次新增的字节数（用于进度统计）。
+     */
+    fun fetch(
+        source: DownloadSource,
+        part: File,
+        expectedSize: Long,
+        task: DownloadTask,
+        isCancelled: () -> Boolean,
+        onBytes: (Long) -> Unit,
+    ): FetchResult
+}
+
+data class DownloadSnapshot(
+    val total: Int = 0,
+    val done: Int = 0,
+    val failed: Int = 0,
+    val skipped: Int = 0,
+    val bytesTotal: Long = 0,
+    val bytesDone: Long = 0,
+    val current: List<String> = emptyList(),
+    val errors: List<String> = emptyList(),
+)
+
+/**
+ * 下载队列（纯逻辑）：
+ * - 固定线程池并发（默认 2，最多 4）；
+ * - 已存在 → 跳过；解析下载地址失败重试 1 次；多个候选地址依次尝试；
+ * - 下载完调用 [FileSink.finalize] 发布文件；
+ * - 支持取消（每处理一个任务/每个分块回调前检查 [isCancelled]）。
+ */
+object DownloadQueue {
+    fun run(
+        tasks: List<DownloadTask>,
+        backend: DownloadBackend,
+        sink: FileSink,
+        concurrency: Int = 2,
+        isCancelled: () -> Boolean = { false },
+        onUpdate: (DownloadSnapshot) -> Unit = {},
+    ): DownloadSnapshot {
+        val total = tasks.size
+        val bytesTotal = tasks.sumOf { it.match.size.coerceAtLeast(0) }
+        val done = AtomicInteger(0)
+        val failed = AtomicInteger(0)
+        val skipped = AtomicInteger(0)
+        val bytesDone = AtomicLong(0)
+        val current = Collections.synchronizedList(ArrayList<String>())
+        val errors = ConcurrentHashMap<String, String>()
+        val lastReport = AtomicLong(0)
+
+        fun snapshot(): DownloadSnapshot {
+            val cur = synchronized(current) { current.toList() }
+            return DownloadSnapshot(
+                total = total,
+                done = done.get(),
+                failed = failed.get(),
+                skipped = skipped.get(),
+                bytesTotal = bytesTotal,
+                bytesDone = bytesDone.get(),
+                current = cur,
+                errors = errors.values.toList().takeLast(30),
+            )
+        }
+
+        fun report(force: Boolean = false) {
+            val now = System.currentTimeMillis()
+            if (!force && now - lastReport.get() < 200) return
+            lastReport.set(now)
+            onUpdate(snapshot())
+        }
+
+        fun markFailed(task: DownloadTask, message: String) {
+            failed.incrementAndGet()
+            errors[task.match.fileId] = "${task.match.name}: $message"
+        }
+
+        fun process(task: DownloadTask) {
+            if (isCancelled()) return
+            val label = task.match.name
+            if (sink.exists(task)) {
+                skipped.incrementAndGet()
+                bytesDone.addAndGet(task.match.size.coerceAtLeast(0))
+                report(force = true)
+                return
+            }
+            current.add(label)
+            report(force = true)
+            try {
+                val part = sink.partFile(task)
+                if (part == null) {
+                    markFailed(task, "无法创建保存目录")
+                    return
+                }
+                var resolved = backend.resolve(task)
+                if (resolved is ResolveResult.Fail) {
+                    try {
+                        Thread.sleep(500)
+                    } catch (_: InterruptedException) {
+                    }
+                    if (!isCancelled()) resolved = backend.resolve(task)
+                }
+                when (resolved) {
+                    is ResolveResult.Fail -> markFailed(task, resolved.message)
+                    is ResolveResult.Ok -> {
+                        val info = resolved.info
+                        val sources = info.sources(task.match.fileId)
+                        if (sources.isEmpty()) {
+                            markFailed(task, "未返回下载地址（ret=${info.retCode} ${info.retMsg}）")
+                        } else {
+                            var lastMessage = "下载失败"
+                            var success = false
+                            for (src in sources) {
+                                if (isCancelled()) {
+                                    lastMessage = "已取消"
+                                    break
+                                }
+                                // 本次尝试向 bytesDone 净计入的字节（后端丢弃残片/从头覆盖时会报负数扣回）
+                                val attempt = AtomicLong(0)
+                                val r = backend.fetch(src, part, task.match.size, task, isCancelled) { delta ->
+                                    attempt.addAndGet(delta)
+                                    bytesDone.addAndGet(delta)
+                                    report()
+                                }
+                                when (r) {
+                                    is FetchResult.Ok -> {
+                                        if (sink.finalize(task)) {
+                                            success = true
+                                        } else {
+                                            lastMessage = "保存失败"
+                                        }
+                                        break
+                                    }
+                                    is FetchResult.Cancelled -> {
+                                        lastMessage = "已取消"
+                                        break
+                                    }
+                                    is FetchResult.Fail -> {
+                                        lastMessage = r.message
+                                        // 这次尝试的字节作废（没下完的 .part 不算已下载；下一次尝试/续传会重新计入在盘字节）
+                                        val back = attempt.getAndSet(0)
+                                        if (back != 0L) bytesDone.addAndGet(-back)
+                                    }
+                                }
+                            }
+                            if (success) {
+                                done.incrementAndGet()
+                            } else if (!isCancelled()) {
+                                markFailed(task, lastMessage)
+                            }
+                        }
+                    }
+                }
+            } finally {
+                current.remove(label)
+                report(force = true)
+            }
+        }
+
+        if (total == 0) {
+            onUpdate(snapshot())
+            return snapshot()
+        }
+        val threads = concurrency.coerceIn(1, 4)
+        val pool = Executors.newFixedThreadPool(threads) { r ->
+            Thread(r, "qqgrab-dl").apply { isDaemon = true }
+        }
+        for (t in tasks) {
+            pool.submit { process(t) }
+        }
+        pool.shutdown()
+        try {
+            pool.awaitTermination(7, TimeUnit.DAYS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        val finalSnap = snapshot()
+        onUpdate(finalSnap)
+        return finalSnap
+    }
+}

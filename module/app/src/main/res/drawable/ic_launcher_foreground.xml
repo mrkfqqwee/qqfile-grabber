@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 白色文件夹主体 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30,40h18l5,6h25a4,4 0 0 1 4,4v22a4,4 0 0 1 -4,4h-48a4,4 0 0 1 -4,-4v-28a4,4 0 0 1 4,-4z" />
+    <!-- 蓝色下载箭头 -->
+    <path
+        android:fillColor="#3B6FF5"
+        android:pathData="M52,52h6v12h6l-9,10l-9,-10h6z" />
+</vector>

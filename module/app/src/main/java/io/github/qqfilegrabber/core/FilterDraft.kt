@@ -1,0 +1,71 @@
+package io.github.qqfilegrabber.core
+
+/**
+ * 「上次的筛选条件」草稿：把界面上的筛选输入框内容打包成一段文本，存 App 自己的 SharedPreferences，
+ * 下次打开 App 自动填回去（只存筛选条件，不存勾了哪些群）。
+ * 编码格式：一行一个 `key=value`（值里可以出现 `=`，按第一个 `=` 切）；空行 / 坏行 / 不认识的 key 直接忽略。
+ */
+data class FilterDraft(
+    val types: Set<FileCategory> = FileCategory.values().toSet(),
+    val customExts: String = "",
+    val noExt: Boolean = false,
+    val excludeExts: String = "",
+    val keyword: String = "",
+    val excludeKeyword: String = "",
+    val pathKeyword: String = "",
+    val uploaderKeyword: String = "",
+    val minMb: String = "",
+    val maxMb: String = "",
+    val days: String = "",
+    val recursive: Boolean = true,
+) {
+    fun encode(): String = buildString {
+        append("types=").append(types.joinToString(",") { it.key }).append('\n')
+        append("customExts=").append(sanitize(customExts)).append('\n')
+        append("noExt=").append(noExt).append('\n')
+        append("excludeExts=").append(sanitize(excludeExts)).append('\n')
+        append("keyword=").append(sanitize(keyword)).append('\n')
+        append("excludeKeyword=").append(sanitize(excludeKeyword)).append('\n')
+        append("pathKeyword=").append(sanitize(pathKeyword)).append('\n')
+        append("uploaderKeyword=").append(sanitize(uploaderKeyword)).append('\n')
+        append("minMb=").append(sanitize(minMb)).append('\n')
+        append("maxMb=").append(sanitize(maxMb)).append('\n')
+        append("days=").append(sanitize(days)).append('\n')
+        append("recursive=").append(recursive).append('\n')
+    }
+
+    companion object {
+        const val PREFS_KEY = "filter_draft"
+
+        private fun sanitize(v: String): String = v.replace('\n', ' ').replace('\r', ' ')
+
+        /** 解码；空串 / null / 坏内容返回默认草稿（= 界面初始状态：全类型勾选、递归开启）。 */
+        fun decode(raw: String?): FilterDraft {
+            var d = FilterDraft()
+            if (raw.isNullOrBlank()) return d
+            for (ln in raw.split('\n')) {
+                val line = ln.trimEnd('\r')
+                val eq = line.indexOf('=')
+                if (eq <= 0) continue
+                val key = line.substring(0, eq).trim()
+                val v = line.substring(eq + 1)
+                d = when (key) {
+                    "types" -> d.copy(types = v.split(',').mapNotNull { FileCategory.byKey(it.trim()) }.toSet())
+                    "customExts" -> d.copy(customExts = v)
+                    "noExt" -> d.copy(noExt = v.toBoolean())
+                    "excludeExts" -> d.copy(excludeExts = v)
+                    "keyword" -> d.copy(keyword = v)
+                    "excludeKeyword" -> d.copy(excludeKeyword = v)
+                    "pathKeyword" -> d.copy(pathKeyword = v)
+                    "uploaderKeyword" -> d.copy(uploaderKeyword = v)
+                    "minMb" -> d.copy(minMb = v)
+                    "maxMb" -> d.copy(maxMb = v)
+                    "days" -> d.copy(days = v)
+                    "recursive" -> d.copy(recursive = v.toBoolean())
+                    else -> d
+                }
+            }
+            return d
+        }
+    }
+}

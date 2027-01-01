@@ -1,0 +1,134 @@
+package io.github.qqfilegrabber.core
+
+import java.util.Locale
+
+/**
+ * 一次扫描/抓取的完整筛选配置。
+ *
+ * @param types 勾选的文件大类；与 [customExts]、[noExt] 同时为空/关闭时表示「不限类型」（方便只按名称关键词搜）
+ * @param customExts 自定义后缀（小写、不含前导点），如 sai / blend / _v2：
+ *   文件名的结尾（含扩展名部分，或去掉扩展名后的名字结尾）或扩展名命中任意一个就算通过
+ * @param noExt 「空白后缀」：文件名没有扩展名（如 README、Makefile、报告）时也算通过
+ * @param excludeExts 排除后缀：文件名后缀 / 去掉扩展名后的名字结尾 / 扩展名命中任意一个就直接排除（例：png, zip, _tmp）
+ * @param keyword 自定义名称关键词：空格/逗号/顿号/分号分隔多个词，文件名包含任意一个就命中（忽略大小写，空 = 不限）
+ * @param excludeKeyword 排除词：同样支持多个词，文件名包含任意一个就被排除（空 = 不限）
+ * @param pathKeyword 路径关键词：只保留所在文件夹路径包含这些词的文件（多个词命中任意一个即可；空/根目录不命中；空 = 不限）
+ * @param uploaderKeyword 上传者关键词：只保留上传人名字包含这些词的文件（多个词命中任意一个即可；空 = 不限）
+ * @param minSizeBytes 最小体积（0 = 不限）
+ * @param maxSizeBytes 最大体积（0 = 不限）
+ * @param afterDays 只抓最近 N 天内上传的（0 = 不限；上传时间缺失时不过滤）
+ * @param recursive 是否递归子文件夹
+ */
+data class ScanConfig(
+    val groupCode: Long = 0,
+    val groupName: String = "",
+    val types: Set<FileCategory> = FileCategory.values().toSet(),
+    val customExts: Set<String> = emptySet(),
+    val noExt: Boolean = false,
+    val excludeExts: Set<String> = emptySet(),
+    val keyword: String = "",
+    val excludeKeyword: String = "",
+    val pathKeyword: String = "",
+    val uploaderKeyword: String = "",
+    val minSizeBytes: Long = 0,
+    val maxSizeBytes: Long = 0,
+    val afterDays: Int = 0,
+    val recursive: Boolean = true,
+) {
+    /** 自定义名称关键词拆分后的词列表（小写，已去空白/去重）。 */
+    fun keywordTokens(): List<String> = splitTokens(keyword)
+
+    /** 排除词拆分后的词列表（小写，已去空白/去重）。 */
+    fun excludeTokens(): List<String> = splitTokens(excludeKeyword)
+
+    /**
+     * 单个文件是否命中筛选。
+     * [folderPath] 是该文件所在文件夹的路径（根目录传 ""），用于「路径关键词」过滤。
+     */
+    fun matches(entry: FileEntry, nowSec: Long, folderPath: String = ""): Boolean {
+        val lower = entry.name.lowercase(Locale.ROOT)
+        val ext = FileClassifier.extensionOf(entry.name)
+        val category = FileClassifier.categoryOf(entry.name)
+
+        // 1) 排除后缀：后缀 / 去掉扩展名后的名字结尾 / 扩展名命中任意一个 → 直接排除
+        if (excludeExts.isNotEmpty() && excludeExts.any { token -> matchesSuffix(lower, ext, token) }) return false
+
+        // 2) 类型：大类勾选 ∪ 自定义后缀 ∪ 空白后缀；三者都没填 = 不限类型（只靠名称/大小/时间过滤）
+        val noTypeFilter = types.isEmpty() && customExts.isEmpty() && !noExt
+        val suffixHit = (noExt && ext.isEmpty()) || customExts.any { token -> matchesSuffix(lower, ext, token) }
+        val typeOk = noTypeFilter || category in types || suffixHit
+        if (!typeOk) return false
+
+        // 3) 自定义名称：多个关键词，命中任意一个即可
+        val kw = keywordTokens()
+        if (kw.isNotEmpty() && kw.none { lower.contains(it) }) return false
+
+        // 4) 排除词：命中任意一个就排除
+        val ex = excludeTokens()
+        if (ex.any { lower.contains(it) }) return false
+
+        // 5) 路径关键词：所在文件夹路径包含任意一个词（根目录 "" 不算命中）
+        val pk = splitTokens(pathKeyword)
+        if (pk.isNotEmpty()) {
+            val p = folderPath.lowercase(Locale.ROOT)
+            if (p.isEmpty() || pk.none { p.contains(it) }) return false
+        }
+
+        // 6) 上传者关键词：上传人名字包含任意一个词
+        val uk = splitTokens(uploaderKeyword)
+        if (uk.isNotEmpty()) {
+            val u = entry.uploader.lowercase(Locale.ROOT)
+            if (uk.none { u.contains(it) }) return false
+        }
+
+        if (minSizeBytes > 0 && entry.size < minSizeBytes) return false
+        if (maxSizeBytes > 0 && entry.size > maxSizeBytes) return false
+        if (afterDays > 0 && entry.uploadTimeSec > 0) {
+            val cutoff = nowSec - afterDays.toLong() * 86400L
+            if (entry.uploadTimeSec < cutoff) return false
+        }
+        return true
+    }
+
+    companion object {
+        /** 「空白后缀」在自定义后缀框里可用的写法（大小写不敏感，全角括号也认）。 */
+        private val NO_EXT_TOKENS = setOf("无后缀", "(空)", "（空）", "空后缀", "无扩展名", "(无后缀)", "（无后缀）")
+
+        /** 自定义后缀输入里是否写了「无后缀」之类的词（等价于勾上「空白后缀」）。 */
+        fun wantsNoExt(raw: String?): Boolean = splitTokens(raw).any { it in NO_EXT_TOKENS }
+
+        /** 「后缀」匹配：文件名结尾 / 去掉扩展名后的名字结尾 / 扩展名完全相等，任意一个命中即可。 */
+        fun matchesSuffix(lowerName: String, extLower: String, token: String): Boolean {
+            if (token.isEmpty()) return false
+            if (extLower.isNotEmpty() && extLower == token) return true
+            if (lowerName.endsWith(token)) return true
+            val base = if (lowerName.contains('.')) lowerName.substringBeforeLast('.') else lowerName
+            return base.endsWith(token)
+        }
+
+        /** 把「数学, 答案 讲稿」这类输入拆成小写词列表：按空格/逗号/顿号/分号切分，去重。 */
+        fun splitTokens(raw: String?): List<String> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return raw.lowercase(Locale.ROOT)
+                .split(' ', '\t', '\n', ',', '，', '、', ';', '；')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+        }
+
+        /**
+         * 解析「sai, blend, .PSD, _v2」这类后缀输入：去点、小写、去重、去空白；
+         * 带路径非法字符的丢弃；「无后缀 / (空)」这类空白后缀词不当作后缀（由 [wantsNoExt] 识别为 noExt）。
+         */
+        fun parseCustomExts(raw: String?): Set<String> {
+            if (raw.isNullOrBlank()) return emptySet()
+            val illegal = setOf('/', '\\', ':', '*', '?', '"', '<', '>', '|')
+            return raw.split(',', '，', ';', '；', ' ', '\n', '\t', '、')
+                .map { it.trim().trimStart('.') }
+                .filter { it.isNotEmpty() && it.none { c -> c in illegal } }
+                .map { it.lowercase(Locale.ROOT) }
+                .filter { it !in NO_EXT_TOKENS }
+                .toSet()
+        }
+    }
+}

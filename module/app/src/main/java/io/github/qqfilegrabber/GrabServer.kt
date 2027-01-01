@@ -1,0 +1,302 @@
+package io.github.qqfilegrabber
+
+import io.github.qqfilegrabber.core.FileCategory
+import io.github.qqfilegrabber.core.GroupTarget
+import io.github.qqfilegrabber.core.ScanConfig
+import io.github.qqfilegrabber.core.ScanEngine
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.BufferedWriter
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * 本机控制端口：127.0.0.1:38471，一行 JSON 请求 → 一行 JSON 响应。
+ * 模块 App 界面通过它查询群列表、发起扫描/下载、轮询状态。
+ */
+object GrabServer {
+    const val PORT = 38471
+    const val VERSION = "1.0.7"
+
+    private val started = AtomicBoolean(false)
+
+    @Volatile
+    private var cachedSink: AndroidFileSink? = null
+
+    fun ensureStarted() {
+        if (!started.compareAndSet(false, true)) return
+        Thread({ runLoop() }, "qqgrab-server").apply { isDaemon = true }.start()
+    }
+
+    private fun sinkOrNull(): AndroidFileSink? {
+        cachedSink?.let { return it }
+        val ctx = HostEnv.appContext ?: return null
+        val s = AndroidFileSink(ctx)
+        cachedSink = s
+        return s
+    }
+
+    private fun runLoop() {
+        while (true) {
+            try {
+                val server = ServerSocket(PORT, 16, InetAddress.getByName("127.0.0.1"))
+                server.reuseAddress = true
+                GrabLog.i("控制端口已启动：127.0.0.1:$PORT")
+                while (true) {
+                    val sock = server.accept()
+                    Thread({ handle(sock) }, "qqgrab-conn").apply { isDaemon = true }.start()
+                }
+            } catch (t: Throwable) {
+                GrabLog.w("控制端口异常：${t.javaClass.simpleName} ${t.message}，2 秒后重试")
+                try {
+                    Thread.sleep(2000)
+                } catch (_: InterruptedException) {
+                }
+            }
+        }
+    }
+
+    private fun handle(sock: Socket) {
+        try {
+            sock.soTimeout = 10_000
+            val reader = BufferedReader(InputStreamReader(sock.getInputStream(), Charsets.UTF_8))
+            val line = reader.readLine() ?: return
+            if (line.length > 1_000_000) return
+            val resp = try {
+                dispatch(JSONObject(line))
+            } catch (t: Throwable) {
+                JSONObject().put("ok", false).put("error", "${t.javaClass.simpleName}: ${t.message}")
+            }
+            val out = BufferedWriter(OutputStreamWriter(sock.getOutputStream(), Charsets.UTF_8))
+            out.write(resp.toString())
+            out.write("\n")
+            out.flush()
+        } catch (_: Throwable) {
+        } finally {
+            runCatching { sock.close() }
+        }
+    }
+
+    private fun dispatch(req: JSONObject): JSONObject = when (req.optString("cmd")) {
+        "ping" -> ping()
+        "groups" -> groups()
+        "resolveGroup" -> resolveGroup(req)
+        "scan" -> startJob(req, grab = false)
+        "grab" -> startJob(req, grab = true)
+        "stop" -> JSONObject().put("ok", true).put("stopping", GrabController.stop())
+        "status" -> status()
+        "matches" -> matches(req)
+        "export" -> {
+            val paths = GrabController.exportScanManifest()
+            if (paths.isNotEmpty()) {
+                JSONObject()
+                    .put("ok", true)
+                    .put("path", paths.first())
+                    .put("count", paths.size)
+                    .put("paths", JSONArray(paths))
+            } else {
+                JSONObject().put("ok", false).put("error", "没有可导出的扫描结果")
+            }
+        }
+        "clearLedger" -> JSONObject().put("ok", true).put("cleared", GrabController.clearLedger())
+        "logs" -> JSONObject().put("ok", true).put("logs", JSONArray(GrabLog.snapshot()))
+        else -> JSONObject().put("ok", false).put("error", "unknown cmd: ${req.optString("cmd")}")
+    }
+
+    private fun err(msg: String): JSONObject = JSONObject().put("ok", false).put("error", msg)
+
+    private fun ping(): JSONObject {
+        val j = JSONObject()
+        j.put("ok", true)
+        j.put("service", "qqfilegrabber")
+        j.put("version", VERSION)
+        j.put("host", HostEnv.packageName.ifBlank { HostEnv.PKG_QQ })
+        j.put("qqVersion", HostEnv.qqVersionName())
+        j.put("qqVersionCode", HostEnv.qqVersionCode())
+        j.put("uin", HostEnv.currentUin())
+        j.put("runtimeReady", HostEnv.runtime() != null)
+        j.put("port", PORT)
+        j.put("state", GrabController.state)
+        j.put("saveRoot", runCatching { sinkOrNull()?.rootDisplay }.getOrNull().orEmpty())
+        return j
+    }
+
+    private fun groups(): JSONObject {
+        val res = runCatching { GroupListFetcher().fetch() }.getOrNull()
+            ?: return err("群列表获取失败：QQ 可能还没登录完成，或版本接口有变化")
+        val arr = JSONArray()
+        for (g in res.groups.sortedBy { it.displayName }) {
+            arr.put(
+                JSONObject()
+                    .put("code", g.code.toString())
+                    .put("name", g.name)
+                    .put("remark", g.remark)
+                    .put("count", g.memberCount),
+            )
+        }
+        return JSONObject().put("ok", true).put("source", res.source).put("groups", arr)
+    }
+
+    private fun resolveGroup(req: JSONObject): JSONObject {
+        val code = req.optString("code").trim().toLongOrNull() ?: return err("群号格式不对")
+        val name = runCatching { GroupListFetcher().resolveGroupName(code) }.getOrDefault("")
+        return JSONObject().put("ok", true).put("code", code.toString()).put("name", name)
+    }
+
+    private fun startJob(req: JSONObject, grab: Boolean): JSONObject {
+        val cfgJson = req.optJSONObject("config") ?: req
+        return try {
+            val cfg = parseConfig(cfgJson)
+            val groups = parseGroups(cfgJson)
+            if (grab) GrabController.startGrab(cfg, groups) else GrabController.startScan(cfg, groups)
+            JSONObject().put("ok", true).put("job", if (grab) "grab" else "scan").put("groups", groups.size)
+        } catch (t: Throwable) {
+            err(t.message ?: t.javaClass.simpleName)
+        }
+    }
+
+    /** 解析多选群：config.groups = [{code, name}, ...]；没传返回空列表（退回单群 groupCode）。 */
+    private fun parseGroups(c: JSONObject): List<GroupTarget> {
+        val arr = c.optJSONArray("groups") ?: return emptyList()
+        val out = ArrayList<GroupTarget>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val code = o.optString("code").trim().toLongOrNull()
+                ?: o.optLong("code", 0L).takeIf { it > 0L }
+                ?: continue
+            out.add(GroupTarget(code, o.optString("name", "")))
+        }
+        return out.distinctBy { it.code }
+    }
+
+    private fun parseConfig(c: JSONObject): ScanConfig {
+        val groupCode = c.optString("groupCode").trim().toLongOrNull()
+            ?: c.optLong("groupCode", 0L).takeIf { it > 0L }
+            ?: 0L
+        val groupName = c.optString("groupName", "")
+        val typesArr = c.optJSONArray("types")
+        val types: Set<FileCategory> = if (typesArr != null) {
+            val set = LinkedHashSet<FileCategory>()
+            for (i in 0 until typesArr.length()) FileCategory.byKey(typesArr.optString(i))?.let { set.add(it) }
+            set
+        } else {
+            FileCategory.values().toSet()
+        }
+        return ScanConfig(
+            groupCode = groupCode,
+            groupName = groupName,
+            types = types,
+            customExts = ScanConfig.parseCustomExts(c.optString("customExts", "")),
+            noExt = c.optBoolean("noExt", false) || ScanConfig.wantsNoExt(c.optString("customExts", "")),
+            excludeExts = ScanConfig.parseCustomExts(c.optString("excludeExts", "")),
+            keyword = c.optString("keyword", ""),
+            excludeKeyword = c.optString("excludeKeyword", ""),
+            pathKeyword = c.optString("pathKeyword", ""),
+            uploaderKeyword = c.optString("uploaderKeyword", ""),
+            minSizeBytes = c.optLong("minSize", 0L).coerceAtLeast(0L),
+            maxSizeBytes = c.optLong("maxSize", 0L).coerceAtLeast(0L),
+            afterDays = c.optInt("afterDays", 0).coerceAtLeast(0),
+            recursive = c.optBoolean("recursive", true),
+        )
+    }
+
+    private fun status(): JSONObject {
+        val j = JSONObject()
+        j.put("ok", true)
+        j.put("state", GrabController.state)
+        j.put("lastError", GrabController.lastError)
+        j.put("version", VERSION)
+        j.put("qqVersion", HostEnv.qqVersionName())
+        j.put("uin", HostEnv.currentUin())
+
+        val s = GrabController.scan
+        val sj = JSONObject()
+        sj.put("state", s.state)
+        sj.put("groupCode", s.groupCode.toString())
+        sj.put("groupName", s.groupName)
+        sj.put("groupsTotal", s.groupsTotal)
+        sj.put("groupsDone", s.groupsDone)
+        val gsArr = JSONArray()
+        for (gs in GrabController.groupStats) {
+            gsArr.put(
+                JSONObject()
+                    .put("code", gs.code.toString())
+                    .put("name", gs.name)
+                    .put("folders", gs.folders)
+                    .put("files", gs.files)
+                    .put("matched", gs.matched)
+                    .put("matchedBytes", gs.matchedBytes)
+                    .put("errors", gs.errors)
+                    .put("ok", gs.ok),
+            )
+        }
+        sj.put("groupStats", gsArr)
+        sj.put("folders", s.folders)
+        sj.put("foldersQueued", s.foldersQueued)
+        sj.put("filesSeen", s.filesSeen)
+        sj.put("matched", s.matched)
+        sj.put("matchedBytes", s.matchedBytes)
+        sj.put("currentFolder", s.currentFolder)
+        sj.put("elapsedMs", s.elapsedMs)
+        sj.put("errors", JSONArray(s.errors.takeLast(10)))
+        val byType = JSONObject()
+        for ((cat, pair) in ScanEngine.statsByCategory(GrabController.matches)) {
+            byType.put(
+                cat.key,
+                JSONObject().put("count", pair.first).put("bytes", pair.second).put("label", cat.label),
+            )
+        }
+        sj.put("byType", byType)
+        j.put("scan", sj)
+
+        val d = GrabController.download
+        val dj = JSONObject()
+        dj.put("state", d.state)
+        dj.put("total", d.total)
+        dj.put("done", d.done)
+        dj.put("failed", d.failed)
+        dj.put("skipped", d.skipped)
+        dj.put("bytesTotal", d.bytesTotal)
+        dj.put("bytesDone", d.bytesDone)
+        dj.put("current", JSONArray(d.current))
+        dj.put("errors", JSONArray(d.errors))
+        dj.put("saveRoot", d.saveRoot)
+        dj.put("mode", d.mode)
+        j.put("download", dj)
+
+        j.put("logs", JSONArray(GrabLog.snapshot().takeLast(80)))
+        return j
+    }
+
+    private fun matches(req: JSONObject): JSONObject {
+        val list = GrabController.matches
+        val offset = req.optInt("offset", 0).coerceAtLeast(0)
+        val limit = req.optInt("limit", 100).coerceIn(1, 500)
+        val arr = JSONArray()
+        val end = minOf(list.size, offset + limit)
+        for (i in offset until end) {
+            val m = list[i]
+            arr.put(
+                JSONObject()
+                    .put("name", m.name)
+                    .put("size", m.size)
+                    .put("uploader", m.uploader)
+                    .put("time", m.uploadTimeSec)
+                    .put("folder", m.folderPath)
+                    .put("category", m.category.key)
+                    .put("categoryLabel", m.category.label)
+                    .put("fileId", m.fileId)
+                    .put("busId", m.busId)
+                    .put("md5", m.md5)
+                    .put("groupCode", m.groupCode.toString())
+                    .put("group", m.groupName),
+            )
+        }
+        return JSONObject().put("ok", true).put("total", list.size).put("offset", offset).put("items", arr)
+    }
+}

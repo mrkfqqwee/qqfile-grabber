@@ -1,0 +1,225 @@
+package io.github.qqfilegrabber
+
+import android.content.ContentValues
+import android.content.Context
+import android.os.Environment
+import android.provider.MediaStore
+import io.github.qqfilegrabber.core.DownloadTask
+import io.github.qqfilegrabber.core.FileSink
+import java.io.File
+
+/**
+ * 落盘策略（三级）：
+ * 1. DIRECT：直接写 /storage/emulated/0/Download/QQ群文件抓取器/...（QQ 有存储权限时最快，支持 .part 续传）
+ * 2. MEDIASTORE：先下到 QQ 私有缓存目录，下完通过 MediaStore 发布到 Download/QQ群文件抓取器/...
+ * 3. APP_EXTERNAL：写 QQ 的 Android/data/com.tencent.mobileqq/files/QQ群文件抓取器/...（无任何权限也一定能写）
+ *
+ * 已下载记录（fileId → 本地路径）存在 QQ 进程私有 SharedPreferences 里，用于「跳过已下载」。
+ */
+class AndroidFileSink(private val ctx: Context) : FileSink {
+
+    enum class Mode(val label: String) { DIRECT("Download 直写"), MEDIASTORE("MediaStore"), APP_EXTERNAL("应用外部目录") }
+
+    val mode: Mode = detectMode()
+
+    private val prefs = ctx.getSharedPreferences("qqfilegrab_ledger", Context.MODE_PRIVATE)
+
+    private val directRoot: File
+        get() = when (mode) {
+            Mode.APP_EXTERNAL -> ctx.getExternalFilesDir(null)?.let { File(it, "QQ群文件抓取器") }
+                ?: File(ctx.filesDir, "QQ群文件抓取器")
+            else -> HostEnv.saveRoot()
+        }
+
+    val rootDisplay: String
+        get() = when (mode) {
+            Mode.DIRECT -> HostEnv.saveRoot().absolutePath
+            Mode.MEDIASTORE -> "/storage/emulated/0/Download/QQ群文件抓取器（MediaStore）"
+            Mode.APP_EXTERNAL -> directRoot.absolutePath
+        }
+
+    private fun detectMode(): Mode {
+        val root = HostEnv.saveRoot()
+        val ok = runCatching {
+            if (!root.isDirectory && !root.mkdirs() && !root.isDirectory) return@runCatching false
+            val probe = File(root, ".write_probe")
+            probe.writeText("ok")
+            val read = probe.readText() == "ok"
+            probe.delete()
+            read
+        }.getOrDefault(false)
+        return if (ok) Mode.DIRECT else Mode.MEDIASTORE
+    }
+
+    private fun partDir(): File = File(ctx.cacheDir, "qqgrab_parts").apply { mkdirs() }
+
+    private fun safePartName(fileId: String): String =
+        fileId.replace(Regex("[^A-Za-z0-9_.-]"), "_").take(80) + ".part"
+
+    private fun directFinal(task: DownloadTask): File = File(directRoot, task.relDir + "/" + task.fileName)
+
+    private fun directPart(task: DownloadTask): File = File(directRoot, task.relDir + "/" + task.fileName + ".part")
+
+    override fun exists(task: DownloadTask): Boolean {
+        if (prefs.contains(key(task.match.fileId))) return true
+        return when (mode) {
+            Mode.MEDIASTORE -> false
+            else -> {
+                val f = directFinal(task)
+                f.isFile && (task.match.size <= 0L || f.length() == task.match.size)
+            }
+        }
+    }
+
+    override fun partFile(task: DownloadTask): File? = try {
+        when (mode) {
+            Mode.MEDIASTORE -> File(partDir(), safePartName(task.match.fileId))
+            else -> directPart(task).also { it.parentFile?.mkdirs() }
+        }
+    } catch (t: Throwable) {
+        GrabLog.w("sink: 无法创建临时文件 ${task.match.name}: ${t.message}")
+        null
+    }
+
+    override fun finalize(task: DownloadTask): Boolean {
+        val part = partFile(task) ?: return false
+        if (!part.isFile) return false
+        return when (mode) {
+            Mode.MEDIASTORE -> publishViaMediaStore(task, part)
+            else -> {
+                val fin = directFinal(task)
+                runCatching {
+                    fin.parentFile?.mkdirs()
+                    if (fin.exists()) fin.delete()
+                    val renamed = part.renameTo(fin)
+                    if (!renamed) {
+                        part.copyTo(fin, overwrite = true)
+                        part.delete()
+                    }
+                    fin.isFile
+                }.getOrElse {
+                    GrabLog.w("sink: 落盘失败 ${task.fileName}: ${it.message}")
+                    false
+                }.also { ok -> if (ok) recordDone(task, fin.absolutePath) }
+            }
+        }
+    }
+
+    private fun publishViaMediaStore(task: DownloadTask, part: File): Boolean {
+        var uri: android.net.Uri? = null
+        return try {
+            val resolver = ctx.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, task.fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeOf(task.fileName))
+                put(
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    Environment.DIRECTORY_DOWNLOADS + "/QQ群文件抓取器/" + task.relDir,
+                )
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return false
+            val out = resolver.openOutputStream(uri!!) ?: run {
+                // 打不开输出流：把刚插入的 IS_PENDING 占位行删掉，别留残行
+                runCatching { ctx.contentResolver.delete(uri!!, null, null) }
+                uri = null
+                return false
+            }
+            out.use { o -> part.inputStream().use { it.copyTo(o) } }
+            val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            resolver.update(uri!!, done, null, null)
+            part.delete()
+            recordDone(task, "Download/QQ群文件抓取器/" + task.relDir + "/" + task.fileName)
+            true
+        } catch (t: Throwable) {
+            GrabLog.w("sink: MediaStore 发布失败 ${task.fileName}: ${t.javaClass.simpleName} ${t.message}")
+            if (uri != null) runCatching { ctx.contentResolver.delete(uri!!, null, null) }
+            false
+        }
+    }
+
+    private fun mimeOf(name: String): String {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return when (ext) {
+            "apk", "xapk", "apks", "apkm" -> "application/vnd.android.package-archive"
+            "zip" -> "application/zip"
+            "rar" -> "application/vnd.rar"
+            "7z" -> "application/x-7z-compressed"
+            "pdf" -> "application/pdf"
+            "txt", "md", "csv", "log", "json", "xml" -> "text/plain"
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "gif" -> "image/gif"
+            "webp" -> "image/webp"
+            "mp4" -> "video/mp4"
+            "mkv" -> "video/x-matroska"
+            "mp3" -> "audio/mpeg"
+            "flac" -> "audio/flac"
+            "wav" -> "audio/wav"
+            "doc", "docx" -> "application/msword"
+            "xls", "xlsx" -> "application/vnd.ms-excel"
+            "ppt", "pptx" -> "application/vnd.ms-powerpoint"
+            else -> "application/octet-stream"
+        }
+    }
+
+    override fun finalPath(task: DownloadTask): String = when (mode) {
+        Mode.MEDIASTORE -> "Download/QQ群文件抓取器/" + task.relDir + "/" + task.fileName
+        else -> directFinal(task).absolutePath
+    }
+
+    // ---------- 台账（已下载记录） ----------
+
+    private fun key(fileId: String) = "done_$fileId"
+
+    private fun recordDone(task: DownloadTask, path: String) {
+        runCatching {
+            prefs.edit().putString(key(task.match.fileId), path).apply()
+        }
+    }
+
+    fun donePath(fileId: String): String? = prefs.getString(key(fileId), null)
+
+    fun ledgerSize(): Int = prefs.all.size
+
+    fun clearLedger() {
+        prefs.edit().clear().apply()
+    }
+
+    // ---------- 写清单 CSV ----------
+
+    /** 把文本写到保存根目录（按落盘模式选择写入方式）；返回最终位置，失败返回 null。 */
+    fun writeText(relPath: String, content: String): String? {
+        return when (mode) {
+            Mode.MEDIASTORE -> try {
+                val resolver = ctx.contentResolver
+                val name = relPath.substringAfterLast('/')
+                val relDir = "Download/QQ群文件抓取器/" + relPath.substringBeforeLast('/', "")
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "text/csv")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relDir)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
+                resolver.openOutputStream(uri)?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                relDir + "/" + name
+            } catch (t: Throwable) {
+                GrabLog.w("sink: 写清单失败 $relPath: ${t.message}")
+                null
+            }
+            else -> try {
+                val f = File(directRoot, relPath)
+                f.parentFile?.mkdirs()
+                f.writeText(content, Charsets.UTF_8)
+                f.absolutePath
+            } catch (t: Throwable) {
+                GrabLog.w("sink: 写清单失败 $relPath: ${t.message}")
+                null
+            }
+        }
+    }
+}

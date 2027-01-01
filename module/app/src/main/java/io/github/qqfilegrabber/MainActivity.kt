@@ -1,0 +1,1065 @@
+package io.github.qqfilegrabber
+
+import android.app.Activity
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.Editable
+import android.text.InputType
+import android.text.TextUtils
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import io.github.qqfilegrabber.core.FileCategory
+import io.github.qqfilegrabber.core.FilterDraft
+import io.github.qqfilegrabber.core.Formats
+import io.github.qqfilegrabber.core.KeywordFavorites
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.Executors
+
+/**
+ * 模块 App 界面：通过本机 127.0.0.1:38471 控制端口与 QQ 进程里的模块通信。
+ * 功能：选群（全部群列表 + 搜索 + 手动群号）、选类型/关键词/大小/时间、扫描、抓取、停止、导出清单。
+ */
+class MainActivity : Activity() {
+
+    private data class GroupItem(val code: Long, val name: String, val remark: String) {
+        val display: String get() = remark.ifBlank { name }.ifBlank { code.toString() }
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private val io = Executors.newSingleThreadExecutor()
+    private var destroyed = false
+    private var connected = false
+    private var busy = false
+    private var lastState = ""
+
+    private val groupsAll = ArrayList<GroupItem>()
+    private val groupsShown = ArrayList<GroupItem>()
+    private val groupChecked = LinkedHashSet<Long>()
+    private var previewGroupsTotal = 1
+    private var previewKey = ""
+    private var speedLastBytes = 0L
+    private var speedLastAt = 0L
+    private var speedBps = 0L
+
+    private lateinit var tvConn: TextView
+    private lateinit var tvHint: TextView
+    private lateinit var etSearch: EditText
+    private lateinit var groupScroll: ScrollView
+    private lateinit var groupListBox: LinearLayout
+    private lateinit var btnSelectAll: Button
+    private lateinit var etManual: EditText
+    private lateinit var tvSelected: TextView
+    private val typeChecks = LinkedHashMap<FileCategory, CheckBox>()
+    private lateinit var etCustomExt: EditText
+    private lateinit var cbNoExt: CheckBox
+    private lateinit var etExcludeExt: EditText
+    private lateinit var etKeyword: EditText
+    private lateinit var etPathKeyword: EditText
+    private lateinit var etUploader: EditText
+    private lateinit var favRow: LinearLayout
+    private var favKeywords: MutableList<String> = ArrayList()
+    private lateinit var etExclude: EditText
+    private lateinit var etMinMb: EditText
+    private lateinit var etMaxMb: EditText
+    private lateinit var etDays: EditText
+    private lateinit var cbRecursive: CheckBox
+    private lateinit var btnScan: Button
+    private lateinit var btnGrab: Button
+    private lateinit var btnStop: Button
+    private lateinit var tvScanSummary: TextView
+    private lateinit var tvPreview: TextView
+    private lateinit var progressBar: ProgressBar
+    private lateinit var tvDl: TextView
+    private lateinit var tvLog: TextView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        buildUi()
+        main.post(pollRunnable)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        main.removeCallbacks(pollRunnable)
+        main.post(pollRunnable)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        main.removeCallbacks(pollRunnable)
+    }
+
+    override fun onDestroy() {
+        destroyed = true
+        main.removeCallbacks(pollRunnable)
+        io.shutdownNow()
+        super.onDestroy()
+    }
+
+    // ============================== UI 搭建 ==============================
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun buildUi() {
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(getColor(R.color.page_bg))
+            isFillViewport = true
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(28))
+        }
+        scroll.addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // ---- 顶部标题 ----
+        val title = TextView(this).apply {
+            text = "QQ群文件抓取器"
+            textSize = 22f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(getColor(R.color.text_primary))
+        }
+        root.addView(title)
+        val sub = TextView(this).apply {
+            text = "LSPosed 模块 · v${GrabServer.VERSION} · 作用域只勾 QQ"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(2), 0, dp(8))
+        }
+        root.addView(sub)
+        tvConn = TextView(this).apply {
+            text = "● 正在连接 QQ 进程…"
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(getColor(R.color.warn_orange))
+            setPadding(0, 0, 0, dp(4))
+        }
+        root.addView(tvConn)
+        tvHint = TextView(this).apply {
+            text = "使用前：在 LSPosed 里启用本模块并只勾选「QQ」，然后强行停止 QQ 再重新打开。"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, 0, 0, dp(10))
+        }
+        root.addView(tvHint)
+
+        // ---- 1. 选群（可多选） ----
+        val c1 = card(root, "1. 选择群（可多选：勾几个就抓几个，或「全选」一键全选）")
+        etSearch = edit(c1, "搜索群名 / 群号（过滤下面列表）", InputType.TYPE_CLASS_TEXT)
+        etSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) = applyGroupFilter()
+        })
+        val rowRefresh = row(c1)
+        btnSelectAll = button(rowRefresh, "全选", primary = false)
+        btnSelectAll.setOnClickListener { selectAllShownGroups() }
+        val btnInvert = button(rowRefresh, "反选", primary = false)
+        btnInvert.setOnClickListener { invertGroupSelection() }
+        val btnSelectNone = button(rowRefresh, "全不选", primary = false)
+        btnSelectNone.setOnClickListener { clearGroupSelection() }
+        val rowRefresh2 = row(c1)
+        val btnRefresh = button(rowRefresh2, "刷新群列表", primary = false)
+        btnRefresh.setOnClickListener { loadGroups() }
+
+        groupScroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(4) }
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(getColor(R.color.card_bg))
+                setStroke(dp(1), getColor(R.color.divider))
+            }
+        }
+        groupListBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6), dp(2), dp(6), dp(2))
+        }
+        groupScroll.addView(groupListBox)
+        c1.addView(groupScroll)
+        groupListBox.addView(TextView(this).apply {
+            text = "（群列表还没加载：稍等，或点「刷新群列表」）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(dp(4), dp(8), 0, dp(8))
+        })
+
+        val rowManual = row(c1)
+        etManual = EditText(this).apply {
+            hint = "群列表里没有？手动输入群号"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            textSize = 13f
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        rowManual.addView(etManual)
+        val btnUseCode = button(rowManual, "添加并勾选", primary = false)
+        btnUseCode.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(6) }
+        btnUseCode.setOnClickListener { useManualCode() }
+        tvSelected = TextView(this).apply {
+            text = "还没勾选群：在上面列表勾一个或多个，或手动输入群号添加"
+            textSize = 13f
+            setTextColor(getColor(R.color.brand_primary))
+            setPadding(0, dp(4), 0, 0)
+        }
+        c1.addView(tvSelected)
+
+        // ---- 2. 文件类型 ----
+        val c2 = card(root, "2. 选择要抓的文件类型")
+        val rowTypes1 = row(c2)
+        val rowTypes2 = row(c2)
+        val cats = FileCategory.values()
+        for ((i, cat) in cats.withIndex()) {
+            val cb = CheckBox(this).apply {
+                text = cat.label
+                textSize = 13.5f
+                isChecked = true
+                setTextColor(getColor(R.color.text_primary))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            typeChecks[cat] = cb
+            (if (i < 4) rowTypes1 else rowTypes2).addView(cb)
+        }
+        val rowTypeOps = row(c2)
+        val btnAll = button(rowTypeOps, "全选", primary = false)
+        btnAll.setOnClickListener { typeChecks.values.forEach { it.isChecked = true } }
+        val btnNone = button(rowTypeOps, "全不选", primary = false)
+        btnNone.setOnClickListener { typeChecks.values.forEach { it.isChecked = false } }
+        c2.addView(TextView(this).apply {
+            text = "自定义后缀（逗号分隔，如 sai, blend, _v2, .psd）：文件名结尾 / 去掉扩展名后的名字结尾 / 扩展名，命中任意一个就算通过（不分大小写）。想搜没有后缀的文件：勾下面的「空白后缀」，或直接在后缀框里写「无后缀」"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(6), 0, dp(2))
+        })
+        etCustomExt = edit(c2, "例如：sai, blend, _v2；填「无后缀」= 搜空白后缀", InputType.TYPE_CLASS_TEXT)
+        cbNoExt = CheckBox(this).apply {
+            text = "空白后缀：文件没有后缀（如 README、没扩展名的文件）也搜出来"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c2.addView(cbNoExt)
+        c2.addView(TextView(this).apply {
+            text = "排除后缀（逗号分隔，如 png, jpg, _tmp, .zip）：文件名后缀 / 去掉扩展名后的名字结尾 / 扩展名命中任意一个就不要（不分大小写）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(6), 0, dp(2))
+        })
+        etExcludeExt = edit(c2, "排除后缀：例如 png, jpg, zip（空 = 不排除）", InputType.TYPE_CLASS_TEXT)
+
+        // ---- 3. 自定义名称 / 过滤条件 ----
+        val c3 = card(root, "3. 自定义名称（搜索关键词）/ 过滤条件（都可留空）")
+        etKeyword = edit(c3, "自定义名称：文件名包含这些词就命中（空格或逗号隔开多个，命中任意一个即可，不分大小写）", InputType.TYPE_CLASS_TEXT)
+        // 常用关键词：和搜索关键词同一个板块；点一下填进上面的搜索框，长按删除
+        c3.addView(TextView(this).apply {
+            text = "常用关键词（点一下直接填进上面的搜索框；长按某个词删除）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        val rowFavOps = row(c3)
+        val btnSaveFav = button(rowFavOps, "＋ 把搜索框里的词存为常用", primary = false)
+        btnSaveFav.setOnClickListener { saveCurrentKeywordAsFav() }
+        val favScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        favRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        favScroll.addView(favRow)
+        c3.addView(favScroll)
+        loadFavKeywords()
+        rebuildFavChips()
+        etExclude = edit(c3, "排除词：文件名包含这些词就不要（同样可写多个）", InputType.TYPE_CLASS_TEXT)
+        etPathKeyword = edit(c3, "路径关键词：只抓所在文件夹路径包含这些词的（如 资料 2024；多个词命中任意一个；空 = 不限）", InputType.TYPE_CLASS_TEXT)
+        etUploader = edit(c3, "上传者关键词：只抓上传人名字包含这些词的（空 = 不限）", InputType.TYPE_CLASS_TEXT)
+        c3.addView(TextView(this).apply {
+            text = "提示：只填自定义名称、并把上面类型「全不选」且后缀留空 = 不限类型，纯按文件名搜（扫描后看「命中文件预览」就知道有没有命中）。"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(2), 0, dp(2))
+        })
+        val rowSize = row(c3)
+        etMinMb = edit(rowSize, "最小 MB", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, weight = 1f)
+        etMaxMb = edit(rowSize, "最大 MB", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, weight = 1f)
+        etDays = edit(rowSize, "最近 N 天", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        cbRecursive = CheckBox(this).apply {
+            text = "递归抓取所有子文件夹"
+            textSize = 13.5f
+            isChecked = true
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbRecursive)
+        c3.addView(TextView(this).apply {
+            text = "已下载过的文件会自动跳过（按 fileId 记录，可在底部「清空已下载记录」重置）。"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+        })
+
+        // ---- 4. 操作 ----
+        val c4 = card(root, "4. 扫描 / 抓取")
+        val rowOps = row(c4)
+        btnScan = button(rowOps, "扫描匹配文件", primary = false)
+        btnGrab = button(rowOps, "开始抓取", primary = true)
+        btnStop = button(rowOps, "停止", primary = false)
+        btnScan.setOnClickListener {
+            val cfg = buildConfigOrNull() ?: return@setOnClickListener
+            sendJob("scan", cfg)
+        }
+        btnGrab.setOnClickListener {
+            val cfg = buildConfigOrNull() ?: return@setOnClickListener
+            sendJob("grab", cfg)
+        }
+        btnStop.setOnClickListener {
+            io.execute { ProtocolClient.call(JSONObject().put("cmd", "stop"), 2000) }
+            toast("正在停止…")
+        }
+        tvScanSummary = TextView(this).apply {
+            text = "扫描结果会显示在这里"
+            textSize = 13f
+            setTextColor(getColor(R.color.text_primary))
+            setPadding(0, dp(8), 0, 0)
+            setLineSpacing(0f, 1.15f)
+        }
+        c4.addView(tvScanSummary)
+
+        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000
+            progress = 0
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(10)).apply { topMargin = dp(8) }
+        }
+        c4.addView(progressBar)
+        tvDl = TextView(this).apply {
+            text = "下载进度会显示在这里"
+            textSize = 13f
+            setTextColor(getColor(R.color.text_primary))
+            setPadding(0, dp(4), 0, 0)
+            setLineSpacing(0f, 1.15f)
+        }
+        c4.addView(tvDl)
+        val rowTools = row(c4)
+        val btnExport = button(rowTools, "导出扫描清单", primary = false)
+        btnExport.setOnClickListener { exportManifest() }
+        val btnClear = button(rowTools, "清空已下载记录", primary = false)
+        btnClear.setOnClickListener { clearLedger() }
+
+        // ---- 5. 命中预览 ----
+        val c5 = card(root, "5. 命中文件预览（最多 200 个）")
+        tvPreview = TextView(this).apply {
+            text = "先点「扫描匹配文件」"
+            textSize = 12.5f
+            setTextColor(getColor(R.color.text_primary))
+            typeface = Typeface.MONOSPACE
+            setLineSpacing(0f, 1.12f)
+        }
+        c5.addView(tvPreview)
+
+        // ---- 6. 运行日志 ----
+        val c6 = card(root, "6. 运行日志")
+        tvLog = TextView(this).apply {
+            text = "（暂无日志）"
+            textSize = 11f
+            setTextColor(getColor(R.color.text_secondary))
+            typeface = Typeface.MONOSPACE
+            setLineSpacing(0f, 1.1f)
+        }
+        c6.addView(tvLog)
+
+        restoreFilterDraft()
+        setContentView(scroll)
+        updateButtons()
+    }
+
+    private fun card(root: LinearLayout, title: String): LinearLayout {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) }
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(getColor(R.color.card_bg))
+                setStroke(dp(1), getColor(R.color.divider))
+            }
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        wrap.addView(TextView(this).apply {
+            text = title
+            textSize = 15f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(getColor(R.color.text_primary))
+            setPadding(0, 0, 0, dp(6))
+        })
+        root.addView(wrap)
+        return wrap
+    }
+
+    private fun row(parent: LinearLayout): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            parent.addView(this)
+        }
+    }
+
+    private fun edit(parent: LinearLayout, hintText: String, inputType: Int, weight: Float = 1f): EditText {
+        val e = EditText(this).apply {
+            hint = hintText
+            this.inputType = inputType
+            textSize = 13f
+            setSingleLine(true)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight)
+        }
+        parent.addView(e)
+        return e
+    }
+
+    private fun button(parent: LinearLayout, text: String, primary: Boolean): Button {
+        val b = Button(this).apply {
+            this.text = text
+            textSize = 13f
+            isAllCaps = false
+            minHeight = 0
+            minimumHeight = 0
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            backgroundTintList = ColorStateList.valueOf(
+                if (primary) getColor(R.color.brand_primary) else Color.parseColor("#E8EDF7"),
+            )
+            setTextColor(if (primary) Color.WHITE else getColor(R.color.text_primary))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(3); rightMargin = dp(3) }
+        }
+        parent.addView(b)
+        return b
+    }
+
+    // ============================== 交互逻辑 ==============================
+
+    // ---- 上次筛选条件草稿（App 自己的 SharedPreferences；扫描/抓取发起时保存，下次打开自动填回） ----
+
+    private fun currentFilterDraft(): FilterDraft {
+        val types = LinkedHashSet<FileCategory>()
+        for ((cat, cb) in typeChecks) if (cb.isChecked) types.add(cat)
+        return FilterDraft(
+            types = types,
+            customExts = etCustomExt.text.toString(),
+            noExt = cbNoExt.isChecked,
+            excludeExts = etExcludeExt.text.toString(),
+            keyword = etKeyword.text.toString(),
+            excludeKeyword = etExclude.text.toString(),
+            pathKeyword = etPathKeyword.text.toString(),
+            uploaderKeyword = etUploader.text.toString(),
+            minMb = etMinMb.text.toString(),
+            maxMb = etMaxMb.text.toString(),
+            days = etDays.text.toString(),
+            recursive = cbRecursive.isChecked,
+        )
+    }
+
+    private fun saveFilterDraft() {
+        getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(FilterDraft.PREFS_KEY, currentFilterDraft().encode())
+            .apply()
+    }
+
+    private fun restoreFilterDraft() {
+        val raw = getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE)
+            .getString(FilterDraft.PREFS_KEY, "")
+        if (raw.isNullOrBlank()) return
+        val d = FilterDraft.decode(raw)
+        for ((cat, cb) in typeChecks) cb.isChecked = cat in d.types
+        etCustomExt.setText(d.customExts)
+        cbNoExt.isChecked = d.noExt
+        etExcludeExt.setText(d.excludeExts)
+        etKeyword.setText(d.keyword)
+        etExclude.setText(d.excludeKeyword)
+        etPathKeyword.setText(d.pathKeyword)
+        etUploader.setText(d.uploaderKeyword)
+        etMinMb.setText(d.minMb)
+        etMaxMb.setText(d.maxMb)
+        etDays.setText(d.days)
+        cbRecursive.isChecked = d.recursive
+    }
+
+    // ---- 常用关键词（存 App 自己的 SharedPreferences，和 QQ 侧台账无关） ----
+
+    private fun loadFavKeywords() {
+        val raw = getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE)
+            .getString(KeywordFavorites.PREFS_KEY, "")
+        favKeywords = KeywordFavorites.parse(raw).toMutableList()
+    }
+
+    private fun persistFavKeywords() {
+        getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(KeywordFavorites.PREFS_KEY, KeywordFavorites.serialize(favKeywords))
+            .apply()
+    }
+
+    private fun rebuildFavChips() {
+        favRow.removeAllViews()
+        if (favKeywords.isEmpty()) {
+            favRow.addView(TextView(this).apply {
+                text = "（还没有常用关键词：在上面搜索框填好词，再点「＋ 把搜索框里的词存为常用」）"
+                textSize = 12f
+                setTextColor(getColor(R.color.text_secondary))
+                setPadding(0, dp(4), 0, dp(4))
+            })
+            return
+        }
+        for (kw in favKeywords) {
+            val chip = TextView(this).apply {
+                text = kw
+                textSize = 13f
+                setTextColor(getColor(R.color.brand_primary))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                maxWidth = dp(220)
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(Color.parseColor("#E8F0FE"))
+                    setStroke(dp(1), getColor(R.color.brand_primary))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { rightMargin = dp(6); topMargin = dp(4); bottomMargin = dp(4) }
+                setOnClickListener {
+                    etKeyword.setText(kw)
+                    etKeyword.setSelection(etKeyword.text.length)
+                    toast("已填入搜索框：$kw")
+                }
+                setOnLongClickListener {
+                    deleteFavKeyword(kw)
+                    true
+                }
+            }
+            favRow.addView(chip)
+        }
+    }
+
+    private fun saveCurrentKeywordAsFav() {
+        val kw = etKeyword.text.toString().trim()
+        if (kw.isEmpty()) {
+            toast("先在「自定义名称」搜索框里输入关键词，再点保存")
+            return
+        }
+        if (KeywordFavorites.contains(favKeywords, kw)) {
+            toast("已经在常用关键词里了：$kw")
+            return
+        }
+        val full = favKeywords.size >= KeywordFavorites.MAX_COUNT
+        favKeywords = KeywordFavorites.add(favKeywords, kw).toMutableList()
+        persistFavKeywords()
+        rebuildFavChips()
+        toast(if (full) "已存为常用关键词：$kw（最多 ${KeywordFavorites.MAX_COUNT} 个，最旧的已挤掉）" else "已存为常用关键词：$kw")
+    }
+
+    private fun deleteFavKeyword(kw: String) {
+        favKeywords = KeywordFavorites.remove(favKeywords, kw).toMutableList()
+        persistFavKeywords()
+        rebuildFavChips()
+        toast("已删除常用关键词：$kw")
+    }
+
+    private fun toast(msg: String) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun asyncCall(req: JSONObject, timeoutMs: Int = 4000, cb: (JSONObject?) -> Unit) {
+        io.execute {
+            val r = ProtocolClient.call(req, timeoutMs)
+            main.post { if (!destroyed) cb(r) }
+        }
+    }
+
+    private fun loadGroups() {
+        tvHint.text = "正在加载群列表…"
+        asyncCall(JSONObject().put("cmd", "groups"), 12000) { r ->
+            if (r == null) {
+                tvHint.text = "群列表加载失败：连不上 QQ 进程（确认 LSPosed 已启用模块并重启过 QQ）"
+                return@asyncCall
+            }
+            if (!r.optBoolean("ok")) {
+                tvHint.text = "群列表加载失败：${r.optString("error")}"
+                return@asyncCall
+            }
+            val arr = r.optJSONArray("groups") ?: JSONArray()
+            groupsAll.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val code = o.optString("code").toLongOrNull() ?: continue
+                groupsAll.add(GroupItem(code, o.optString("name"), o.optString("remark")))
+            }
+            // 手动输入群号添加、或已勾选但不在 QQ 群列表里的群：刷新后补回列表，不能悄悄丢掉（否则会从「已选」和抓取目标里消失）
+            for (code in groupChecked) {
+                if (groupsAll.none { it.code == code }) groupsAll.add(GroupItem(code, "", ""))
+            }
+            tvHint.text = "已加载 ${groupsAll.size} 个群（来源：${r.optString("source")}）。在下面列表勾选一个或多个群（可搜索过滤，点「全选」一键勾上当前列表），也可以手动输入群号添加。"
+            applyGroupFilter()
+        }
+    }
+
+    private fun applyGroupFilter() {
+        val q = etSearch.text.toString().trim()
+        groupsShown.clear()
+        for (g in groupsAll) {
+            if (q.isEmpty() || g.display.contains(q, true) || g.name.contains(q, true) || g.code.toString().contains(q)) {
+                groupsShown.add(g)
+            }
+        }
+        rebuildGroupList()
+        updateSelectedText()
+    }
+
+    private fun rebuildGroupList() {
+        if (!::groupListBox.isInitialized) return
+        groupListBox.removeAllViews()
+        btnSelectAll.text = "全选（${groupsShown.size}）"
+        val rows = groupsShown.size
+        val h = when {
+            rows == 0 -> dp(44)
+            rows >= 6 -> dp(220)
+            else -> dp(10 + 36 * rows)
+        }
+        groupScroll.layoutParams = groupScroll.layoutParams.apply { height = h }
+        if (rows == 0) {
+            groupListBox.addView(TextView(this).apply {
+                text = if (groupsAll.isEmpty()) "（群列表还没加载：稍等，或点「刷新群列表」）"
+                else "（没有匹配「${etSearch.text}」的群）"
+                textSize = 12f
+                setTextColor(getColor(R.color.text_secondary))
+                setPadding(dp(4), dp(8), 0, dp(8))
+            })
+            return
+        }
+        for (g in groupsShown) {
+            val cb = CheckBox(this).apply {
+                text = "${g.display}（${g.code}）"
+                textSize = 13f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(getColor(R.color.text_primary))
+                isChecked = groupChecked.contains(g.code)
+                minHeight = 0
+                minimumHeight = 0
+                setPadding(0, dp(2), 0, dp(2))
+            }
+            cb.setOnCheckedChangeListener { _, checked ->
+                if (checked) groupChecked.add(g.code) else groupChecked.remove(g.code)
+                updateSelectedText()
+            }
+            groupListBox.addView(cb)
+        }
+    }
+
+    private fun selectAllShownGroups() {
+        if (groupsShown.isEmpty()) {
+            toast("列表里没有群：先点「刷新群列表」")
+            return
+        }
+        for (g in groupsShown) groupChecked.add(g.code)
+        rebuildGroupList()
+        updateSelectedText()
+        toast("已勾选当前列表的 ${groupsShown.size} 个群")
+    }
+
+    private fun invertGroupSelection() {
+        if (groupsShown.isEmpty()) {
+            toast("列表里没有群：先点「刷新群列表」")
+            return
+        }
+        for (g in groupsShown) {
+            if (!groupChecked.remove(g.code)) groupChecked.add(g.code)
+        }
+        rebuildGroupList()
+        updateSelectedText()
+        toast("已反选当前列表的 ${groupsShown.size} 个群")
+    }
+
+    private fun clearGroupSelection() {
+        groupChecked.clear()
+        rebuildGroupList()
+        updateSelectedText()
+        toast("已取消全部勾选")
+    }
+
+    private fun updateSelectedText() {
+        if (!::tvSelected.isInitialized) return
+        val chosen = groupsAll.filter { groupChecked.contains(it.code) }
+        tvSelected.text = if (chosen.isEmpty()) {
+            "还没勾选群：在上面列表勾一个或多个，或手动输入群号添加"
+        } else {
+            val names = chosen.take(3).joinToString("、") { it.display }
+            val more = if (chosen.size > 3) " 等" else ""
+            "已选 ${chosen.size} 个群：$names$more"
+        }
+    }
+
+    private fun useManualCode() {
+        val code = etManual.text.toString().trim().toLongOrNull()
+        if (code == null || code <= 0L) {
+            toast("请输入正确的群号")
+            return
+        }
+        val existing = groupsAll.firstOrNull { it.code == code }
+        if (existing != null) {
+            groupChecked.add(code)
+            applyGroupFilter()
+            updateSelectedText()
+            toast("已勾选群：${existing.display}（${existing.code}）")
+            return
+        }
+        asyncCall(JSONObject().put("cmd", "resolveGroup").put("code", code.toString()), 5000) { r ->
+            val name = r?.optString("name", "").orEmpty()
+            val item = GroupItem(code, name, "")
+            if (groupsAll.none { it.code == code }) groupsAll.add(0, item)
+            groupChecked.add(code)
+            applyGroupFilter()
+            updateSelectedText()
+            toast(if (name.isBlank()) "已添加并勾选群号 $code（没查到群名，不影响抓取）" else "已添加并勾选群：$name")
+        }
+    }
+
+    private fun mbToBytes(raw: String): Long {
+        val v = raw.trim().toDoubleOrNull() ?: return 0L
+        if (v <= 0) return 0L
+        return (v * 1024.0 * 1024.0).toLong()
+    }
+
+    private fun buildConfigOrNull(): JSONObject? {
+        val targets = groupsAll.filter { groupChecked.contains(it.code) }
+        if (targets.isEmpty()) {
+            toast("请先勾选至少一个群（在上面列表勾选，或手动输入群号添加）")
+            return null
+        }
+        val types = JSONArray()
+        for ((cat, cb) in typeChecks) if (cb.isChecked) types.put(cat.key)
+        // 类型全不选 + 没填自定义后缀 + 没勾空白后缀 + 没填自定义名称关键词 → 什么都没法匹配，拦一下
+        if (types.length() == 0 && etCustomExt.text.isBlank() && !cbNoExt.isChecked && etKeyword.text.isBlank()) {
+            toast("至少勾选一种文件类型，或填写自定义后缀 / 勾空白后缀 / 自定义名称关键词")
+            return null
+        }
+        fun sentName(g: GroupItem): String = if (g.name.isBlank() && g.remark.isBlank()) "" else g.display
+        val groupsArr = JSONArray()
+        for (g in targets) {
+            groupsArr.put(JSONObject().put("code", g.code.toString()).put("name", sentName(g)))
+        }
+        saveFilterDraft()
+        return JSONObject().apply {
+            put("groups", groupsArr)
+            put("groupCode", targets.first().code.toString()) // 兼容旧单群字段
+            put("groupName", sentName(targets.first()))
+            put("types", types)
+            put("customExts", etCustomExt.text.toString())
+            put("noExt", cbNoExt.isChecked)
+            put("excludeExts", etExcludeExt.text.toString())
+            put("keyword", etKeyword.text.toString().trim())
+            put("excludeKeyword", etExclude.text.toString().trim())
+            put("pathKeyword", etPathKeyword.text.toString().trim())
+            put("uploaderKeyword", etUploader.text.toString().trim())
+            put("minSize", mbToBytes(etMinMb.text.toString()))
+            put("maxSize", mbToBytes(etMaxMb.text.toString()))
+            put("afterDays", etDays.text.toString().trim().toIntOrNull() ?: 0)
+            put("recursive", cbRecursive.isChecked)
+        }
+    }
+
+    private fun sendJob(cmd: String, cfg: JSONObject) {
+        tvHint.text = if (cmd == "scan") "正在启动扫描…" else "正在启动抓取（先扫描再下载）…"
+        asyncCall(JSONObject().put("cmd", cmd).put("config", cfg), 6000) { r ->
+            if (r == null) {
+                toast("发送失败：连不上 QQ 进程")
+                return@asyncCall
+            }
+            if (!r.optBoolean("ok")) {
+                toast("启动失败：${r.optString("error")}")
+                return@asyncCall
+            }
+            busy = true
+            updateButtons()
+            main.removeCallbacks(pollRunnable)
+            main.postDelayed(pollRunnable, 250)
+        }
+    }
+
+    private fun exportManifest() {
+        asyncCall(JSONObject().put("cmd", "export"), 4000) { r ->
+            if (r != null && r.optBoolean("ok")) {
+                val count = r.optInt("count", 1)
+                val path = r.optString("path")
+                toast(if (count > 1) "清单已导出（$count 个群各一份）：$path" else "清单已导出：$path")
+            } else {
+                toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+            }
+        }
+    }
+
+    private fun clearLedger() {
+        asyncCall(JSONObject().put("cmd", "clearLedger"), 4000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("已清空 ${r.optInt("cleared")} 条已下载记录")
+            else toast("操作失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    // ============================== 状态轮询 ==============================
+
+    private val pollRunnable: Runnable = Runnable { pollOnce() }
+
+    private fun pollOnce() {
+        if (destroyed) return
+        io.execute {
+            val st = ProtocolClient.call(JSONObject().put("cmd", "status"), 2500)
+            main.post {
+                if (!destroyed) {
+                    renderStatus(st)
+                    main.removeCallbacks(pollRunnable)
+                    main.postDelayed(pollRunnable, if (busy) 800L else 2000L)
+                }
+            }
+        }
+    }
+
+    private fun renderStatus(st: JSONObject?) {
+        if (st == null) {
+            connected = false
+            busy = false
+            tvConn.text = "● 未连接 QQ 进程"
+            tvConn.setTextColor(getColor(R.color.danger_red))
+            tvHint.text = "连不上：1) LSPosed 里启用本模块并只勾 QQ；2) 强行停止 QQ 后重新打开；3) 本模块必须装在同一台手机上。"
+            updateButtons()
+            return
+        }
+        if (!connected) {
+            connected = true
+            loadGroups()
+        }
+        val ver = st.optString("qqVersion")
+        val uin = st.optString("uin")
+        tvConn.text = "● 已连接 QQ $ver · 账号 ${if (uin.isBlank()) "未知" else uin} · 模块 v${st.optString("version")}"
+        tvConn.setTextColor(getColor(R.color.ok_green))
+
+        val state = st.optString("state")
+        busy = state == "scanning" || state == "downloading"
+        if (state != lastState) {
+            lastState = state
+            if (state == "scanning") {
+                previewKey = ""
+                tvPreview.text = "扫描中，完成后显示命中预览…"
+            }
+        }
+        updateButtons()
+
+        renderScan(st.optJSONObject("scan"), state)
+        renderDownload(st.optJSONObject("download"))
+        val logs = st.optJSONArray("logs")
+        if (logs != null) {
+            val list = ArrayList<String>()
+            val start = maxOf(0, logs.length() - 40)
+            for (i in start until logs.length()) list.add(logs.optString(i))
+            tvLog.text = if (list.isEmpty()) "（暂无日志）" else list.joinToString("\n")
+        }
+        val err = st.optString("lastError")
+        if (err.isNotEmpty() && state == "error") {
+            tvHint.text = "上一次任务出错：$err"
+        }
+    }
+
+    private fun renderScan(scan: JSONObject?, overall: String) {
+        scan ?: return
+        val sState = scan.optString("state")
+        val folders = scan.optInt("folders")
+        val queued = scan.optInt("foldersQueued")
+        val files = scan.optInt("filesSeen")
+        val matched = scan.optInt("matched")
+        val matchedBytes = scan.optLong("matchedBytes")
+        val folder = scan.optString("currentFolder")
+        val elapsed = scan.optLong("elapsedMs")
+        val groupsTotal = scan.optInt("groupsTotal", 0)
+        val groupsDone = scan.optInt("groupsDone", 0)
+        previewGroupsTotal = groupsTotal
+        when (sState) {
+            "running" -> {
+                val head = if (groupsTotal > 1) {
+                    val curName = scan.optString("groupName").ifBlank { scan.optString("groupCode") }
+                    "多群扫描中… 已完成 $groupsDone / $groupsTotal 个群（正在扫：$curName）\n"
+                } else ""
+                tvScanSummary.text = "${head}已扫目录 $folders（队列 $queued）· 已读文件 $files · 命中 $matched（${Formats.size(matchedBytes)}）\n当前目录：${if (folder.isBlank()) "/" else folder}"
+            }
+            "done" -> {
+                val sb = StringBuilder()
+                if (groupsTotal > 1) {
+                    sb.append("扫描完成（$groupsTotal 个群）：目录 $folders 个 · 文件 $files 个 · 命中 $matched 个（${Formats.size(matchedBytes)}）· 用时 ${"%.1f".format(elapsed / 1000.0)}s")
+                    val gs = scan.optJSONArray("groupStats")
+                    if (gs != null && gs.length() > 0) {
+                        val parts = ArrayList<String>()
+                        for (i in 0 until minOf(10, gs.length())) {
+                            val o = gs.optJSONObject(i) ?: continue
+                            parts.add("${o.optString("name").ifBlank { o.optString("code") }} ${o.optInt("matched")} 个")
+                        }
+                        sb.append("\n各群命中：").append(parts.joinToString(" · "))
+                        if (gs.length() > 10) sb.append(" …共 ${gs.length()} 个群")
+                    }
+                } else {
+                    sb.append("扫描完成：目录 $folders 个 · 文件 $files 个 · 命中 $matched 个（${Formats.size(matchedBytes)}）· 用时 ${"%.1f".format(elapsed / 1000.0)}s")
+                }
+                val byType = scan.optJSONObject("byType")
+                if (byType != null && byType.length() > 0) {
+                    sb.append("\n分类：")
+                    val parts = ArrayList<String>()
+                    for (k in byType.keys()) {
+                        val o = byType.optJSONObject(k) ?: continue
+                        parts.add("${o.optString("label", k)} ${o.optInt("count")} 个（${Formats.size(o.optLong("bytes"))}）")
+                    }
+                    sb.append(parts.joinToString(" · "))
+                }
+                val errs = scan.optJSONArray("errors")
+                if (errs != null && errs.length() > 0) {
+                    val es = ArrayList<String>()
+                    for (i in 0 until minOf(3, errs.length())) es.add(errs.optString(i))
+                    sb.append("\n注意：").append(es.joinToString("；"))
+                    if (errs.length() > 3) sb.append(" …共 ${errs.length()} 条")
+                }
+                tvScanSummary.text = sb.toString()
+                val key = "${scan.optString("groupCode")}:$groupsTotal:$matched:$matchedBytes:$folders:$files"
+                if (key != previewKey) loadPreview(key)
+                if (overall == "done" && (matched == 0)) tvPreview.text = "（没有符合条件的文件）"
+            }
+            "cancelled" -> {
+                val extra = if (groupsTotal > 1) "（已完成 $groupsDone / $groupsTotal 个群）" else ""
+                tvScanSummary.text = "扫描已取消：已扫目录 $folders · 已读文件 $files · 已命中 $matched$extra"
+            }
+            "error" -> {
+                tvScanSummary.text = "扫描出错：${scan.optJSONArray("errors")?.optString(0) ?: "未知错误"}"
+            }
+            else -> {
+                if (overall == "idle") tvScanSummary.text = "还没有开始扫描"
+            }
+        }
+    }
+
+    private fun renderDownload(d: JSONObject?) {
+        d ?: return
+        val dState = d.optString("state")
+        val total = d.optInt("total")
+        val done = d.optInt("done")
+        val failed = d.optInt("failed")
+        val skipped = d.optInt("skipped")
+        val bytesTotal = d.optLong("bytesTotal")
+        val bytesDone = d.optLong("bytesDone")
+        val current = d.optJSONArray("current")
+        val saveRoot = d.optString("saveRoot")
+        val mode = d.optString("mode")
+
+        when (dState) {
+            "running" -> {
+                val now = System.currentTimeMillis()
+                if (speedLastAt == 0L) {
+                    speedLastAt = now
+                    speedLastBytes = bytesDone
+                } else if (now - speedLastAt >= 700) {
+                    val delta = bytesDone - speedLastBytes
+                    val dt = now - speedLastAt
+                    if (delta >= 0) speedBps = delta * 1000 / dt
+                    speedLastAt = now
+                    speedLastBytes = bytesDone
+                }
+                val cur = ArrayList<String>()
+                if (current != null) for (i in 0 until current.length()) cur.add(current.optString(i))
+                tvDl.text = "下载中：完成 $done / $total · 跳过 $skipped · 失败 $failed\n已下载 ${Formats.size(bytesDone)} / ${Formats.size(bytesTotal)} · 速度 ${Formats.size(speedBps)}/s\n正在下载：${cur.joinToString("、").ifEmpty { "…" }}"
+                progressBar.progress = if (bytesTotal > 0) ((bytesDone * 1000) / bytesTotal).toInt().coerceIn(0, 1000)
+                else if (total > 0) (((done + skipped + failed) * 1000) / total).coerceIn(0, 1000) else 0
+            }
+            "done" -> {
+                tvDl.text = "下载完成：完成 $done · 跳过 $skipped · 失败 $failed\n保存位置：$saveRoot（$mode）"
+                progressBar.progress = 1000
+                speedLastAt = 0L
+                speedLastBytes = 0L
+            }
+            "cancelled" -> {
+                tvDl.text = "下载已取消：完成 $done · 跳过 $skipped · 失败 $failed"
+                speedLastAt = 0L
+                speedLastBytes = 0L
+            }
+            "error" -> {
+                tvDl.text = "下载出错（完成 $done / $total）"
+                speedLastAt = 0L
+                speedLastBytes = 0L
+            }
+            else -> {
+                if (d.optInt("total") == 0 && dState == "idle") {
+                    // 保持上一次显示
+                }
+            }
+        }
+        val errs = d.optJSONArray("errors")
+        if (errs != null && errs.length() > 0 && dState != "idle") {
+            val sb = StringBuilder(tvDl.text)
+            sb.append("\n失败明细（前 3 条）：")
+            for (i in 0 until minOf(3, errs.length())) sb.append("\n· ").append(errs.optString(i))
+            tvDl.text = sb.toString()
+        }
+    }
+
+    private fun loadPreview(key: String) {
+        previewKey = key
+        io.execute {
+            val r = ProtocolClient.call(JSONObject().put("cmd", "matches").put("offset", 0).put("limit", 200), 5000)
+            main.post {
+                if (destroyed) return@post
+                if (r == null || !r.optBoolean("ok")) {
+                    tvPreview.text = "预览加载失败"
+                    return@post
+                }
+                val total = r.optInt("total")
+                val arr = r.optJSONArray("items")
+                if (arr == null || arr.length() == 0) {
+                    tvPreview.text = "（没有命中文件）"
+                    return@post
+                }
+                val sb = StringBuilder()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    sb.append(i + 1).append(". ")
+                    val grp = o.optString("group")
+                    if (previewGroupsTotal > 1 && grp.isNotBlank()) sb.append("【").append(grp).append("】")
+                    sb.append("[").append(o.optString("categoryLabel")).append("] ")
+                    sb.append(o.optString("name")).append(" · ").append(Formats.size(o.optLong("size")))
+                    sb.append(" · ").append(o.optString("folder").ifEmpty { "/" })
+                    val uploader = o.optString("uploader")
+                    if (uploader.isNotBlank()) sb.append(" · ").append(uploader)
+                    sb.append('\n')
+                }
+                if (total > arr.length()) {
+                    sb.append("…共 ").append(total).append(" 个，这里只预览前 ").append(arr.length()).append(" 个")
+                }
+                tvPreview.text = sb.toString()
+            }
+        }
+    }
+
+    private fun updateButtons() {
+        if (!::btnScan.isInitialized) return
+        val enabled = connected && !busy
+        btnScan.isEnabled = enabled
+        btnGrab.isEnabled = enabled
+        btnStop.isEnabled = busy
+        btnScan.alpha = if (enabled) 1f else 0.5f
+        btnGrab.alpha = if (enabled) 1f else 0.5f
+        btnStop.alpha = if (busy) 1f else 0.5f
+    }
+}

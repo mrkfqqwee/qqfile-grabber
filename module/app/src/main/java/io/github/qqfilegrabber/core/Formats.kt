@@ -1,0 +1,73 @@
+package io.github.qqfilegrabber.core
+
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** 小工具：大小/时间格式化、路径片段清洗。全部是纯 Kotlin，单元测试直接覆盖。 */
+object Formats {
+    private val ILLEGAL = Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]")
+
+    /** 人类可读大小：B / KB / MB / GB / TB（保留两位小数，整数不带小数）。 */
+    fun size(bytes: Long): String {
+        if (bytes < 0) return "0 B"
+        if (bytes < 1024) return "$bytes B"
+        val units = arrayOf("KB", "MB", "GB", "TB")
+        var value = bytes.toDouble() / 1024.0
+        var idx = 0
+        while (value >= 1024.0 && idx < units.size - 1) {
+            value /= 1024.0
+            idx++
+        }
+        return if (value >= 100) {
+            String.format(Locale.US, "%.0f %s", value, units[idx])
+        } else {
+            String.format(Locale.US, "%.2f %s", value, units[idx])
+        }
+    }
+
+    fun time(sec: Long): String {
+        if (sec <= 0) return "-"
+        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+        return fmt.format(Date(sec * 1000L))
+    }
+
+    /**
+     * 清洗成可用的路径片段：替换 Windows/Android 非法字符与首尾空白。
+     * blank 或全被替换成下划线时用 fallback；过长截断（保留前 80 个字符）。
+     */
+    fun pathSegment(raw: String?, fallback: String): String {
+        var s = (raw ?: "").trim()
+        s = ILLEGAL.replace(s, "_")
+        s = s.trim('.', ' ')
+        if (s.isEmpty() || s.all { it == '_' }) s = fallback
+        if (s.length > 80) s = s.substring(0, 80).trimEnd()
+        if (s.isEmpty()) s = fallback
+        return s
+    }
+
+    /** 文件名清洗：保留扩展名（尽量），整体不超过 120 字符。 */
+    fun fileName(raw: String?, fallback: String): String {
+        var s = (raw ?: "").trim()
+        s = ILLEGAL.replace(s, "_").trim('.', ' ')
+        if (s.isEmpty()) s = fallback
+        if (s.length > 120) {
+            val ext = FileClassifier.extensionOf(s)
+            if (ext.isNotEmpty() && ext.length <= 12) {
+                val head = s.substring(0, 120 - ext.length - 1).trimEnd()
+                s = "$head.$ext"
+            } else {
+                s = s.substring(0, 120).trimEnd()
+            }
+        }
+        return s
+    }
+
+    /** 两段式群目录名：群名_群号，如「学习资料群_123456」。 */
+    fun groupDirName(groupName: String, groupCode: Long): String =
+        pathSegment(groupName, "群") + "_" + groupCode
+
+    /** 计算相对保存目录：<群名_群号>/<类型>（按类型分文件夹）。 */
+    fun relativeDir(groupName: String, groupCode: Long, category: FileCategory): String =
+        groupDirName(groupName, groupCode) + "/" + category.label
+}

@@ -1,0 +1,347 @@
+package io.github.qqfilegrabber
+
+import io.github.qqfilegrabber.core.DownloadQueue
+import io.github.qqfilegrabber.core.DownloadTask
+import io.github.qqfilegrabber.core.FileClassifier
+import io.github.qqfilegrabber.core.Formats
+import io.github.qqfilegrabber.core.GroupBatch
+import io.github.qqfilegrabber.core.GroupStat
+import io.github.qqfilegrabber.core.GroupTarget
+import io.github.qqfilegrabber.core.ManifestCsv
+import io.github.qqfilegrabber.core.ManifestRow
+import io.github.qqfilegrabber.core.MatchEntry
+import io.github.qqfilegrabber.core.ScanConfig
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * 任务控制器：同一时间只跑一个任务（扫描 或 扫描+下载）。
+ * 支持一次选多个群：按顺序逐群扫描，命中聚合；下载时每个文件按它所属的群取下载地址、落到各自的群目录。
+ * 状态对象全部 @Volatile 快照式更新，GrabServer 随时读取组装 status JSON。
+ */
+object GrabController {
+
+    data class ScanState(
+        val state: String = "idle", // idle / running / done / cancelled / error
+        val groupCode: Long = 0,
+        val groupName: String = "",
+        val groupsTotal: Int = 0,
+        val groupsDone: Int = 0,
+        val folders: Int = 0,
+        val foldersQueued: Int = 0,
+        val filesSeen: Int = 0,
+        val matched: Int = 0,
+        val matchedBytes: Long = 0,
+        val currentFolder: String = "",
+        val errors: List<String> = emptyList(),
+        val elapsedMs: Long = 0,
+    )
+
+    data class DlState(
+        val state: String = "idle", // idle / running / done / cancelled / error
+        val total: Int = 0,
+        val done: Int = 0,
+        val failed: Int = 0,
+        val skipped: Int = 0,
+        val bytesTotal: Long = 0,
+        val bytesDone: Long = 0,
+        val current: List<String> = emptyList(),
+        val errors: List<String> = emptyList(),
+        val saveRoot: String = "",
+        val mode: String = "",
+    )
+
+    @Volatile
+    var state: String = "idle" // idle / scanning / downloading / done / cancelled / error
+        private set
+
+    @Volatile
+    var scan: ScanState = ScanState()
+        private set
+
+    @Volatile
+    var groupStats: List<GroupStat> = emptyList()
+        private set
+
+    @Volatile
+    var download: DlState = DlState()
+        private set
+
+    @Volatile
+    var matches: List<MatchEntry> = emptyList()
+        private set
+
+    @Volatile
+    var lastError: String = ""
+        private set
+
+    @Volatile
+    var lastConfig: ScanConfig? = null
+        private set
+
+    private val cancelFlag = AtomicBoolean(false)
+    private val jobLock = Any()
+    private var jobThread: Thread? = null
+
+    fun isBusy(): Boolean = state == "scanning" || state == "downloading"
+
+    fun startScan(cfg: ScanConfig, groups: List<GroupTarget> = emptyList()) = startJob(cfg, grab = false, extraGroups = groups)
+
+    fun startGrab(cfg: ScanConfig, groups: List<GroupTarget> = emptyList()) = startJob(cfg, grab = true, extraGroups = groups)
+
+    /** 目标群列表：优先用多选的 groups；没传就退回到 config 里的单群 groupCode。 */
+    private fun normalizeTargets(cfg: ScanConfig, extra: List<GroupTarget>): List<GroupTarget> {
+        val src = if (extra.isNotEmpty()) extra else listOf(GroupTarget(cfg.groupCode, cfg.groupName))
+        return src.filter { it.code > 0L }.distinctBy { it.code }
+    }
+
+    @Synchronized
+    fun stop(): Boolean {
+        if (!isBusy()) return false
+        cancelFlag.set(true)
+        GrabLog.i("收到停止指令，正在取消当前任务")
+        return true
+    }
+
+    private fun startJob(cfg: ScanConfig, grab: Boolean, extraGroups: List<GroupTarget>) {
+        synchronized(jobLock) {
+            if (isBusy()) throw IllegalStateException("已有任务在运行，请先停止或等待结束")
+            val targets = normalizeTargets(cfg, extraGroups)
+            if (targets.isEmpty()) throw IllegalArgumentException("群号无效")
+            cancelFlag.set(false)
+            lastError = ""
+            matches = emptyList()
+            groupStats = emptyList()
+            lastConfig = cfg
+            scan = ScanState(
+                state = "running",
+                groupCode = targets.first().code,
+                groupName = targets.first().name,
+                groupsTotal = targets.size,
+                groupsDone = 0,
+            )
+            download = DlState(state = "idle", saveRoot = currentRootDisplay())
+            state = "scanning"
+            val th = Thread({ runJob(cfg, targets, grab) }, "qqgrab-job")
+            th.isDaemon = true
+            jobThread = th
+            th.start()
+        }
+    }
+
+    private fun currentRootDisplay(): String = runCatching {
+        HostEnv.appContext?.let { AndroidFileSink(it).rootDisplay }
+    }.getOrNull().orEmpty()
+
+    private fun runJob(cfg: ScanConfig, targets: List<GroupTarget>, grab: Boolean) {
+        try {
+            val cl = HostEnv.classLoader ?: throw IllegalStateException("宿主 ClassLoader 未就绪")
+            val pb = Pb(cl)
+            val oidb = OidbClient(pb)
+            val api = GroupFileApi(pb, oidb)
+            val nowSec = System.currentTimeMillis() / 1000L
+
+            val result = GroupBatch.scan(
+                groups = targets,
+                baseConfig = cfg,
+                nowSec = nowSec,
+                sourceFactory = { g -> OidbPageSource(api, g.code) },
+                isCancelled = { cancelFlag.get() },
+                onProgress = { p ->
+                    scan = scan.copy(
+                        groupsTotal = p.groupsTotal,
+                        groupsDone = p.groupsDone,
+                        groupCode = p.currentGroupCode,
+                        groupName = p.currentGroupName,
+                        folders = p.foldersDone,
+                        foldersQueued = p.foldersQueued,
+                        filesSeen = p.filesSeen,
+                        matched = p.matched,
+                        matchedBytes = p.matchedBytes,
+                        currentFolder = p.currentFolder,
+                    )
+                },
+            )
+            groupStats = result.groupStats
+            matches = result.matched
+            val matchedBytes = result.matched.sumOf { it.size.coerceAtLeast(0) }
+            scan = scan.copy(
+                state = if (result.cancelled) "cancelled" else "done",
+                groupsTotal = targets.size,
+                groupsDone = result.groupStats.size,
+                folders = result.folders,
+                filesSeen = result.files,
+                matched = result.matched.size,
+                matchedBytes = matchedBytes,
+                errors = result.errors,
+                elapsedMs = result.elapsedMs,
+            )
+            if (targets.size <= 1) {
+                GrabLog.i("扫描结束：目录 ${result.folders}，文件 ${result.files}，命中 ${result.matched.size}（${Formats.size(matchedBytes)}），用时 ${result.elapsedMs}ms，取消=${result.cancelled}")
+            } else {
+                GrabLog.i("扫描结束（${targets.size} 个群）：目录 ${result.folders}，文件 ${result.files}，命中 ${result.matched.size}（${Formats.size(matchedBytes)}），用时 ${result.elapsedMs}ms，取消=${result.cancelled}")
+                for (st in result.groupStats) {
+                    GrabLog.i(" · 群 ${st.name.ifBlank { st.code.toString() }}：命中 ${st.matched} / 文件 ${st.files} / 目录 ${st.folders} / 错误 ${st.errors}")
+                }
+            }
+
+            if (result.cancelled || cancelFlag.get()) {
+                // 还处在扫描阶段就取消了：下载从没开始过，download 保持 idle（否则界面会误显示「下载已取消」）
+                state = "cancelled"
+                return
+            }
+            if (!grab) {
+                state = "done"
+                return
+            }
+
+            // ---- 开始下载 ----
+            val ctx = HostEnv.appContext ?: throw IllegalStateException("宿主 Context 未就绪")
+            val sink = AndroidFileSink(ctx)
+            val tasks = buildTasks(cfg, result.matched)
+            download = DlState(
+                state = "running",
+                total = tasks.size,
+                bytesTotal = tasks.sumOf { it.match.size.coerceAtLeast(0) },
+                saveRoot = sink.rootDisplay,
+                mode = sink.mode.label,
+            )
+            state = "downloading"
+            GrabLog.i("开始下载 ${tasks.size} 个文件 → ${sink.rootDisplay}（${sink.mode.label}）")
+
+            val backend = QqDownloadBackend(api, cfg.groupCode)
+            val snapshot = DownloadQueue.run(
+                tasks = tasks,
+                backend = backend,
+                sink = sink,
+                concurrency = 2,
+                isCancelled = { cancelFlag.get() },
+                onUpdate = { s ->
+                    download = download.copy(
+                        done = s.done,
+                        failed = s.failed,
+                        skipped = s.skipped,
+                        bytesTotal = s.bytesTotal,
+                        bytesDone = s.bytesDone,
+                        current = s.current,
+                        errors = s.errors,
+                    )
+                },
+            )
+            val cancelled = cancelFlag.get()
+            download = download.copy(
+                state = if (cancelled) "cancelled" else "done",
+                done = snapshot.done,
+                failed = snapshot.failed,
+                skipped = snapshot.skipped,
+                bytesDone = snapshot.bytesDone,
+                current = emptyList(),
+                errors = snapshot.errors,
+            )
+            state = if (cancelled) "cancelled" else "done"
+
+            // 写下载清单 CSV（UTF-8 BOM）：每个群写到自己群目录下的一份
+            runCatching {
+                val rows = tasks.map { t ->
+                    val ok = sink.exists(t)
+                    ManifestRow(
+                        name = t.match.name,
+                        size = t.match.size,
+                        uploader = t.match.uploader,
+                        uploadTimeSec = t.match.uploadTimeSec,
+                        folderPath = t.match.folderPath,
+                        category = t.match.category.label,
+                        localPath = sink.donePath(t.match.fileId) ?: if (ok) sink.finalPath(t) else "",
+                        md5 = t.match.md5,
+                        fileId = t.match.fileId,
+                        status = if (ok) "已完成" else if (cancelled) "已取消" else "失败",
+                        error = snapshot.errors.firstOrNull { it.startsWith(t.match.name + ":") }?.substringAfter(": ").orEmpty(),
+                    )
+                }
+                val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                val byGroup = tasks.indices.groupBy { i ->
+                    val m = tasks[i].match
+                    val gCode = if (m.groupCode > 0L) m.groupCode else cfg.groupCode
+                    val gName = m.groupName.ifBlank { "群" }
+                    gCode to gName
+                }
+                for ((gk, idxs) in byGroup) {
+                    val groupDir = Formats.groupDirName(gk.second, gk.first)
+                    sink.writeText("$groupDir/清单_$ts.csv", ManifestCsv.toCsv(idxs.map { rows[it] }))?.let {
+                        GrabLog.i("下载清单已写入：$it")
+                    }
+                }
+            }
+            GrabLog.i("下载结束：完成 ${snapshot.done}，跳过 ${snapshot.skipped}，失败 ${snapshot.failed}")
+        } catch (t: Throwable) {
+            lastError = "${t.javaClass.simpleName}: ${t.message}"
+            GrabLog.w("任务异常：$lastError")
+            if (state == "scanning") scan = scan.copy(state = "error", errors = scan.errors + lastError)
+            if (state == "downloading") download = download.copy(state = "error")
+            state = "error"
+        }
+    }
+
+    /** 命中列表 → 下载任务（每个文件按它所属的群分目录；同目录同名文件自动加 (2)/(3)…）。 */
+    private fun buildTasks(cfg: ScanConfig, list: List<MatchEntry>): List<DownloadTask> {
+        val used = HashSet<String>()
+        val out = ArrayList<DownloadTask>(list.size)
+        for (m in list) {
+            val gCode = if (m.groupCode > 0L) m.groupCode else cfg.groupCode
+            // 每条命中只信自己的群名：多群里某个群没查到名字时用「群」，不能借用第一个群的名字
+            val gName = m.groupName.ifBlank { "群" }
+            val relDir = Formats.relativeDir(gName, gCode, m.category)
+            var name = Formats.fileName(m.name, "file_${m.fileId.take(8)}")
+            val key = relDir + "/" + name.lowercase(Locale.ROOT)
+            if (!used.add(key)) {
+                val ext = FileClassifier.extensionOf(name)
+                val base = if (ext.isEmpty()) name else name.dropLast(ext.length + 1)
+                var i = 2
+                while (true) {
+                    val candidate = if (ext.isEmpty()) "$base($i)" else "$base($i).$ext"
+                    if (used.add(relDir + "/" + candidate.lowercase(Locale.ROOT))) {
+                        name = candidate
+                        break
+                    }
+                    i++
+                }
+            }
+            out.add(DownloadTask(m, relDir, name))
+        }
+        return out
+    }
+
+    /** 只导出当前扫描命中的清单（不下载）：每个群写到各自群目录下。返回写入的文件路径列表。 */
+    fun exportScanManifest(): List<String> {
+        val list = matches
+        if (list.isEmpty()) return emptyList()
+        val ctx = HostEnv.appContext ?: return emptyList()
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val cfg = lastConfig
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val byGroup = list.groupBy { m ->
+                val gCode = if (m.groupCode > 0L) m.groupCode else cfg?.groupCode ?: 0L
+                val gName = m.groupName.ifBlank { "群" }
+                gCode to gName
+            }
+            val out = ArrayList<String>()
+            for ((gk, ms) in byGroup) {
+                val groupDir = Formats.groupDirName(gk.second, gk.first)
+                sink.writeText("$groupDir/扫描清单_$ts.csv", ManifestCsv.toCsv(ManifestCsv.rowsFromMatches(ms)))?.let { out.add(it) }
+            }
+            out
+        }.getOrDefault(emptyList())
+    }
+
+    fun clearLedger(): Int {
+        val ctx = HostEnv.appContext ?: return 0
+        val sink = AndroidFileSink(ctx)
+        val n = sink.ledgerSize()
+        sink.clearLedger()
+        GrabLog.i("已清空已下载记录（共 $n 条）")
+        return n
+    }
+}

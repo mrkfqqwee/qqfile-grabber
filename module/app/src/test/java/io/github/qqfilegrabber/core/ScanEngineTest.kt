@@ -1,0 +1,237 @@
+package io.github.qqfilegrabber.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ScanEngineTest {
+
+    private class FakeSource(
+        private val folders: Map<String, List<RawItem>>,
+        private val failOnce: MutableSet<String> = mutableSetOf(),
+        private val alwaysFail: Set<String> = emptySet(),
+    ) : PageSource {
+        val calls = ArrayList<String>()
+
+        override fun listPage(folderId: String, startIndex: Int, count: Int): ListPageResult {
+            calls.add("$folderId@$startIndex")
+            val key = "$folderId@$startIndex"
+            if (folderId in alwaysFail) return ListPageResult.Error("boom")
+            if (failOnce.remove(key)) return ListPageResult.Error("transient")
+            val all = folders[folderId] ?: emptyList()
+            if (startIndex >= all.size) return ListPageResult.Ok(ListPage(emptyList(), isEnd = true, nextIndex = startIndex))
+            val end = minOf(all.size, startIndex + count)
+            val items = all.subList(startIndex, end)
+            return ListPageResult.Ok(ListPage(items.toList(), isEnd = end >= all.size, nextIndex = end))
+        }
+    }
+
+    private fun file(id: String, name: String, size: Long = 10) =
+        RawItem.FileItem(FileEntry(fileId = id, name = name, folderId = "/", size = size, busId = 102, uploadTimeSec = 1_700_000_000L))
+
+    private fun folder(id: String, name: String) = RawItem.FolderItem(folderId = id, name = name, parentFolderId = "/")
+
+    private val now = 1_700_000_000L
+
+    @Test
+    fun recursiveScan_visitsNestedFoldersAndBuildsPaths() {
+        val root = listOf(
+            file("f1", "a.pdf"),
+            folder("d1", "资料"),
+            folder("d2", "图片"),
+        )
+        val d1 = listOf(file("f2", "b.pdf"), folder("d11", "子目录"))
+        val d2 = listOf(file("f3", "c.png"))
+        val d11 = listOf(file("f4", "d.docx"))
+        val src = FakeSource(mapOf("/" to root, "d1" to d1, "d2" to d2, "d11" to d11))
+
+        val cfg = ScanConfig(types = setOf(FileCategory.DOC, FileCategory.IMAGE))
+        val r = ScanEngine.scan(cfg, now, src)
+
+        assertFalse(r.cancelled)
+        assertEquals(4, r.folders)
+        assertEquals(4, r.files)
+        assertEquals(4, r.matched.size)
+        val byId = r.matched.associateBy { it.fileId }
+        assertEquals("", byId.getValue("f1").folderPath)
+        assertEquals("/资料", byId.getValue("f2").folderPath)
+        assertEquals("/资料/子目录", byId.getValue("f4").folderPath)
+        assertEquals("/图片", byId.getValue("f3").folderPath)
+        assertEquals(FileCategory.IMAGE, byId.getValue("f3").category)
+        assertTrue(r.errors.isEmpty())
+    }
+
+    @Test
+    fun nonRecursive_onlyRootFolder() {
+        val src = FakeSource(
+            mapOf(
+                "/" to listOf(file("f1", "a.pdf"), folder("d1", "资料")),
+                "d1" to listOf(file("f2", "b.pdf")),
+            ),
+        )
+        val r = ScanEngine.scan(ScanConfig(recursive = false), now, src)
+        assertEquals(1, r.folders)
+        assertEquals(1, r.files)
+        assertEquals(listOf("f1"), r.matched.map { it.fileId })
+        assertFalse(src.calls.any { it.startsWith("d1@") })
+    }
+
+    @Test
+    fun paging_readsAllPages() {
+        val many = (1..5).map { file("f$it", "n$it.pdf") }
+        val src = FakeSource(mapOf("/" to many))
+        val r = ScanEngine.scan(ScanConfig(), now, src, pageSize = 2)
+        assertEquals(5, r.matched.size)
+        assertEquals(listOf("/@0", "/@2", "/@4"), src.calls)
+    }
+
+    @Test
+    fun transientError_isRetriedOnce() {
+        val src = FakeSource(
+            mapOf("/" to listOf(file("f1", "a.pdf"))),
+            failOnce = mutableSetOf("/@0"),
+        )
+        val r = ScanEngine.scan(ScanConfig(), now, src)
+        assertEquals(1, r.matched.size)
+        assertTrue(r.errors.isEmpty())
+        assertEquals(listOf("/@0", "/@0"), src.calls)
+    }
+
+    @Test
+    fun persistentError_recordsErrorAndContinuesOtherFolders() {
+        val src = FakeSource(
+            mapOf(
+                "/" to listOf(file("f1", "a.pdf"), folder("bad", "坏目录"), folder("ok", "好目录")),
+                "bad" to listOf(file("f2", "b.pdf")),
+                "ok" to listOf(file("f3", "c.pdf")),
+            ),
+            alwaysFail = setOf("bad"),
+        )
+        val r = ScanEngine.scan(ScanConfig(), now, src)
+        assertEquals(1, r.errors.size)
+        assertTrue(r.errors[0].contains("坏目录"))
+        assertEquals(setOf("f1", "f3"), r.matched.map { it.fileId }.toSet())
+    }
+
+    @Test
+    fun duplicateFileId_isCountedOnce() {
+        val src = FakeSource(
+            mapOf(
+                "/" to listOf(file("dup", "a.pdf"), file("dup", "a.pdf"), file("u", "b.pdf")),
+            ),
+        )
+        val r = ScanEngine.scan(ScanConfig(), now, src)
+        assertEquals(3, r.files)
+        assertEquals(2, r.matched.size)
+    }
+
+    @Test
+    fun folderLoop_isDetectedByVisitedSet() {
+        // 文件夹互相引用成环：/ → d1 → d2 → d1，不应死循环
+        val src = FakeSource(
+            mapOf(
+                "/" to listOf(folder("d1", "一")),
+                "d1" to listOf(folder("d2", "二"), file("f1", "a.pdf")),
+                "d2" to listOf(folder("d1", "回到一"), file("f2", "b.pdf")),
+            ),
+        )
+        val r = ScanEngine.scan(ScanConfig(), now, src)
+        assertEquals(3, r.folders)
+        assertEquals(2, r.matched.size)
+    }
+
+    @Test
+    fun maxFolders_stopsAndReports() {
+        val src = FakeSource(
+            mapOf(
+                "/" to listOf(folder("d1", "一"), folder("d2", "二"), folder("d3", "三")),
+                "d1" to listOf(file("f1", "a.pdf")),
+                "d2" to listOf(file("f2", "b.pdf")),
+                "d3" to listOf(file("f3", "c.pdf")),
+            ),
+        )
+        val r = ScanEngine.scan(ScanConfig(), now, src, maxFolders = 2)
+        assertEquals(2, r.folders)
+        assertTrue(r.errors.any { it.contains("文件夹上限") })
+        assertTrue(r.matched.size <= 2)
+    }
+
+    @Test
+    fun cancellation_stopsScan() {
+        val src = FakeSource(
+            mapOf("/" to (1..10).map { file("f$it", "n$it.pdf") }),
+        )
+        var count = 0
+        val r = ScanEngine.scan(ScanConfig(), now, src, pageSize = 2, isCancelled = { ++count > 2 })
+        assertTrue(r.cancelled)
+        assertTrue(r.matched.size <= 4)
+    }
+
+    @Test
+    fun progress_isReportedAndDoesNotCrash() {
+        val src = FakeSource(mapOf("/" to listOf(file("f1", "a.pdf"), file("f2", "b.mp4"))))
+        val events = ArrayList<ScanProgress>()
+        ScanEngine.scan(ScanConfig(types = setOf(FileCategory.DOC)), now, src, onProgress = { events.add(it) })
+        assertTrue(events.isNotEmpty())
+        assertEquals(1, events.last().matched)
+        assertEquals(2, events.last().filesSeen)
+    }
+
+    @Test
+    fun keywordAndExclude_applyInScan() {
+        val src = FakeSource(
+            mapOf("/" to listOf(file("1", "数学讲义.pdf"), file("2", "数学答案.pdf"), file("3", "英语.pdf"))),
+        )
+        val r = ScanEngine.scan(ScanConfig(keyword = "数学", excludeKeyword = "答案"), now, src)
+        assertEquals(listOf("1"), r.matched.map { it.fileId })
+    }
+
+    @Test
+    fun scan_stampsGroupInfoFromConfigOnMatches() {
+        val src = FakeSource(mapOf("/" to listOf(file("f1", "a.pdf"))))
+        val cfg = ScanConfig(groupCode = 1057026802L, groupName = "roblox脚本群2")
+        val r = ScanEngine.scan(cfg, now, src)
+        assertEquals(1, r.matched.size)
+        assertEquals(1057026802L, r.matched[0].groupCode)
+        assertEquals("roblox脚本群2", r.matched[0].groupName)
+    }
+
+    @Test
+    fun pathKeyword_limitsMatchesToFoldersWhosePathContainsIt() {
+        val src = FakeSource(
+            mapOf(
+                "/" to listOf(file("f1", "root.pdf"), folder("d1", "资料"), folder("d2", "图片")),
+                "d1" to listOf(file("f2", "b.pdf"), folder("d11", "子目录")),
+                "d2" to listOf(file("f3", "c.pdf")),
+                "d11" to listOf(file("f4", "d.docx")),
+            ),
+        )
+        val r = ScanEngine.scan(ScanConfig(pathKeyword = "资料"), now, src)
+        assertEquals(setOf("f2", "f4"), r.matched.map { it.fileId }.toSet())
+        // 扫描本身没被裁掉：所有目录/文件都读到了
+        assertEquals(4, r.files)
+    }
+
+    @Test
+    fun uploaderKeyword_filtersByUploader() {
+        val a = RawItem.FileItem(FileEntry(fileId = "u1", name = "a.pdf", folderId = "/", size = 1, busId = 1, uploader = "张三", uploadTimeSec = now))
+        val b = RawItem.FileItem(FileEntry(fileId = "u2", name = "b.pdf", folderId = "/", size = 1, busId = 1, uploader = "李四", uploadTimeSec = now))
+        val src = FakeSource(mapOf("/" to listOf(a, b)))
+        val r = ScanEngine.scan(ScanConfig(uploaderKeyword = "张三"), now, src)
+        assertEquals(listOf("u1"), r.matched.map { it.fileId })
+    }
+
+    @Test
+    fun statsByCategory_countsAndBytes() {
+        val list = listOf(
+            MatchEntry("1", "a.pdf", "", FileCategory.DOC, 100, 102),
+            MatchEntry("2", "b.docx", "", FileCategory.DOC, 50, 102),
+            MatchEntry("3", "c.mp4", "", FileCategory.VIDEO, 1000, 102),
+        )
+        val stats = ScanEngine.statsByCategory(list)
+        assertEquals(2 to 150L, stats[FileCategory.DOC])
+        assertEquals(1 to 1000L, stats[FileCategory.VIDEO])
+        assertFalse(stats.containsKey(FileCategory.AUDIO))
+    }
+}

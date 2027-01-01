@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_primary">#3B6FF5</color>
+    <color name="brand_dark">#1E3A8A</color>
+    <color name="page_bg">#F4F6FB</color>
+    <color name="card_bg">#FFFFFF</color>
+    <color name="text_primary">#172033</color>
+    <color name="text_secondary">#5B667A</color>
+    <color name="divider">#E3E8F0</color>
+    <color name="ok_green">#16A34A</color>
+    <color name="warn_orange">#D97706</color>
+    <color name="danger_red">#DC2626</color>
+</resources>

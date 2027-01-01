@@ -1,0 +1,320 @@
+package io.github.qqfilegrabber.core
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+class DownloadQueueTest {
+
+    private fun match(id: String, name: String, size: Long) = MatchEntry(
+        fileId = id,
+        name = name,
+        folderPath = "",
+        category = FileClassifier.categoryOf(name),
+        size = size,
+        busId = 102,
+        uploader = "u",
+        uploadTimeSec = 1_700_000_000L,
+    )
+
+    private fun task(id: String, name: String, size: Long) =
+        DownloadTask(match(id, name, size), "群_1/文档", name)
+
+    private class FakeSink(private val dir: File) : FileSink {
+        val existingIds = HashSet<String>()
+        val finalized = ArrayList<String>()
+
+        override fun exists(task: DownloadTask): Boolean = task.match.fileId in existingIds
+
+        override fun partFile(task: DownloadTask): File = File(dir, task.fileName + ".part")
+
+        override fun finalize(task: DownloadTask): Boolean {
+            val part = File(dir, task.fileName + ".part")
+            val fin = File(dir, task.fileName)
+            val ok = part.renameTo(fin)
+            if (ok) finalized.add(task.fileName)
+            return ok
+        }
+
+        override fun finalPath(task: DownloadTask): String = File(dir, task.fileName).absolutePath
+    }
+
+    private class FakeBackend(
+        private val content: ByteArray,
+        private val failResolveTimes: Int = 0,
+        private val failFetchTimes: Int = 0,
+        private val sources: Int = 2,
+    ) : DownloadBackend {
+        var resolveCalls = 0
+        var fetchCalls = 0
+
+        override fun resolve(task: DownloadTask): ResolveResult {
+            resolveCalls++
+            if (resolveCalls <= failResolveTimes) return ResolveResult.Fail("临时失败")
+            return ResolveResult.Ok(
+                DownloadInfo(
+                    retCode = 0,
+                    downloadIp = if (sources >= 1) "1.1.1.1" else "",
+                    downloadDns = if (sources >= 2) "dns.example" else "",
+                    downloadUrlHex = "abcd",
+                    cookieHex = "cc",
+                ),
+            )
+        }
+
+        override fun fetch(
+            source: DownloadSource,
+            part: File,
+            expectedSize: Long,
+            task: DownloadTask,
+            isCancelled: () -> Boolean,
+            onBytes: (Long) -> Unit,
+        ): FetchResult {
+            fetchCalls++
+            if (fetchCalls <= failFetchTimes) return FetchResult.Fail("HTTP 500")
+            val body = if (expectedSize > 0 && expectedSize <= content.size) content.copyOf(expectedSize.toInt()) else content
+            part.appendBytes(body)
+            onBytes(body.size.toLong())
+            return FetchResult.Ok
+        }
+    }
+
+    private fun tempDir(): File = Files.createTempDirectory("qqgrab-test").toFile()
+
+    @Test
+    fun downloadsAll_writesFinalFilesAndCountsBytes() {
+        val dir = tempDir()
+        val sink = FakeSink(dir)
+        val tasks = listOf(task("1", "a.pdf", 5), task("2", "b.pdf", 5), task("3", "c.pdf", 5))
+        val backend = FakeBackend("hello".toByteArray())
+
+        val snap = DownloadQueue.run(tasks, backend, sink, concurrency = 2)
+
+        assertEquals(3, snap.total)
+        assertEquals(3, snap.done)
+        assertEquals(0, snap.failed)
+        assertEquals(0, snap.skipped)
+        assertEquals(15L, snap.bytesDone)
+        assertEquals(setOf("a.pdf", "b.pdf", "c.pdf"), sink.finalized.toSet())
+        assertEquals("hello", File(dir, "a.pdf").readText())
+        assertFalse(File(dir, "a.pdf.part").exists())
+    }
+
+    @Test
+    fun existingFiles_areSkipped() {
+        val dir = tempDir()
+        val sink = FakeSink(dir).apply { existingIds.add("2") }
+        val tasks = listOf(task("1", "a.pdf", 5), task("2", "b.pdf", 5))
+        val backend = FakeBackend("hello".toByteArray())
+
+        val snap = DownloadQueue.run(tasks, backend, sink, concurrency = 1)
+
+        assertEquals(1, snap.skipped)
+        assertEquals(1, snap.done)
+        assertEquals(0, snap.failed)
+        assertEquals(listOf("a.pdf"), sink.finalized)
+        assertEquals(10L, snap.bytesDone)
+        assertFalse(File(dir, "b.pdf").exists())
+    }
+
+    @Test
+    fun resolveFailure_isRetriedOnce() {
+        val dir = tempDir()
+        val sink = FakeSink(dir)
+        val backend = FakeBackend("hello".toByteArray(), failResolveTimes = 1)
+
+        val snap = DownloadQueue.run(listOf(task("1", "a.pdf", 5)), backend, sink)
+
+        assertEquals(1, snap.done)
+        assertEquals(2, backend.resolveCalls)
+    }
+
+    @Test
+    fun resolveFailurePersistent_marksFailedWithError() {
+        val dir = tempDir()
+        val sink = FakeSink(dir)
+        val backend = FakeBackend("hello".toByteArray(), failResolveTimes = 99)
+
+        val snap = DownloadQueue.run(listOf(task("1", "a.pdf", 5)), backend, sink)
+
+        assertEquals(0, snap.done)
+        assertEquals(1, snap.failed)
+        assertTrue(snap.errors.any { it.contains("a.pdf") && it.contains("临时失败") })
+        assertTrue(sink.finalized.isEmpty())
+    }
+
+    @Test
+    fun fetchFailure_fallsBackToNextSource() {
+        val dir = tempDir()
+        val sink = FakeSink(dir)
+        val backend = FakeBackend("hello".toByteArray(), failFetchTimes = 1, sources = 2)
+
+        val snap = DownloadQueue.run(listOf(task("1", "a.pdf", 5)), backend, sink)
+
+        assertEquals(1, snap.done)
+        assertEquals(2, backend.fetchCalls)
+        assertEquals(0, snap.failed)
+    }
+
+    @Test
+    fun sizeMismatch_marksFailed() {
+        val dir = tempDir()
+        val sink = FakeSink(dir)
+        // 后端只写 5 字节，但期望 10 字节 → DownloadQueue 自身只信 backend 的 Ok；这里用 FakeBackend 模拟“少写”
+        // 用 content 小于 expectedSize，FakeBackend 会只写 content；再检查 fetch 返回 Ok 时队列是否校验?
+        // DownloadQueue 不校验大小（由 backend 校验），所以这里改为验证 backend 报告 Fail 的情况。
+        val backend = object : DownloadBackend {
+            override fun resolve(task: DownloadTask) = ResolveResult.Ok(DownloadInfo(retCode = 0, downloadIp = "1.1.1.1", downloadUrlHex = "ab"))
+            override fun fetch(source: DownloadSource, part: File, expectedSize: Long, task: DownloadTask, isCancelled: () -> Boolean, onBytes: (Long) -> Unit): FetchResult {
+                part.appendBytes("hi".toByteArray())
+                return FetchResult.Fail("大小不符（得到 2，期望 10）")
+            }
+        }
+
+        val snap = DownloadQueue.run(listOf(task("1", "a.pdf", 10)), backend, sink)
+
+        assertEquals(1, snap.failed)
+        assertTrue(snap.errors.any { it.contains("大小不符") })
+        assertTrue(sink.finalized.isEmpty())
+    }
+
+    @Test
+    fun cancelledQueue_doesNotDownload() {
+        val dir = tempDir()
+        val sink = FakeSink(dir)
+        val backend = FakeBackend("hello".toByteArray())
+        val tasks = (1..5).map { task("$it", "f$it.pdf", 5) }
+
+        val snap = DownloadQueue.run(tasks, backend, sink, concurrency = 2, isCancelled = { true })
+
+        assertEquals(0, snap.done)
+        assertEquals(0, snap.failed)
+        assertTrue(sink.finalized.isEmpty())
+        assertEquals(0, backend.fetchCalls)
+    }
+
+    @Test
+    fun emptyTaskList_returnsZeroSnapshot() {
+        val dir = tempDir()
+        val snap = DownloadQueue.run(emptyList(), FakeBackend(ByteArray(0)), FakeSink(dir))
+        assertEquals(0, snap.total)
+        assertEquals(0, snap.done)
+        assertEquals(0L, snap.bytesDone)
+    }
+
+    @Test
+    fun mixedSuccessFailure_areReportedSeparately() {
+        val dir = tempDir()
+        val sink = FakeSink(dir).apply { existingIds.add("skip") }
+        val backend = object : DownloadBackend {
+            override fun resolve(task: DownloadTask): ResolveResult =
+                if (task.match.fileId == "bad") ResolveResult.Fail("无地址")
+                else ResolveResult.Ok(DownloadInfo(retCode = 0, downloadIp = "1.1.1.1", downloadUrlHex = "ab"))
+
+            override fun fetch(source: DownloadSource, part: File, expectedSize: Long, task: DownloadTask, isCancelled: () -> Boolean, onBytes: (Long) -> Unit): FetchResult {
+                part.appendBytes("ok".toByteArray())
+                onBytes(2)
+                return FetchResult.Ok
+            }
+        }
+        val tasks = listOf(
+            task("ok1", "ok1.pdf", 2),
+            task("skip", "skip.pdf", 2),
+            task("bad", "bad.pdf", 2),
+        )
+        val snap = DownloadQueue.run(tasks, backend, sink, concurrency = 1)
+        assertEquals(1, snap.done)
+        assertEquals(1, snap.skipped)
+        assertEquals(1, snap.failed)
+        assertArrayEquals("ok".toByteArray(), File(dir, "ok1.pdf").readBytes())
+    }
+
+    // ---------- v1.0.7：字节进度回滚 / 续传补记 ----------
+
+    @Test
+    fun failedAttemptBytes_areRolledBack_andResumeBaseIsReReported() {
+        val dir = tempDir()
+        val sink = FakeSink(dir)
+        val backend = object : DownloadBackend {
+            var calls = 0
+            override fun resolve(task: DownloadTask): ResolveResult =
+                ResolveResult.Ok(DownloadInfo(retCode = 0, downloadIp = "1.1.1.1", downloadDns = "dns.example", downloadUrlHex = "ab"))
+
+            override fun fetch(source: DownloadSource, part: File, expectedSize: Long, task: DownloadTask, isCancelled: () -> Boolean, onBytes: (Long) -> Unit): FetchResult {
+                calls++
+                if (calls == 1) {
+                    // 第 1 个源：写了 2 字节后断掉 → 本次尝试的 2 字节应被回滚
+                    part.appendBytes("he".toByteArray())
+                    onBytes(2)
+                    return FetchResult.Fail("连接中断")
+                }
+                // 第 2 个源：从 .part 续传，先补记在盘的 2 字节，再写剩下的 3 字节
+                val existing = part.length()
+                onBytes(existing)
+                val rest = "llo".toByteArray()
+                part.appendBytes(rest)
+                onBytes(rest.size.toLong())
+                return FetchResult.Ok
+            }
+        }
+
+        val snap = DownloadQueue.run(listOf(task("1", "a.pdf", 5)), backend, sink)
+
+        assertEquals(1, snap.done)
+        assertEquals(0, snap.failed)
+        assertEquals(5L, snap.bytesDone)
+        assertEquals("hello", File(dir, "a.pdf").readText())
+    }
+
+    @Test
+    fun overwriteReset_subtractsDiscardedPartial_bytesStayExact() {
+        val dir = tempDir()
+        val sink = FakeSink(dir)
+        // 模拟：上次残留 2 字节 .part；这次服务器忽略 Range 回 200，从头覆盖写 5 字节
+        val leftover = File(dir, "a.pdf.part")
+        leftover.writeBytes("he".toByteArray())
+        val backend = object : DownloadBackend {
+            override fun resolve(task: DownloadTask): ResolveResult =
+                ResolveResult.Ok(DownloadInfo(retCode = 0, downloadIp = "1.1.1.1", downloadUrlHex = "ab"))
+
+            override fun fetch(source: DownloadSource, part: File, expectedSize: Long, task: DownloadTask, isCancelled: () -> Boolean, onBytes: (Long) -> Unit): FetchResult {
+                val existing = part.length()
+                onBytes(existing)            // 续传基数 +2
+                onBytes(-existing)           // 200 覆盖，扣回 -2
+                part.writeBytes("hello".toByteArray())
+                onBytes(5)                   // 整个文件重新写入 +5
+                return FetchResult.Ok
+            }
+        }
+
+        val snap = DownloadQueue.run(listOf(task("1", "a.pdf", 5)), backend, sink)
+
+        assertEquals(1, snap.done)
+        assertEquals(5L, snap.bytesDone)
+        assertEquals("hello", File(dir, "a.pdf").readText())
+    }
+
+    @Test
+    fun persistentFailure_bytesCountedZero() {
+        val dir = tempDir()
+        val sink = FakeSink(dir)
+        val backend = object : DownloadBackend {
+            override fun resolve(task: DownloadTask): ResolveResult =
+                ResolveResult.Ok(DownloadInfo(retCode = 0, downloadIp = "1.1.1.1", downloadDns = "dns.example", downloadUrlHex = "ab"))
+
+            override fun fetch(source: DownloadSource, part: File, expectedSize: Long, task: DownloadTask, isCancelled: () -> Boolean, onBytes: (Long) -> Unit): FetchResult {
+                onBytes(3)                   // 每源都写了 3 字节然后报错
+                return FetchResult.Fail("HTTP 500")
+            }
+        }
+
+        val snap = DownloadQueue.run(listOf(task("1", "a.pdf", 5)), backend, sink)
+
+        assertEquals(1, snap.failed)
+        assertEquals(0L, snap.bytesDone)
+    }
+}
