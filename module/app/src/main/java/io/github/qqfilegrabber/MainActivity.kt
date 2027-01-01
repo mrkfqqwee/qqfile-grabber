@@ -9,6 +9,8 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
@@ -27,6 +29,7 @@ import android.widget.TextView
 import android.widget.Toast
 import io.github.qqfilegrabber.core.DirLayout
 import io.github.qqfilegrabber.core.ExtFavorites
+import io.github.qqfilegrabber.core.FailureCsv
 import io.github.qqfilegrabber.core.FavoriteGroups
 import io.github.qqfilegrabber.core.FileCategory
 import io.github.qqfilegrabber.core.FilterDraft
@@ -34,6 +37,8 @@ import io.github.qqfilegrabber.core.FilterPreset
 import io.github.qqfilegrabber.core.FilterPresets
 import io.github.qqfilegrabber.core.Formats
 import io.github.qqfilegrabber.core.GroupInput
+import io.github.qqfilegrabber.core.GroupPreset
+import io.github.qqfilegrabber.core.GroupPresets
 import io.github.qqfilegrabber.core.JobHistory
 import io.github.qqfilegrabber.core.JobHistoryCsv
 import io.github.qqfilegrabber.core.JobRecord
@@ -51,6 +56,7 @@ class MainActivity : Activity() {
 
     private companion object {
         const val KEY_CHECKED_GROUPS = "checked_groups"
+        const val KEY_VIBRATE_DONE = "vibrate_done"
     }
 
     private data class GroupItem(val code: Long, val name: String, val remark: String) {
@@ -72,11 +78,16 @@ class MainActivity : Activity() {
     private val groupsShown = ArrayList<GroupItem>()
     private val groupChecked = LinkedHashSet<Long>()
     private var favGroups: MutableList<Long> = ArrayList()
+    // v1.3.0：常用群组（命名保存一批群号）
+    private var groupPresets: MutableList<GroupPreset> = ArrayList()
+    private lateinit var groupPresetRow: LinearLayout
     private var previewGroupsTotal = 1
     private var previewKey = ""
     private var speedLastBytes = 0L
     private var speedLastAt = 0L
     private var speedBps = 0L
+    // v1.3.0：最近一次下载失败明细（导出失败清单用）
+    private var lastDlErrors: List<String> = emptyList()
 
     private lateinit var tvConn: TextView
     private lateinit var tvHint: TextView
@@ -109,6 +120,10 @@ class MainActivity : Activity() {
     private lateinit var cbOnlyNew: CheckBox
     private lateinit var etAutoRetry: EditText
     private lateinit var etSpeedLimit: EditText
+    // v1.3.0 新增控件
+    private lateinit var etMaxDepth: EditText
+    private lateinit var etMaxScanSec: EditText
+    private lateinit var cbVibrateDone: CheckBox
     private var sortMode: String = ""
     private val sortButtons = LinkedHashMap<String, Button>()
     private var dirLayout: String = DirLayout.CATEGORY.key
@@ -268,6 +283,29 @@ class MainActivity : Activity() {
         }
         c1.addView(tvSelected)
 
+        // v1.3.0：常用群组（把当前勾选的一批群存成一组，点一下一键勾上，长按删除）
+        c1.addView(TextView(this).apply {
+            text = "常用群组（最多 ${GroupPresets.MAX_COUNT} 组：把当前勾选的群存成一组，点一下一键勾上那些群，长按删除；同名覆盖）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(6), 0, dp(2))
+        })
+        val rowGroupPresetOps = row(c1)
+        val btnSaveGroupPreset = button(rowGroupPresetOps, "＋ 把当前勾选的群存为常用群组", primary = false)
+        btnSaveGroupPreset.setOnClickListener { askSaveGroupPreset() }
+        val groupPresetScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        groupPresetRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        groupPresetScroll.addView(groupPresetRow)
+        c1.addView(groupPresetScroll)
+        loadGroupPresets()
+        rebuildGroupPresetChips()
+
         // ---- 2. 文件类型 ----
         val c2 = card(root, "2. 选择要抓的文件类型")
         val rowTypes1 = row(c2)
@@ -410,6 +448,9 @@ class MainActivity : Activity() {
         val rowPresetOps = row(c3)
         val btnSavePreset = button(rowPresetOps, "＋ 把当前筛选条件存为预设", primary = false)
         btnSavePreset.setOnClickListener { askSavePreset() }
+        // v1.3.0：一键重置筛选条件
+        val btnResetFilter = button(rowPresetOps, "重置为默认筛选", primary = false)
+        btnResetFilter.setOnClickListener { resetFilterToDefault() }
         val presetScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -440,6 +481,10 @@ class MainActivity : Activity() {
         // 旧文件筛选（v1.1.0）：只抓 N 天以前上传的
         val rowOlder = row(c3)
         etOlderDays = edit(rowOlder, "早于 N 天（只抓 N 天前上传的旧文件，空 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        // v1.3.0：扫描范围限制（最多下探几层子目录 / 单群扫描最长几秒）
+        val rowScanLimits = row(c3)
+        etMaxDepth = edit(rowScanLimits, "最多下探 N 层子目录（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        etMaxScanSec = edit(rowScanLimits, "单群扫描限时 秒（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
         cbRecursive = CheckBox(this).apply {
             text = "递归抓取所有子文件夹"
             textSize = 13.5f
@@ -487,6 +532,15 @@ class MainActivity : Activity() {
         val rowRetryLimit = row(c4)
         etAutoRetry = edit(rowRetryLimit, "失败自动重试 N 轮（0~3，空/0 = 不重试）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
         etSpeedLimit = edit(rowRetryLimit, "限速 KB/s（空/0 = 不限速）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        // v1.3.0：限速快捷档位（点一下直接填进限速框）
+        val rowSpeedQuick = row(c4)
+        for ((label, kbps) in listOf("不限速" to "", "512 KB/s" to "512", "1024 KB/s" to "1024", "2048 KB/s" to "2048")) {
+            val b = button(rowSpeedQuick, label, primary = false)
+            b.setOnClickListener {
+                etSpeedLimit.setText(kbps)
+                toast(if (kbps.isEmpty()) "已设为不限速" else "限速已设为 $kbps KB/s")
+            }
+        }
         // 保存目录结构（v1.1.0）：群目录下面按什么归档
         c4.addView(TextView(this).apply {
             text = "保存目录结构（群目录下面怎么归档；默认按类型分目录，和以前一样）"
@@ -494,13 +548,19 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_secondary))
             setPadding(0, dp(4), 0, dp(2))
         })
-        val rowDirLayout = row(c4)
-        for (m in DirLayout.values()) {
-            val b = button(rowDirLayout, m.label, primary = false)
-            dirLayoutButtons[m.key] = b
-            b.setOnClickListener {
-                dirLayout = m.key
-                refreshDirLayoutButtons()
+        // v1.3.0：选项变多，每行最多 3 个按钮（最后一行不足的补空位保持等宽）
+        for (chunk in DirLayout.values().toList().chunked(3)) {
+            val r = row(c4)
+            for (m in chunk) {
+                val b = button(r, m.label, primary = false)
+                dirLayoutButtons[m.key] = b
+                b.setOnClickListener {
+                    dirLayout = m.key
+                    refreshDirLayoutButtons()
+                }
+            }
+            for (i in chunk.size until 3) {
+                r.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
             }
         }
         c4.addView(TextView(this).apply {
@@ -509,13 +569,18 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_secondary))
             setPadding(0, dp(4), 0, dp(2))
         })
-        val rowSort = row(c4)
-        for (m in SortMode.values()) {
-            val b = button(rowSort, m.label, primary = false)
-            sortButtons[m.key] = b
-            b.setOnClickListener {
-                sortMode = m.key
-                refreshSortButtons()
+        for (chunk in SortMode.values().toList().chunked(3)) {
+            val r = row(c4)
+            for (m in chunk) {
+                val b = button(r, m.label, primary = false)
+                sortButtons[m.key] = b
+                b.setOnClickListener {
+                    sortMode = m.key
+                    refreshSortButtons()
+                }
+            }
+            for (i in chunk.size until 3) {
+                r.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
             }
         }
         cbDedupe = CheckBox(this).apply {
@@ -541,6 +606,17 @@ class MainActivity : Activity() {
         refreshSortButtons()
         refreshDirLayoutButtons()
         refreshConcurrencyButtons()
+        // v1.3.0：完成后震动提醒（存本机，默认关）
+        cbVibrateDone = CheckBox(this).apply {
+            text = "任务完成 / 出错时震动提醒"
+            textSize = 13.5f
+            setTextColor(getColor(R.color.text_primary))
+            isChecked = appPrefs().getBoolean(KEY_VIBRATE_DONE, false)
+        }
+        cbVibrateDone.setOnCheckedChangeListener { _, checked ->
+            appPrefs().edit().putBoolean(KEY_VIBRATE_DONE, checked).apply()
+        }
+        c4.addView(cbVibrateDone)
         val rowOps = row(c4)
         btnScan = button(rowOps, "扫描匹配文件", primary = false)
         btnGrab = button(rowOps, "开始抓取", primary = true)
@@ -594,6 +670,9 @@ class MainActivity : Activity() {
         btnRetry.setOnClickListener { retryFailed() }
         val btnExportLogs = button(rowTools2, "导出运行日志", primary = false)
         btnExportLogs.setOnClickListener { exportLogs() }
+        // v1.3.0：导出下载失败清单 CSV
+        val btnExportFailures = button(rowTools2, "导出失败清单", primary = false)
+        btnExportFailures.setOnClickListener { exportFailures() }
 
         // ---- 5. 命中预览 ----
         val c5 = card(root, "5. 命中文件预览（最多 200 个）")
@@ -740,6 +819,9 @@ class MainActivity : Activity() {
             onlyNew = cbOnlyNew.isChecked,
             autoRetry = etAutoRetry.text.toString(),
             speedLimitKbps = etSpeedLimit.text.toString(),
+            // v1.3.0 新字段
+            maxDepth = etMaxDepth.text.toString(),
+            maxScanSeconds = etMaxScanSec.text.toString(),
         )
     }
 
@@ -789,6 +871,9 @@ class MainActivity : Activity() {
         cbOnlyNew.isChecked = d.onlyNew
         etAutoRetry.setText(d.autoRetry)
         etSpeedLimit.setText(d.speedLimitKbps)
+        // v1.3.0 新字段
+        etMaxDepth.setText(d.maxDepth)
+        etMaxScanSec.setText(d.maxScanSeconds)
         refreshSortButtons()
         refreshDirLayoutButtons()
         refreshConcurrencyButtons()
@@ -1050,6 +1135,120 @@ class MainActivity : Activity() {
             .show()
     }
 
+    /** v1.3.0：一键把整页筛选条件重置成默认值（不影响勾选的群）。 */
+    private fun resetFilterToDefault() {
+        applyDraftToUi(FilterDraft())
+        saveFilterDraft()
+        toast("已重置为默认筛选条件（勾选的群不变）")
+    }
+
+    // ---- 常用群组（v1.3.0：把当前勾选的一批群命名保存、一键勾上、长按删除） ----
+
+    private fun loadGroupPresets() {
+        groupPresets = GroupPresets.parse(appPrefs().getString(GroupPresets.PREFS_KEY, "")).toMutableList()
+    }
+
+    private fun persistGroupPresets() {
+        appPrefs().edit().putString(GroupPresets.PREFS_KEY, GroupPresets.serialize(groupPresets)).apply()
+    }
+
+    private fun rebuildGroupPresetChips() {
+        groupPresetRow.removeAllViews()
+        if (groupPresets.isEmpty()) {
+            groupPresetRow.addView(TextView(this).apply {
+                text = "（还没有常用群组：勾好群之后点上面按钮存一组）"
+                textSize = 12f
+                setTextColor(getColor(R.color.text_secondary))
+                setPadding(0, dp(4), 0, dp(4))
+            })
+            return
+        }
+        for (p in groupPresets) {
+            val chip = TextView(this).apply {
+                text = "${p.name}（${p.codes.size}）"
+                textSize = 13f
+                setTextColor(getColor(R.color.brand_primary))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                maxWidth = dp(200)
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(Color.parseColor("#E8F0FE"))
+                    setStroke(dp(1), getColor(R.color.brand_primary))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { rightMargin = dp(6); topMargin = dp(4); bottomMargin = dp(4) }
+                setOnClickListener { applyGroupPreset(p.name) }
+                setOnLongClickListener { confirmDeleteGroupPreset(p.name); true }
+            }
+            groupPresetRow.addView(chip)
+        }
+    }
+
+    private fun askSaveGroupPreset() {
+        if (groupChecked.isEmpty()) {
+            toast("先勾选至少一个群，再存为常用群组")
+            return
+        }
+        val count = groupChecked.size
+        val input = EditText(this).apply {
+            hint = "给这组群起个名字（如：资料群 / 学习小组）"
+            textSize = 14f
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("存为常用群组")
+            .setMessage("把当前勾选的 $count 个群存成一组？最多存 ${GroupPresets.MAX_COUNT} 组，同名会覆盖旧的。")
+            .setView(input)
+            .setPositiveButton("保存") { _, _ ->
+                val name = GroupPresets.cleanName(input.text.toString())
+                if (name.isEmpty()) {
+                    toast("名字不能为空")
+                } else {
+                    val existed = GroupPresets.find(groupPresets, name) != null
+                    groupPresets = GroupPresets.upsert(groupPresets, GroupPreset(name, groupChecked.toList())).toMutableList()
+                    persistGroupPresets()
+                    rebuildGroupPresetChips()
+                    toast(if (existed) "已覆盖常用群组：$name" else "已存为常用群组：$name（$count 个群）")
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun applyGroupPreset(name: String) {
+        val p = GroupPresets.find(groupPresets, name) ?: return
+        val needNames = ArrayList<Long>()
+        for (code in p.codes) {
+            if (groupsAll.none { it.code == code }) {
+                groupsAll.add(0, GroupItem(code, "", ""))
+            }
+            groupChecked.add(code)
+            val g = groupsAll.firstOrNull { it.code == code }
+            if (g != null && g.name.isBlank() && g.remark.isBlank() && code !in needNames) needNames.add(code)
+        }
+        applyGroupFilter()
+        if (needNames.isNotEmpty()) resolveGroupNames(needNames)
+        toast("已套用常用群组：${p.name}（${p.codes.size} 个群）")
+    }
+
+    private fun confirmDeleteGroupPreset(name: String) {
+        AlertDialog.Builder(this)
+            .setTitle("删除常用群组")
+            .setMessage("删除「$name」？（不会取消已经勾上的群）")
+            .setPositiveButton("删除") { _, _ ->
+                groupPresets = GroupPresets.remove(groupPresets, name).toMutableList()
+                persistGroupPresets()
+                rebuildGroupPresetChips()
+                toast("已删除常用群组：$name")
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     // ---- 下载顺序 / 并发数 切换按钮（v1.0.8） ----
 
     private fun styleToggle(b: Button, active: Boolean) {
@@ -1138,6 +1337,18 @@ class MainActivity : Activity() {
             .putLong(JobHistory.LAST_JOB_KEY, jobId)
             .apply()
         renderJobHistory()
+        vibrateDoneIfNeeded()
+    }
+
+    /** v1.3.0：任务结束（完成 / 取消 / 出错）时按勾选状态震动提醒；失败/取消震一下，成功震两下。 */
+    private fun vibrateDoneIfNeeded() {
+        if (!::cbVibrateDone.isInitialized || !cbVibrateDone.isChecked) return
+        runCatching {
+            val vibrator = getSystemService(Vibrator::class.java) ?: return
+            if (!vibrator.hasVibrator()) return
+            val pattern = if (lastState == "done") longArrayOf(0, 120, 90, 120) else longArrayOf(0, 300)
+            vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
+        }
     }
 
     private fun toast(msg: String) {
@@ -1472,6 +1683,9 @@ class MainActivity : Activity() {
             put("onlyNew", cbOnlyNew.isChecked)
             put("autoRetry", etAutoRetry.text.toString().trim().toIntOrNull()?.coerceIn(0, 3) ?: 0)
             put("speedLimitKbps", etSpeedLimit.text.toString().trim().toIntOrNull()?.coerceIn(0, 102400) ?: 0)
+            // v1.3.0 新增
+            put("maxDepth", etMaxDepth.text.toString().trim().toIntOrNull()?.coerceIn(0, 20) ?: 0)
+            put("maxScanSeconds", etMaxScanSec.text.toString().trim().toIntOrNull()?.coerceIn(0, 86400) ?: 0)
         }
     }
 
@@ -1487,6 +1701,7 @@ class MainActivity : Activity() {
                 return@asyncCall
             }
             busy = true
+            lastDlErrors = emptyList()
             updateButtons()
             main.removeCallbacks(pollRunnable)
             main.postDelayed(pollRunnable, 250)
@@ -1535,6 +1750,20 @@ class MainActivity : Activity() {
     private fun exportLogs() {
         asyncCall(JSONObject().put("cmd", "exportLogs"), 4000) { r ->
             if (r != null && r.optBoolean("ok")) toast("日志已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    // ---- 导出下载失败清单 CSV（v1.3.0：本机拼好 CSV 文本，交给 QQ 进程写到保存目录） ----
+
+    private fun exportFailures() {
+        if (lastDlErrors.isEmpty()) {
+            toast("没有失败项可导出（最近一次下载失败数为 0）")
+            return
+        }
+        val csv = FailureCsv.build(lastDlErrors, System.currentTimeMillis())
+        asyncCall(JSONObject().put("cmd", "exportFailures").put("content", csv), 6000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("失败清单已导出：${r.optString("path")}")
             else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }
@@ -1675,6 +1904,16 @@ class MainActivity : Activity() {
                     }
                     if (parts.isNotEmpty()) sb.append("\n扩展名 Top：").append(parts.joinToString(" · "))
                 }
+                // v1.3.0：命中文件上传者 Top
+                val topUploaders = scan.optJSONArray("topUploaders")
+                if (topUploaders != null && topUploaders.length() > 0) {
+                    val parts = ArrayList<String>()
+                    for (i in 0 until topUploaders.length()) {
+                        val o = topUploaders.optJSONObject(i) ?: continue
+                        parts.add("${o.optString("name")} ${o.optInt("count")}")
+                    }
+                    if (parts.isNotEmpty()) sb.append("\n上传者 Top：").append(parts.joinToString(" · "))
+                }
                 val errs = scan.optJSONArray("errors")
                 if (errs != null && errs.length() > 0) {
                     val es = ArrayList<String>()
@@ -1755,6 +1994,12 @@ class MainActivity : Activity() {
             }
         }
         val errs = d.optJSONArray("errors")
+        // v1.3.0：记住最近一次下载的失败明细（导出失败清单用）
+        if (dState != "idle") {
+            val errList = ArrayList<String>()
+            if (errs != null) for (i in 0 until errs.length()) errList.add(errs.optString(i))
+            lastDlErrors = errList
+        }
         if (errs != null && errs.length() > 0 && dState != "idle") {
             val sb = StringBuilder(tvDl.text)
             sb.append("\n失败明细（前 3 条）：")

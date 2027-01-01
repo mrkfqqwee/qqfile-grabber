@@ -189,4 +189,24 @@ class FilterDraftTest {
         assertEquals("0", old.autoRetry)
         assertEquals("", old.speedLimitKbps)
     }
+
+    // ---------- v1.3.0 新增 2 个字段 ----------
+
+    @Test
+    fun v130Fields_roundTrip_and_oldDraftDefaults() {
+        val d = FilterDraft(maxDepth = "3", maxScanSeconds = "120")
+        val back = FilterDraft.decode(d.encode())
+        assertEquals("3", back.maxDepth)
+        assertEquals("120", back.maxScanSeconds)
+
+        // 默认草稿
+        assertEquals("", FilterDraft().maxDepth)
+        assertEquals("", FilterDraft().maxScanSeconds)
+
+        // 老草稿（没有 v1.3.0 的 key）：走默认值
+        val old = FilterDraft.decode("types=doc\npruneKeywords=备份\nspeedLimitKbps=500\n")
+        assertEquals("", old.maxDepth)
+        assertEquals("", old.maxScanSeconds)
+        assertEquals("备份", old.pruneKeywords)
+    }
 }

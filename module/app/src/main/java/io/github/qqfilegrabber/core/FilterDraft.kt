@@ -37,6 +37,9 @@ data class FilterDraft(
     val onlyNew: Boolean = false,
     val autoRetry: String = "0",
     val speedLimitKbps: String = "",
+    // ---- v1.3.0 新增字段（老草稿里没有这些 key 时走默认值） ----
+    val maxDepth: String = "",
+    val maxScanSeconds: String = "",
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -68,6 +71,8 @@ data class FilterDraft(
         append("onlyNew=").append(onlyNew).append('\n')
         append("autoRetry=").append(sanitize(autoRetry)).append('\n')
         append("speedLimitKbps=").append(sanitize(speedLimitKbps)).append('\n')
+        append("maxDepth=").append(sanitize(maxDepth)).append('\n')
+        append("maxScanSeconds=").append(sanitize(maxScanSeconds)).append('\n')
     }
 
     companion object {
@@ -115,6 +120,8 @@ data class FilterDraft(
                     "onlyNew" -> d.copy(onlyNew = v.toBoolean())
                     "autoRetry" -> d.copy(autoRetry = v)
                     "speedLimitKbps" -> d.copy(speedLimitKbps = v)
+                    "maxDepth" -> d.copy(maxDepth = v)
+                    "maxScanSeconds" -> d.copy(maxScanSeconds = v)
                     else -> d
                 }
             }

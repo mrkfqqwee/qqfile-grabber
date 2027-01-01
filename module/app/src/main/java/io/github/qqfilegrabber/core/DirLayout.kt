@@ -5,12 +5,14 @@ package io.github.qqfilegrabber.core
  * - [CATEGORY] 按类型（文档/图片/视频…），默认，和 v1.0.9 及之前一样
  * - [UPLOADER] 按上传者名字
  * - [MONTH] 按上传年月（yyyy-MM）
+ * - [EXT] 按扩展名（v1.3.0；小写，如 pdf / apk，无后缀放「无后缀」）
  * - [FLAT] 不分目录，全部直接放在群目录下
  */
 enum class DirLayout(val key: String, val label: String) {
     CATEGORY("category", "按类型"),
     UPLOADER("uploader", "按上传者"),
     MONTH("month", "按年月"),
+    EXT("ext", "按扩展名"),
     FLAT("flat", "不分目录");
 
     companion object {

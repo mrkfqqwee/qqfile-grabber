@@ -92,4 +92,35 @@ class FormatsTest {
         assertEquals("text/plain", Formats.textMimeOf("日志_20270102_010203.txt"))
         assertEquals("text/plain", Formats.textMimeOf("README"))
     }
+
+    // ---------- v1.3.0：按扩展名分目录 ----------
+
+    @Test
+    fun relativeDir_layoutExt_groupsByLowercaseExtension() {
+        assertEquals(
+            "学习群_123456/pdf",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.EXT, fileName = "讲义.PDF"),
+        )
+        assertEquals(
+            "学习群_123456/apk",
+            Formats.relativeDir("学习群", 123456, FileCategory.APK, DirLayout.EXT, fileName = "app.apk"),
+        )
+        assertEquals(
+            "学习群_123456/无后缀",
+            Formats.relativeDir("学习群", 123456, FileCategory.OTHER, DirLayout.EXT, fileName = "README"),
+        )
+        // 没传文件名按无后缀
+        assertEquals(
+            "学习群_123456/无后缀",
+            Formats.relativeDir("学习群", 123456, FileCategory.OTHER, DirLayout.EXT),
+        )
+        // 扩展名里带非法字符会被清洗
+        assertEquals(
+            "学习群_123456/a_b",
+            Formats.relativeDir("学习群", 123456, FileCategory.OTHER, DirLayout.EXT, fileName = "x.a/b"),
+        )
+        assertEquals(DirLayout.EXT, DirLayout.fromKey("ext"))
+        assertEquals("按扩展名", DirLayout.labelOf("ext"))
+        assertTrue(DirLayout.KEYS.contains("ext"))
+    }
 }

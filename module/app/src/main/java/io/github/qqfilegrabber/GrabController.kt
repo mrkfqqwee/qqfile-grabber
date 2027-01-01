@@ -456,7 +456,7 @@ object GrabController {
             // 每条命中只信自己的群名：多群里某个群没查到名字时用「群」，不能借用第一个群的名字
             val gName = m.groupName.ifBlank { "群" }
             // v1.1.0：目录结构可选（按类型 / 按上传者 / 按年月 / 不分目录）
-            val relDir = Formats.relativeDir(gName, gCode, m.category, layout, m.uploader, m.uploadTimeSec)
+            val relDir = Formats.relativeDir(gName, gCode, m.category, layout, m.uploader, m.uploadTimeSec, m.name)
             var name = Formats.fileName(m.name, "file_${m.fileId.take(8)}")
             val key = relDir + "/" + name.lowercase(Locale.ROOT)
             if (!used.add(key)) {
@@ -582,6 +582,16 @@ object GrabController {
             val sink = AndroidFileSink(ctx)
             val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             sink.writeText("抓取记录_$ts.csv", content)
+        }.getOrNull()
+    }
+
+    /** 导出「下载失败清单」CSV 文本（v1.3.0，内容由 App 侧 FailureCsv.build 拼好传过来）写到保存根目录 失败清单_时间.csv；失败返回 null。 */
+    fun exportFailures(content: String): String? {
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            sink.writeText("失败清单_$ts.csv", content)
         }.getOrNull()
     }
 

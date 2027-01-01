@@ -479,4 +479,11 @@ class ScanConfigTest {
         assertEquals(0, cfg.speedLimitKbps)
         assertTrue(cfg.pruneTokens().isEmpty())
     }
+
+    @Test
+    fun v130Fields_defaultToUnlimited() {
+        val cfg = ScanConfig()
+        assertEquals(0, cfg.maxDepth)
+        assertEquals(0, cfg.maxScanSeconds)
+    }
 }

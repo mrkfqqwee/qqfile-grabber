@@ -46,8 +46,10 @@ object ScanEngine {
         maxFiles: Int = MAX_FILES,
         isCancelled: () -> Boolean = { false },
         onProgress: (ScanProgress) -> Unit = {},
+        // v1.3.0：可注入时钟，方便单测「单群扫描限时」；默认取系统时间
+        clock: () -> Long = { System.currentTimeMillis() },
     ): ScanResult {
-        val startedAt = System.currentTimeMillis()
+        val startedAt = clock()
         val errors = ArrayList<String>()
         val matched = ArrayList<MatchEntry>()
         val seenFileIds = HashSet<String>()
@@ -75,9 +77,16 @@ object ScanEngine {
             )
         }
 
+        fun timeUp(): Boolean = config.maxScanSeconds > 0 && clock() - startedAt >= config.maxScanSeconds * 1000L
+
         outer@ while (queue.isNotEmpty()) {
             if (isCancelled()) {
                 cancelled = true
+                break
+            }
+            // v1.3.0：单群扫描限时——到点后不再继续扫后面的目录（已命中的保留）
+            if (timeUp()) {
+                errors.add("达到单群扫描时长上限 ${config.maxScanSeconds} 秒，后续未扫描")
                 break
             }
             if (foldersDone >= maxFolders) {
@@ -94,6 +103,10 @@ object ScanEngine {
             while (true) {
                 if (isCancelled()) {
                     cancelled = true
+                    break@outer
+                }
+                if (timeUp()) {
+                    errors.add("达到单群扫描时长上限 ${config.maxScanSeconds} 秒，后续未扫描")
                     break@outer
                 }
                 if (++pages > MAX_PAGES_PER_FOLDER) {
@@ -116,6 +129,8 @@ object ScanEngine {
                             when (item) {
                                 is RawItem.FolderItem -> {
                                     if (!config.recursive || task.depth >= MAX_DEPTH) continue
+                                    // v1.3.0：最大目录深度（0 = 不限；根目录 0 层，直接子文件夹 1 层）
+                                    if (config.maxDepth > 0 && task.depth + 1 > config.maxDepth) continue
                                     val fid = item.folderId
                                     if (fid.isBlank() || !seenFolders.add(fid)) continue
                                     val segment = Formats.pathSegment(item.name, "文件夹_" + fid.takeLast(6))
@@ -176,7 +191,7 @@ object ScanEngine {
             matched = matched,
             errors = errors,
             cancelled = cancelled,
-            elapsedMs = System.currentTimeMillis() - startedAt,
+            elapsedMs = (clock() - startedAt).coerceAtLeast(0L),
             hitMaxResults = hitMaxResults,
         )
     }

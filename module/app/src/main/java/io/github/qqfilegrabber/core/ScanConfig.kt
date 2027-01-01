@@ -36,6 +36,8 @@ import java.util.Locale
  * @param onlyNew 只抓新文件（v1.2.0）：本地已经有的文件不算命中（只影响预览/统计/下载计划；和 forceRedownload 同时开时不生效）
  * @param autoRetry 下载失败自动重试轮数（v1.2.0，0~3）：每一轮只补下上一轮没下成的
  * @param speedLimitKbps 下载限速 KB/s（v1.2.0，0 = 不限速）
+ * @param maxDepth 最多下探几层子文件夹（v1.3.0，0 = 不限）：根目录算第 0 层，直接子文件夹算第 1 层
+ * @param maxScanSeconds 单个群扫描最长秒数（v1.3.0，0 = 不限）：到点后停止扫描该群并记一条提示
  */
 data class ScanConfig(
     val groupCode: Long = 0,
@@ -70,6 +72,9 @@ data class ScanConfig(
     val onlyNew: Boolean = false,
     val autoRetry: Int = 0,
     val speedLimitKbps: Int = 0,
+    // ---- v1.3.0 新增 ----
+    val maxDepth: Int = 0,
+    val maxScanSeconds: Int = 0,
 ) {
     /** 跳过目录关键词拆分后的词列表（小写）。 */
     fun pruneTokens(): List<String> = splitTokens(pruneKeywords)

@@ -78,10 +78,11 @@ object Formats {
         relativeDir(groupName, groupCode, category, DirLayout.CATEGORY, "", 0L)
 
     /**
-     * 计算相对保存目录（v1.1.0 支持 4 种目录结构，见 [DirLayout]）：
+     * 计算相对保存目录（v1.1.0 支持 4 种目录结构，v1.3.0 新增按扩展名，见 [DirLayout]）：
      * - 按类型：<群名_群号>/<类型>
      * - 按上传者：<群名_群号>/<上传者>（空名字用「未知上传者」，非法字符清洗）
      * - 按上传年月：<群名_群号>/<yyyy-MM>（上传时间缺失用「未知时间」）
+     * - 按扩展名：<群名_群号>/<扩展名小写>（无后缀用「无后缀」；[fileName] 不传时按无后缀算）
      * - 不分目录：<群名_群号>
      */
     fun relativeDir(
@@ -91,12 +92,17 @@ object Formats {
         layout: DirLayout,
         uploader: String = "",
         uploadTimeSec: Long = 0L,
+        fileName: String = "",
     ): String {
         val group = groupDirName(groupName, groupCode)
         return when (layout) {
             DirLayout.CATEGORY -> "$group/${category.label}"
             DirLayout.UPLOADER -> "$group/${pathSegment(uploader.ifBlank { "未知上传者" }, "未知上传者")}"
             DirLayout.MONTH -> "$group/${monthOf(uploadTimeSec)}"
+            DirLayout.EXT -> {
+                val ext = FileClassifier.extensionOf(fileName).lowercase(Locale.ROOT).ifEmpty { "无后缀" }
+                "$group/${pathSegment(ext, "无后缀")}"
+            }
             DirLayout.FLAT -> group
         }
     }

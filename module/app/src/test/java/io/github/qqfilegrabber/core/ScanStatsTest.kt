@@ -36,4 +36,36 @@ class ScanStatsTest {
         // 备份.tar.gz → gz；v1.2 → 2；"." 和空白 → 无后缀（共 2 个）
         assertEquals(listOf("无后缀" to 2, "2" to 1, "gz" to 1), ScanStats.topExtensions(list))
     }
+
+    // ---------- v1.3.0：上传者 Top ----------
+
+    private fun up(name: String, uploader: String) = MatchEntry(
+        fileId = "id-$name", name = name, folderPath = "", category = FileCategory.OTHER,
+        size = 1, busId = 102, uploader = uploader,
+    )
+
+    @Test
+    fun topUploaders_countsBlankAsUnknownAndSortsByCountThenName() {
+        val list = listOf(
+            up("a.pdf", "bob"), up("b.pdf", "bob"),
+            up("c.pdf", "amy"), up("d.pdf", "amy"),
+            up("e.pdf", ""), up("f.pdf", "   "),
+            up("g.pdf", "cat"),
+            up("h.pdf", " amy "),
+        )
+        assertEquals(
+            listOf("amy" to 3, "bob" to 2, "未知上传者" to 2, "cat" to 1),
+            ScanStats.topUploaders(list, limit = 8),
+        )
+        assertEquals(listOf("amy" to 3, "bob" to 2), ScanStats.topUploaders(list, limit = 2))
+    }
+
+    @Test
+    fun topUploaders_emptyAndZeroLimit() {
+        assertTrue(ScanStats.topUploaders(emptyList()).isEmpty())
+        val list = listOf(up("a.pdf", "x"))
+        assertTrue(ScanStats.topUploaders(list, limit = 0).isEmpty())
+        assertTrue(ScanStats.topUploaders(list, limit = -1).isEmpty())
+        assertEquals(listOf("未知上传者" to 1), ScanStats.topUploaders(listOf(up("a.pdf", ""))))
+    }
 }

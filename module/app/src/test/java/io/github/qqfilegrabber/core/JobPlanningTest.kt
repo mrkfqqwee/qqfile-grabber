@@ -136,4 +136,44 @@ class JobPlanningTest {
         assertEquals(0L, JobPlanner.downloadBytes(emptyList()) { false })
         assertEquals(0L, JobPlanner.downloadBytes(listOf(task(m("neg", -5)))) { false })
     }
+
+    // ---------- v1.3.0：按类型 / 按上传者排序 ----------
+
+    @Test
+    fun sort_byType_ordersByCategoryThenName() {
+        val list = listOf(
+            m("v", 10, name = "b.mp4"),
+            m("d1", 10, name = "z.pdf"),
+            m("a", 10, name = "a.apk"),
+            m("d2", 10, name = "a.docx"),
+            m("x", 10, name = "noext"),
+        )
+        // FileCategory 枚举顺序：DOC、IMAGE、VIDEO、AUDIO、ARCHIVE、APK、OTHER
+        assertEquals(listOf("d2", "d1", "v", "a", "x"), JobPlanner.sort(list, SortMode.TYPE.key).map { it.fileId })
+        assertEquals(SortMode.TYPE, SortMode.fromKey("type"))
+        assertEquals("按类型", SortMode.labelOf("type"))
+        assertTrue(SortMode.KEYS.contains("type"))
+    }
+
+    @Test
+    fun sort_byUploader_ignoresCaseBlankLastThenByName() {
+        fun mu(id: String, uploader: String, name: String) = MatchEntry(
+            fileId = id, name = name, folderPath = "", category = FileCategory.DOC,
+            size = 1, busId = 102, uploader = uploader,
+        )
+        val list = listOf(
+            mu("z1", "Zen", "b.pdf"),
+            mu("a2", "alice", "z.pdf"),
+            mu("blank", "  ", "a.pdf"),
+            mu("a1", "Alice", "a.pdf"),
+            mu("b", "bob", "m.pdf"),
+        )
+        // alice 组内按文件名（a1 在 a2 前）→ bob → Zen → 没上传者的排最后
+        assertEquals(
+            listOf("a1", "a2", "b", "z1", "blank"),
+            JobPlanner.sort(list, SortMode.UPLOADER.key).map { it.fileId },
+        )
+        assertEquals(SortMode.UPLOADER, SortMode.fromKey("uploader"))
+        assertEquals("按上传者", SortMode.labelOf("uploader"))
+    }
 }

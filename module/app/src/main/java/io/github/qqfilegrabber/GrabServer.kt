@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.2.1"
+    const val VERSION = "1.3.0"
 
     private val started = AtomicBoolean(false)
 
@@ -133,6 +133,16 @@ object GrabServer {
                 val path = GrabController.exportHistory(content)
                 if (path != null) JSONObject().put("ok", true).put("path", path)
                 else err("导出抓取记录失败：写不进保存目录")
+            }
+        }
+        "exportFailures" -> {
+            val content = req.optString("content", "")
+            if (content.isBlank()) {
+                err("导出内容为空")
+            } else {
+                val path = GrabController.exportFailures(content)
+                if (path != null) JSONObject().put("ok", true).put("path", path)
+                else err("导出失败清单失败：写不进保存目录")
             }
         }
         "logs" -> JSONObject().put("ok", true).put("logs", JSONArray(GrabLog.snapshot()))
@@ -253,6 +263,9 @@ object GrabServer {
             onlyNew = c.optBoolean("onlyNew", false),
             autoRetry = c.optInt("autoRetry", 0).coerceIn(0, 3),
             speedLimitKbps = c.optInt("speedLimitKbps", 0).coerceIn(0, 102400),
+            // ---- v1.3.0 新增 ----
+            maxDepth = c.optInt("maxDepth", 0).coerceIn(0, ScanEngine.MAX_DEPTH),
+            maxScanSeconds = c.optInt("maxScanSeconds", 0).coerceIn(0, 86400),
         )
     }
 
@@ -310,6 +323,12 @@ object GrabServer {
             teArr.put(JSONObject().put("ext", ext).put("count", count))
         }
         sj.put("topExts", teArr)
+        // v1.3.0：命中文件上传者 Top（最多 8 个）
+        val tuArr = JSONArray()
+        for ((name, count) in ScanStats.topUploaders(GrabController.matches, 8)) {
+            tuArr.put(JSONObject().put("name", name).put("count", count))
+        }
+        sj.put("topUploaders", tuArr)
         j.put("scan", sj)
 
         val d = GrabController.download

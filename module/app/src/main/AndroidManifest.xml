@@ -3,6 +3,8 @@
 
     <!-- 仅用于连接本机 127.0.0.1 的模块控制端口 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- v1.3.0：任务完成后震动提醒 -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <queries>
         <package android:name="com.tencent.mobileqq" />

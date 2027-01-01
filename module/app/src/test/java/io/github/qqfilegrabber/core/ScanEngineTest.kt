@@ -286,4 +286,59 @@ class ScanEngineTest {
         assertEquals(4, r3.matched.size)
         assertTrue(src3.calls.any { it.startsWith("d11@") })
     }
+
+    // ---------- v1.3.0：最大目录深度 ----------
+
+    @Test
+    fun maxDepth_limitsSubfolderDepth() {
+        val root = listOf(file("f1", "a.pdf"), folder("d1", "资料"), folder("d2", "图片"))
+        val d1 = listOf(file("f2", "b.pdf"), folder("d11", "深层"))
+        val d2 = listOf(file("f3", "c.png"))
+        val d11 = listOf(file("f4", "d.docx"))
+        val folders = mapOf("/" to root, "d1" to d1, "d2" to d2, "d11" to d11)
+
+        // 只下探 1 层：扫 根 + /资料 + /图片，不进 /资料/深层
+        val src1 = FakeSource(folders)
+        val r1 = ScanEngine.scan(ScanConfig(maxDepth = 1), now, src1)
+        assertEquals(listOf("f1", "f2", "f3"), r1.matched.map { it.fileId })
+        assertEquals(3, r1.folders)
+        assertTrue(src1.calls.none { it.startsWith("d11@") })
+        assertTrue(r1.errors.isEmpty())
+
+        // 2 层：全部扫到
+        val src2 = FakeSource(folders)
+        val r2 = ScanEngine.scan(ScanConfig(maxDepth = 2), now, src2)
+        assertEquals(4, r2.matched.size)
+        assertEquals(4, r2.folders)
+        assertTrue(src2.calls.any { it.startsWith("d11@") })
+
+        // 0 = 不限（和默认一样）
+        val src3 = FakeSource(folders)
+        val r3 = ScanEngine.scan(ScanConfig(maxDepth = 0), now, src3)
+        assertEquals(4, r3.matched.size)
+    }
+
+    // ---------- v1.3.0：单群扫描限时 ----------
+
+    @Test
+    fun maxScanSeconds_stopsWhenClockPassesLimit() {
+        val root = listOf(file("f0", "root.pdf"), folder("d1", "资料"), folder("d2", "图片"))
+        val d1 = listOf(file("f1", "a.pdf"))
+        val d2 = listOf(file("f2", "b.pdf"))
+        val folders = mapOf("/" to root, "d1" to d1, "d2" to d2)
+
+        // 假时钟：每次读表前进 1 秒；上限 3 秒 → 扫完根目录后再进下一层就超时
+        var t = 0L
+        val r = ScanEngine.scan(ScanConfig(maxScanSeconds = 3), now, FakeSource(folders), clock = { t += 1000; t })
+        assertFalse(r.cancelled)
+        assertTrue(r.errors.any { it.contains("时长上限") && it.contains("3") })
+        assertEquals(1, r.folders)
+        assertEquals(listOf("f0"), r.matched.map { it.fileId })
+        assertTrue(r.elapsedMs >= 3000L)
+
+        // 0 = 不限时：全扫
+        val r2 = ScanEngine.scan(ScanConfig(maxScanSeconds = 0), now, FakeSource(folders))
+        assertEquals(3, r2.matched.size)
+        assertTrue(r2.errors.isEmpty())
+    }
 }
