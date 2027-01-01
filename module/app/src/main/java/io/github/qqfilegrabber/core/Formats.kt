@@ -252,7 +252,9 @@ object Formats {
         val resolved = NAME_TEMPLATE_TOKEN.replace(tpl) { m -> values[m.groupValues[1]] ?: m.value }
         if (resolved.isBlank()) return originalName
         val hasExtToken = tpl.contains("{原名}") || tpl.contains("{扩展名}")
-        return if (!hasExtToken && ext.isNotEmpty()) "$resolved.$ext" else resolved
+        // v1.4.1 修复：模板里手写了扩展名（如 {序号}_{基名}.pdf）时不再自动补一遍，避免变成 xxx.pdf.pdf
+        val alreadyHasExt = ext.isNotEmpty() && resolved.trimEnd().endsWith(".$ext", ignoreCase = true)
+        return if (!hasExtToken && ext.isNotEmpty() && !alreadyHasExt) "$resolved.$ext" else resolved
     }
 
     /** 上传时间（秒）→ yyyy-MM；<=0 或无法格式化返回「未知时间」。 */

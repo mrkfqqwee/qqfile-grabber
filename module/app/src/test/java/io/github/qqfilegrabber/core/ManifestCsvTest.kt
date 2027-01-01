@@ -75,4 +75,14 @@ class ManifestCsvTest {
         assertEquals("已命中", r.status)
         assertEquals("", r.localPath)
     }
+
+    @Test
+    fun statusOf_failureBeatsExistingFile() {
+        // v1.4.1：强制重新下载时旧文件还在盘上，本次失败也不能写成「已完成」
+        assertEquals("失败", ManifestCsv.statusOf(failed = true, exists = true, cancelled = false))
+        assertEquals("失败", ManifestCsv.statusOf(failed = true, exists = false, cancelled = true))
+        assertEquals("已完成", ManifestCsv.statusOf(failed = false, exists = true, cancelled = false))
+        assertEquals("已取消", ManifestCsv.statusOf(failed = false, exists = false, cancelled = true))
+        assertEquals("失败", ManifestCsv.statusOf(failed = false, exists = false, cancelled = false))
+    }
 }

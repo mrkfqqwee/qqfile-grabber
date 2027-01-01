@@ -271,7 +271,8 @@ data class ScanConfig(
         fun splitTokens(raw: String?): List<String> {
             if (raw.isNullOrBlank()) return emptyList()
             return raw.lowercase(Locale.ROOT)
-                .split(' ', '\t', '\n', ',', '，', '、', ';', '；')
+                // v1.4.1 修复：全角空格 U+3000 也当分隔符（之前「ＡＢＣ　ＤＥＦ」整串被当成一个词）
+                .split(' ', '\t', '\n', '\r', ',', '，', '、', ';', '；', '\u3000')
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .distinct()
@@ -284,7 +285,8 @@ data class ScanConfig(
         fun parseCustomExts(raw: String?): Set<String> {
             if (raw.isNullOrBlank()) return emptySet()
             val illegal = setOf('/', '\\', ':', '*', '?', '"', '<', '>', '|')
-            return raw.split(',', '，', ';', '；', ' ', '\n', '\t', '、')
+            // v1.4.1 修复：补上全角空格 U+3000 分隔（之前「ＰＤＦ　ＴＸＴ」「PDF　无后缀」会粘成一个后缀词）
+            return raw.split(',', '，', ';', '；', ' ', '\n', '\r', '\t', '、', '\u3000')
                 .map { it.trim().trimStart('.') }
                 .filter { it.isNotEmpty() && it.none { c -> c in illegal } }
                 .map { it.lowercase(Locale.ROOT) }

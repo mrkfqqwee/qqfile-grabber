@@ -624,4 +624,23 @@ class ScanConfigTest {
         assertFalse(cfg.wifiOnly)
         assertFalse(cfg.chargeOnly)
     }
+
+    @Test
+    fun fullWidthSpaceSplitsTokensCustomExtsAndNoExtToken() {
+        // v1.4.1 修复：全角空格 U+3000 也当分隔符
+        assertEquals(setOf("pdf", "txt"), ScanConfig.parseCustomExts("pdf\u3000txt"))
+        val fullExts = ScanConfig.parseCustomExts("ＰＤＦ\u3000ＴＸＴ")
+        assertEquals(2, fullExts.size)
+        val cfg = ScanConfig(types = emptySet(), customExts = fullExts, nfkc = true)
+        assertTrue(cfg.matches(entry("a.pdf"), now))
+        assertTrue(cfg.matches(entry("b.txt"), now))
+        assertFalse(cfg.matches(entry("c.doc"), now))
+        // 全角空格 + 空白后缀词也能拆开识别
+        assertTrue(ScanConfig.wantsNoExt("PDF\u3000（空）"))
+        assertEquals(setOf("pdf"), ScanConfig.parseCustomExts("PDF\u3000（空）"))
+        // 关键词 / 排除词同样按全角空格分词
+        assertTrue(ScanConfig(keyword = "数学\u3000英语").matches(entry("英语作业.pdf"), now))
+        assertFalse(ScanConfig(excludeKeyword = "旧版\u3000备份").matches(entry("旧版资料.pdf"), now))
+        assertTrue(ScanConfig(excludeKeyword = "旧版\u3000备份").matches(entry("新资料.pdf"), now))
+    }
 }

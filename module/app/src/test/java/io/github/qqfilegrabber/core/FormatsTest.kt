@@ -345,4 +345,14 @@ class FormatsTest {
         // 日期缺失用「未知时间」
         assertTrue(Formats.fileNameFromTemplate("{日期}_{基名}", "report.docx", uploadTimeSec = 0L).startsWith("未知时间_report"))
     }
+
+    @Test
+    fun fileNameFromTemplate_literalExtensionNotDuplicated() {
+        val t = 1700000000L
+        // v1.4.1：模板里手写扩展名时不再自动补一遍（之前会变成 数学 作业.pdf.pdf）
+        assertEquals("3_数学 作业.pdf", Formats.fileNameFromTemplate("{序号}_{基名}.pdf", "数学 作业.pdf", "学习群", 123456L, "张三", t, 3))
+        assertEquals("数学 作业.PDF", Formats.fileNameFromTemplate("{基名}.PDF", "数学 作业.pdf", "学习群", 123456L, "张三", t, 1))
+        // 手写后缀和原扩展名不同：仍自动补原扩展名
+        assertEquals("数学 作业.final.pdf", Formats.fileNameFromTemplate("{基名}.final", "数学 作业.pdf", "学习群", 123456L, "张三", t, 1))
+    }
 }

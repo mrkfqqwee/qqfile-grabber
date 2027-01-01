@@ -350,6 +350,10 @@ object GrabController {
         val guardErr = netGuardError(cfg)
         if (guardErr != null) {
             lastError = guardErr
+            // v1.4.1 修复：被下载条件拦下时清掉上一次的下载任务记录，避免「重试失败项」误补下旧任务
+            lastTasks = emptyList()
+            lastGrabConfig = null
+            lastFailedIds = emptySet()
             GrabLog.w("下载中止：$guardErr")
             download = DlState(state = "error", saveRoot = rawSink.rootDisplay, mode = rawSink.mode.label)
             state = "error"
@@ -456,7 +460,17 @@ object GrabController {
         var round = 0
         var last = DownloadSnapshot(total = tasks.size, bytesTotal = bytesTotalAll)
         while (true) {
-            if (round > 0) GrabLog.i("自动重试第 $round / $maxRounds 轮：补下 ${pending.size} 个文件")
+            if (round > 0) {
+                // v1.4.1 修复：自动重试每轮开始前重新检查仅 Wi-Fi / 仅充电，中途断网/拔充电器不再继续补下
+                val guardErr = netGuardError(cfg)
+                if (guardErr != null) {
+                    lastError = guardErr
+                    GrabLog.w("自动重试中止：$guardErr")
+                    last = last.copy(errors = last.errors + "自动重试中止：$guardErr")
+                    break
+                }
+                GrabLog.i("自动重试第 $round / $maxRounds 轮：补下 ${pending.size} 个文件")
+            }
             val base = last
             val snap = DownloadQueue.run(
                 tasks = pending,
@@ -505,7 +519,9 @@ object GrabController {
     ) {
         runCatching {
             val rows = tasks.map { t ->
-                val ok = rawSink.exists(t)
+                // v1.4.1 修复：本次失败优先（强制重新下载时旧文件还在盘上，不能把失败项写成「已完成」）
+                val failMsg = failures.firstOrNull { it.fileId == t.match.fileId }?.message
+                val ok = failMsg == null && rawSink.exists(t)
                 ManifestRow(
                     name = t.match.name,
                     size = t.match.size,
@@ -516,10 +532,10 @@ object GrabController {
                     localPath = rawSink.donePath(t.match.fileId) ?: if (ok) rawSink.finalPath(t) else "",
                     md5 = t.match.md5,
                     fileId = t.match.fileId,
-                    status = if (ok) "已完成" else if (cancelled) "已取消" else "失败",
+                    status = ManifestCsv.statusOf(failed = failMsg != null, exists = ok, cancelled = cancelled),
                     // v1.3.1：按 fileId 精确对失败原因，不再按文件名前缀匹配/按第一个 ": " 切
                     // （同名文件会互相串错误；文件名里带 ": " 会把原因切残缺）
-                    error = failures.firstOrNull { it.fileId == t.match.fileId }?.message.orEmpty(),
+                    error = failMsg.orEmpty(),
                 )
             }
             val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -735,11 +751,15 @@ object GrabController {
 
     /** v1.4.0：清理残留的 .part 临时文件（停止/被杀进程留下的半成品），返回删掉的数量与释放字节数。 */
     fun cleanParts(): PartCleaner.Result {
-        val ctx = HostEnv.appContext ?: return PartCleaner.Result(0, 0)
-        val sink = AndroidFileSink(ctx)
-        val r = sink.cleanParts()
-        GrabLog.i("已清理残留 .part 临时文件：${r.count} 个（释放 ${Formats.size(r.bytes)}）")
-        return r
+        synchronized(jobLock) {
+            // v1.4.1 修复：正在扫描/下载时拒绝清理，避免删掉当前下载正在续传的 .part 半成品
+            if (isBusy()) throw IllegalStateException("正在扫描或下载中，请先停止或等任务结束后再清理 .part 临时文件")
+            val ctx = HostEnv.appContext ?: return PartCleaner.Result(0, 0)
+            val sink = AndroidFileSink(ctx)
+            val r = sink.cleanParts()
+            GrabLog.i("已清理残留 .part 临时文件：${r.count} 个（释放 ${Formats.size(r.bytes)}）")
+            return r
+        }
     }
 
     /**
