@@ -4,10 +4,11 @@ LSPosed 模块 + 独立 App：在 QQ 主进程里拉群文件列表，递归扫�
 包名 `io.github.qqfilegrabber` · 作用域 `com.tencent.mobileqq` · 最低 Android 10（API 29）
 
 ## 当前版本
-**v1.1.0**（versionCode 11）— 安装包：[QQ群文件抓取器-v1.1.0.apk](./QQ群文件抓取器-v1.1.0.apk)
+**v1.1.1**（versionCode 12）— 安装包：[QQ群文件抓取器-v1.1.1.apk](./QQ群文件抓取器-v1.1.1.apk)
 
-- 源码 ZIP：[QQ群文件抓取器-v1.1.0-source.zip](./QQ群文件抓取器-v1.1.0-source.zip)
-- 旧版 v1.0.8 / v1.0.9 的 APK、源码 ZIP 仍保留在仓库根目录（旧 raw 链接不变）
+- 源码 ZIP：[QQ群文件抓取器-v1.1.1-source.zip](./QQ群文件抓取器-v1.1.1-source.zip)
+- 旧版 v1.0.8 / v1.0.9 / v1.1.0 的 APK、源码 ZIP 仍保留在仓库根目录（旧 raw 链接不变）
+- v1.1.1 为 bug 排查修复（7 处，详见验证记录「零之十」）：状态轮询/批量查群名/停止按钮分线程不再卡界面、批量输入群号顺序不再倒置并无名占位群自动重查、已下载台账在直写模式下要求文件真的还在（手删后重新下载）、MediaStore 写文本 MIME 按扩展名（.csv/.txt）、控制端口异常后关闭旧 ServerSocket、重试失败项补写 `清单_重试_*.csv`、异常分支清空 download.current
 - v1.1.0 新增 10 项延伸功能（详见验证记录「零之九」）：关键词通配符 `*` `?`、关键词全部命中（AND）、常用后缀快捷词、早于 N 天旧文件筛选、保存目录结构（按类型/按上传者/按年月/不分目录）、星标常用群（长按星标置顶）、批量输入多个群号、强制重新下载、重试失败项、导出运行日志
 - v1.0.9 为 bug 排查修复（7 处，详见验证记录「零之八」）：体积预算不再把已下载文件算进预算、最近抓取记录区分只扫描任务、类型全不选时允许只按路径/上传者关键词筛、群列表加载失败时已记住的群补回列表、页面销毁后线程池提交崩溃兜底、控制端口 SO_REUSEADDR 先设再 bind、MediaStore 写清单失败不再假装成功
 
@@ -26,9 +27,9 @@ LSPosed 模块 + 独立 App：在 QQ 主进程里拉群文件列表，递归扫�
 
 ## 源码结构
 `module/` 为完整 Gradle 工程（Kotlin 2.2 / AGP 8.7 / compileSdk 35）：
-- `app/src/main/java/io/github/qqfilegrabber/core/`：纯逻辑（筛选/通配符、扫描、批量群扫、下载队列、清单、草稿、常用词/常用后缀、排序/去重/预算/重试、目录结构、星标群、批量群号、筛选预设、抓取记录、日志导出）
+- `app/src/main/java/io/github/qqfilegrabber/core/`：纯逻辑（筛选/通配符、扫描、批量群扫、下载队列、清单、草稿、常用词/常用后缀、排序/去重/预算/重试、目录结构、星标群、批量群号、筛选预设、抓取记录、日志导出、台账判定）
 - `app/src/main/java/io/github/qqfilegrabber/`：LSPosed 入口、0x6d8 列表 / 0x6d6_2 下载、本机 127.0.0.1 控制服务、界面
-- `app/src/test/`：164 个 JVM 单元测试
+- `app/src/test/`：168 个 JVM 单元测试
 
 本地构建：在 `module/local.properties` 写入 `sdk.dir=<你的 Android SDK 路径>`，然后
 
