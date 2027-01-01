@@ -1,0 +1,41 @@
+name: sync v1.3.2 release
+on:
+  push:
+    paths:
+      - '.github/workflows/sync17.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify artifacts
+        run: |
+          set -e
+          curl -fL --retry 5 --retry-delay 3 --max-time 280 -o v132.apk "https://aka.doubaocdn.com/s/a7Y46fHYu7"
+          echo "9fef29db73a3c1842b5df4f001bd0346b6d9a409eda2994870df624de84a56bd  v132.apk" | sha256sum -c -
+          curl -fL --retry 5 --retry-delay 3 --max-time 280 -o v132-source.zip "https://aka.doubaocdn.com/s/TkxmNZaSSi"
+          echo "e9d410d5ae64b82541be234760663e257f4c342891d698246cb4426084bca374  v132-source.zip" | sha256sum -c -
+      - name: Update repo root
+        run: |
+          set -e
+          cp v132.apk "QQ群文件抓取器-v1.3.2.apk"
+          cp v132-source.zip "QQ群文件抓取器-v1.3.2-source.zip"
+          rm -rf /tmp/unz && mkdir -p /tmp/unz
+          unzip -q v132-source.zip -d /tmp/unz
+          SRC="/tmp/unz/QQ群文件抓取器-v1.3.2"
+          cp "$SRC/使用说明.md" ./使用说明.md
+          cp "$SRC/验证记录.md" ./验证记录.md
+          rm -rf ./module
+          cp -a "$SRC/module" ./module
+          rm -rf module/.gradle module/.kotlin module/build module/app/build module/keystore module/keystore.properties module/local.properties
+          find module -name "*.iml" -delete
+          rm -f .github/workflows/sync*.yml
+          rmdir .github/workflows .github 2>/dev/null || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "sync v1.3.2 release (apk + source zip + module + docs)" || echo "no changes"
+          git push origin HEAD:main
