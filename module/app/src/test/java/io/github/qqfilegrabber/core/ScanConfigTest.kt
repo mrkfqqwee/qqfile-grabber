@@ -312,4 +312,18 @@ class ScanConfigTest {
         // 留空 = 不排除
         assertTrue(ScanConfig(excludePathKeyword = " ").matches(entry("h.pdf"), now, "/旧版"))
     }
+
+    // ---------- v1.0.9：类型全不选 = 不限类型，可只靠路径/上传者关键词筛 ----------
+
+    @Test
+    fun emptyTypes_withPathOrUploaderKeyword_filtersWithoutTypeLimit() {
+        val byPath = ScanConfig(types = emptySet(), pathKeyword = "资料")
+        assertTrue(byPath.matches(entry("任意后缀.xyz"), now, folderPath = "/资料/高数"))
+        assertFalse(byPath.matches(entry("a.pdf"), now, folderPath = "/其他"))
+        assertFalse(byPath.matches(entry("a.pdf"), now, folderPath = ""))
+
+        val byUploader = ScanConfig(types = emptySet(), uploaderKeyword = "张三")
+        assertTrue(byUploader.matches(entry("a.xyz", uploader = "张三(管理员)"), now))
+        assertFalse(byUploader.matches(entry("a.pdf", uploader = "李四"), now))
+    }
 }

@@ -50,12 +50,23 @@ object JobPlanner {
     /**
      * 单次下载体积预算：按顺序累加，装不下的那一个跳过、继续试后面的（maxBytes <= 0 = 不限）。
      * 例：预算 100，顺序 [80, 30, 10] → 取 [80, 10]（30 装不下跳过）。
+     *
+     * [isAlready] 为 true 的任务（本地已有、下载时会被「跳过已下载」直接跳过）原样保留且**不占预算**
+     * （v1.0.9 修复：之前已下载过的文件也被算进预算，会把真正要下的文件挤出预算）。
      */
-    fun applyBudget(tasks: List<DownloadTask>, maxBytes: Long): List<DownloadTask> {
+    fun applyBudget(
+        tasks: List<DownloadTask>,
+        maxBytes: Long,
+        isAlready: (DownloadTask) -> Boolean = { false },
+    ): List<DownloadTask> {
         if (maxBytes <= 0L) return tasks
         var sum = 0L
         val out = ArrayList<DownloadTask>()
         for (t in tasks) {
+            if (isAlready(t)) {
+                out.add(t)
+                continue
+            }
             val sz = t.match.size.coerceAtLeast(0L)
             if (sum + sz > maxBytes) continue
             out.add(t)

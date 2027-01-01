@@ -421,7 +421,7 @@ class MainActivity : Activity() {
             sendJob("grab", cfg)
         }
         btnStop.setOnClickListener {
-            io.execute { ProtocolClient.call(JSONObject().put("cmd", "stop"), 2000) }
+            ioExec { ProtocolClient.call(JSONObject().put("cmd", "stop"), 2000) }
             toast("正在停止…")
         }
         tvScanSummary = TextView(this).apply {
@@ -857,8 +857,11 @@ class MainActivity : Activity() {
         if (jobId <= 0L || jobId == lastRecordedJobId) return
         val scan = st.optJSONObject("scan")
         val dl = st.optJSONObject("download")
+        // v1.0.9：download 一直没启动（idle）= 只扫描任务，记录里不显示「完成 0 跳过 0 失败 0」
+        val kind = if ((dl?.optString("state") ?: "idle") == "idle") JobHistory.KIND_SCAN else JobHistory.KIND_GRAB
         val rec = JobRecord(
-            atSec = System.currentTimeMillis() / 1000L,
+            // jobId 就是任务开始时间（毫秒）；用它当记录时间，比「界面第一次看到收尾状态」的时间准
+            atSec = if (jobId > 0L) jobId / 1000L else System.currentTimeMillis() / 1000L,
             groups = scan?.optInt("groupsTotal", 0) ?: 0,
             matched = scan?.optInt("matched", 0) ?: 0,
             matchedBytes = scan?.optLong("matchedBytes", 0L) ?: 0L,
@@ -867,6 +870,7 @@ class MainActivity : Activity() {
             failed = dl?.optInt("failed", 0) ?: 0,
             elapsedMs = scan?.optLong("elapsedMs", 0L) ?: 0L,
             state = state,
+            kind = kind,
         )
         lastRecordedJobId = jobId
         jobHistory = JobHistory.add(jobHistory, rec).toMutableList()
@@ -881,8 +885,17 @@ class MainActivity : Activity() {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
+    /** 页面销毁后单线程池已 shutdown：再 submit 会抛 RejectedExecutionException，统一走这里兜底（v1.0.9）。 */
+    private fun ioExec(block: () -> Unit) {
+        if (destroyed) return
+        try {
+            io.execute(block)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+        }
+    }
+
     private fun asyncCall(req: JSONObject, timeoutMs: Int = 4000, cb: (JSONObject?) -> Unit) {
-        io.execute {
+        ioExec {
             val r = ProtocolClient.call(req, timeoutMs)
             main.post { if (!destroyed) cb(r) }
         }
@@ -893,10 +906,12 @@ class MainActivity : Activity() {
         asyncCall(JSONObject().put("cmd", "groups"), 12000) { r ->
             if (r == null) {
                 tvHint.text = "群列表加载失败：连不上 QQ 进程（确认 LSPosed 已启用模块并重启过 QQ）"
+                restoreCheckedIntoList()
                 return@asyncCall
             }
             if (!r.optBoolean("ok")) {
                 tvHint.text = "群列表加载失败：${r.optString("error")}"
+                restoreCheckedIntoList()
                 return@asyncCall
             }
             val arr = r.optJSONArray("groups") ?: JSONArray()
@@ -913,6 +928,14 @@ class MainActivity : Activity() {
             tvHint.text = "已加载 ${groupsAll.size} 个群（来源：${r.optString("source")}）。在下面列表勾选一个或多个群（可搜索过滤，点「全选」一键勾上当前列表），也可以手动输入群号添加。"
             applyGroupFilter()
         }
+    }
+
+    /** 群列表加载失败时（v1.0.9）：把已记住/手动添加的已勾选群补进列表（名字空、只显示群号），保证还能按群号发起抓取。 */
+    private fun restoreCheckedIntoList() {
+        for (code in groupChecked) {
+            if (groupsAll.none { it.code == code }) groupsAll.add(GroupItem(code, "", ""))
+        }
+        applyGroupFilter()
     }
 
     private fun applyGroupFilter() {
@@ -1070,9 +1093,12 @@ class MainActivity : Activity() {
         }
         val types = JSONArray()
         for ((cat, cb) in typeChecks) if (cb.isChecked) types.put(cat.key)
-        // 类型全不选 + 没填自定义后缀 + 没勾空白后缀 + 没填自定义名称关键词 → 什么都没法匹配，拦一下
-        if (types.length() == 0 && etCustomExt.text.isBlank() && !cbNoExt.isChecked && etKeyword.text.isBlank()) {
-            toast("至少勾选一种文件类型，或填写自定义后缀 / 勾空白后缀 / 自定义名称关键词")
+        // 类型全不选 + 没填自定义后缀 + 没勾空白后缀 + 没填自定义名称关键词 + 没填路径/上传者关键词 → 什么都没法匹配，拦一下
+        // （v1.0.9：类型全不选 = 不限类型，允许只靠路径关键词 / 上传者关键词筛选）
+        if (types.length() == 0 && etCustomExt.text.isBlank() && !cbNoExt.isChecked && etKeyword.text.isBlank() &&
+            etPathKeyword.text.isBlank() && etUploader.text.isBlank()
+        ) {
+            toast("至少勾选一种文件类型，或填写自定义后缀 / 勾空白后缀 / 自定义名称关键词 / 路径关键词 / 上传者关键词")
             return null
         }
         fun sentName(g: GroupItem): String = if (g.name.isBlank() && g.remark.isBlank()) "" else g.display
@@ -1150,7 +1176,7 @@ class MainActivity : Activity() {
 
     private fun pollOnce() {
         if (destroyed) return
-        io.execute {
+        ioExec {
             val st = ProtocolClient.call(JSONObject().put("cmd", "status"), 2500)
             main.post {
                 if (!destroyed) {
@@ -1346,7 +1372,7 @@ class MainActivity : Activity() {
 
     private fun loadPreview(key: String) {
         previewKey = key
-        io.execute {
+        ioExec {
             val r = ProtocolClient.call(JSONObject().put("cmd", "matches").put("offset", 0).put("limit", 200), 5000)
             main.post {
                 if (destroyed) return@post

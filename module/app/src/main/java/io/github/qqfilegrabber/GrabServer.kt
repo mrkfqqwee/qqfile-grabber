@@ -11,6 +11,7 @@ import java.io.BufferedWriter
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
@@ -21,7 +22,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.0.8"
+    const val VERSION = "1.0.9"
 
     private val started = AtomicBoolean(false)
 
@@ -44,8 +45,11 @@ object GrabServer {
     private fun runLoop() {
         while (true) {
             try {
-                val server = ServerSocket(PORT, 16, InetAddress.getByName("127.0.0.1"))
+                // v1.0.9：SO_REUSEADDR 必须在 bind 之前设置（原来在 ServerSocket(PORT) 构造之后才设，是空操作），
+                // 否则 QQ 重启后旧连接的 TIME_WAIT 会让 38471 端口短时间绑不上
+                val server = ServerSocket()
                 server.reuseAddress = true
+                server.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT), 16)
                 GrabLog.i("控制端口已启动：127.0.0.1:$PORT")
                 while (true) {
                     val sock = server.accept()

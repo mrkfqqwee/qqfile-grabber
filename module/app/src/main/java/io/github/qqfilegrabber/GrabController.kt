@@ -216,7 +216,8 @@ object GrabController {
             if (cfg.dedupe) planned = JobPlanner.dedupe(planned)
             planned = JobPlanner.sort(planned, cfg.sortMode)
             val builtTasks = buildTasks(cfg, planned)
-            val tasks = JobPlanner.applyBudget(builtTasks, cfg.maxTotalBytes)
+            // v1.0.9：已下载过（队列里会直接跳过）的文件不占体积预算，避免把真正要下的文件挤掉
+            val tasks = JobPlanner.applyBudget(builtTasks, cfg.maxTotalBytes) { sink.exists(it) }
             if (planned.size != result.matched.size || tasks.size != builtTasks.size) {
                 GrabLog.i("下载计划：命中 ${result.matched.size} 个 → 去重后 ${planned.size} 个 → 预算/上限后 ${tasks.size} 个（顺序：${SortMode.labelOf(cfg.sortMode)}）")
             }

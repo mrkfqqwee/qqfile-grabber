@@ -89,4 +89,18 @@ class JobPlanningTest {
         assertEquals(listOf("a", "b", "c"), JobPlanner.applyBudget(tasks, 150).map { it.match.fileId })
         assertTrue(JobPlanner.applyBudget(emptyList(), 100).isEmpty())
     }
+
+    @Test
+    fun applyBudget_alreadyDownloadedFilesDoNotConsumeBudget() {
+        val tasks = listOf(task(m("a", 80)), task(m("b", 30)), task(m("c", 10)), task(m("d", 60)))
+        // a 已下载过（会被跳过）→ 不占预算：预算 90 时 b(30)+c(10)=40 都能带上，d(60) 会到 100 > 90 跳过
+        val budget90 = JobPlanner.applyBudget(tasks, 90) { it.match.fileId == "a" }
+        assertEquals(listOf("a", "b", "c"), budget90.map { it.match.fileId })
+        // 预算 35：a 不占预算保留；b(30) 放得下；c(10) 会到 40 > 35 跳过；d 跳过
+        assertEquals(listOf("a", "b"), JobPlanner.applyBudget(tasks, 35) { it.match.fileId == "a" }.map { it.match.fileId })
+        // 不限预算：原样返回（含已下载的）
+        assertEquals(4, JobPlanner.applyBudget(tasks, 0) { it.match.fileId == "a" }.size)
+        // 没有已下载文件时行为与旧版一致
+        assertEquals(listOf("a", "c"), JobPlanner.applyBudget(tasks, 100).map { it.match.fileId })
+    }
 }

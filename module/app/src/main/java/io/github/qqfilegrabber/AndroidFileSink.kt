@@ -202,11 +202,19 @@ class AndroidFileSink(private val ctx: Context) : FileSink {
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
                 val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
-                resolver.openOutputStream(uri)?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
-                values.clear()
-                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
-                relDir + "/" + name
+                try {
+                    // v1.0.9：openOutputStream 返回 null 或写失败时删掉 IS_PENDING 占位行并报失败（之前会假装写成功）
+                    val out = resolver.openOutputStream(uri)
+                        ?: run { runCatching { resolver.delete(uri, null, null) }; return null }
+                    out.use { it.write(content.toByteArray(Charsets.UTF_8)) }
+                    val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                    resolver.update(uri, done, null, null)
+                    relDir + "/" + name
+                } catch (t: Throwable) {
+                    runCatching { resolver.delete(uri, null, null) }
+                    GrabLog.w("sink: 写清单失败 $relPath: ${t.javaClass.simpleName} ${t.message}")
+                    null
+                }
             } catch (t: Throwable) {
                 GrabLog.w("sink: 写清单失败 $relPath: ${t.message}")
                 null
