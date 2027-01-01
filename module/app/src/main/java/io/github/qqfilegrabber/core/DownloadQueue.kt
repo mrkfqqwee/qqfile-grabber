@@ -62,6 +62,13 @@ interface DownloadBackend {
     ): FetchResult
 }
 
+/** 一条下载失败记录（v1.3.1）：带 fileId，下载清单可以按 fileId 精确对上文件，不怕同名文件或文件名里带冒号。 */
+data class DownloadFailure(
+    val fileId: String = "",
+    val name: String = "",
+    val message: String = "",
+)
+
 data class DownloadSnapshot(
     val total: Int = 0,
     val done: Int = 0,
@@ -71,6 +78,7 @@ data class DownloadSnapshot(
     val bytesDone: Long = 0,
     val current: List<String> = emptyList(),
     val errors: List<String> = emptyList(),
+    val failures: List<DownloadFailure> = emptyList(),
 )
 
 /**
@@ -96,11 +104,12 @@ object DownloadQueue {
         val skipped = AtomicInteger(0)
         val bytesDone = AtomicLong(0)
         val current = Collections.synchronizedList(ArrayList<String>())
-        val errors = ConcurrentHashMap<String, String>()
+        val failures = ConcurrentHashMap<String, DownloadFailure>()
         val lastReport = AtomicLong(0)
 
         fun snapshot(): DownloadSnapshot {
             val cur = synchronized(current) { current.toList() }
+            val lastFails = failures.values.toList().takeLast(30)
             return DownloadSnapshot(
                 total = total,
                 done = done.get(),
@@ -109,7 +118,8 @@ object DownloadQueue {
                 bytesTotal = bytesTotal,
                 bytesDone = bytesDone.get(),
                 current = cur,
-                errors = errors.values.toList().takeLast(30),
+                errors = lastFails.map { "${it.name}: ${it.message}" },
+                failures = lastFails,
             )
         }
 
@@ -122,7 +132,7 @@ object DownloadQueue {
 
         fun markFailed(task: DownloadTask, message: String) {
             failed.incrementAndGet()
-            errors[task.match.fileId] = "${task.match.name}: $message"
+            failures[task.match.fileId] = DownloadFailure(task.match.fileId, task.match.name, message)
         }
 
         fun process(task: DownloadTask) {
@@ -148,7 +158,9 @@ object DownloadQueue {
                         Thread.sleep(500)
                     } catch (_: InterruptedException) {
                     }
-                    if (!isCancelled()) resolved = backend.resolve(task)
+                    // v1.3.1：等重试的 500ms 里点了取消就直接收尾，别把「取消」记成一条下载失败
+                    if (isCancelled()) return
+                    resolved = backend.resolve(task)
                 }
                 when (resolved) {
                     is ResolveResult.Fail -> markFailed(task, resolved.message)

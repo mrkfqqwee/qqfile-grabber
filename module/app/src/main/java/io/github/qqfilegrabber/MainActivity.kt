@@ -1222,11 +1222,16 @@ class MainActivity : Activity() {
     private fun applyGroupPreset(name: String) {
         val p = GroupPresets.find(groupPresets, name) ?: return
         val needNames = ArrayList<Long>()
+        val added = ArrayList<GroupItem>()
         for (code in p.codes) {
-            if (groupsAll.none { it.code == code }) {
-                groupsAll.add(0, GroupItem(code, "", ""))
+            if (groupsAll.none { it.code == code } && added.none { it.code == code }) {
+                added.add(GroupItem(code, "", ""))
             }
             groupChecked.add(code)
+        }
+        // v1.3.1：缺失的群用占位条目一次性插到最前面，逐个 add(0, ...) 会把顺序倒过来
+        if (added.isNotEmpty()) groupsAll.addAll(0, added)
+        for (code in p.codes) {
             val g = groupsAll.firstOrNull { it.code == code }
             if (g != null && g.name.isBlank() && g.remark.isBlank() && code !in needNames) needNames.add(code)
         }
@@ -1340,9 +1345,11 @@ class MainActivity : Activity() {
         vibrateDoneIfNeeded()
     }
 
-    /** v1.3.0：任务结束（完成 / 取消 / 出错）时按勾选状态震动提醒；失败/取消震一下，成功震两下。 */
+    /** v1.3.0：任务结束（完成 / 出错）时按勾选状态震动提醒；出错震一下，成功震两下（v1.3.1 起主动取消不震）。 */
     private fun vibrateDoneIfNeeded() {
         if (!::cbVibrateDone.isInitialized || !cbVibrateDone.isChecked) return
+        // v1.3.1：勾选项写的是「任务完成 / 出错时震动提醒」，用户主动取消不震
+        if (lastState == "cancelled") return
         runCatching {
             val vibrator = getSystemService(Vibrator::class.java) ?: return
             if (!vibrator.hasVibrator()) return

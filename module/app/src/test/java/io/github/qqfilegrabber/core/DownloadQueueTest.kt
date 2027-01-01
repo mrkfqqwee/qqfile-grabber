@@ -145,6 +145,8 @@ class DownloadQueueTest {
         assertEquals(1, snap.failed)
         assertTrue(snap.errors.any { it.contains("a.pdf") && it.contains("临时失败") })
         assertTrue(sink.finalized.isEmpty())
+        // v1.3.1：结构化失败记录带 fileId / name / message
+        assertEquals(listOf(DownloadFailure("1", "a.pdf", "临时失败")), snap.failures)
     }
 
     @Test
@@ -316,6 +318,60 @@ class DownloadQueueTest {
 
         assertEquals(1, snap.failed)
         assertEquals(0L, snap.bytesDone)
+    }
+
+    // ---------- v1.3.1：结构化失败记录 / 取消不记失败 ----------
+
+    @Test
+    fun cancelDuringResolveRetry_doesNotMarkFailed() {
+        val dir = tempDir()
+        val sink = FakeSink(dir)
+        var cancelled = false
+        val backend = object : DownloadBackend {
+            var resolveCalls = 0
+            override fun resolve(task: DownloadTask): ResolveResult {
+                resolveCalls++
+                cancelled = true // 模拟：第一次解析失败后、500ms 等待重试期间用户点了取消
+                return ResolveResult.Fail("临时失败")
+            }
+
+            override fun fetch(source: DownloadSource, part: File, expectedSize: Long, task: DownloadTask, isCancelled: () -> Boolean, onBytes: (Long) -> Unit): FetchResult {
+                throw AssertionError("取消后不应再下载")
+            }
+        }
+
+        val snap = DownloadQueue.run(listOf(task("1", "a.pdf", 5)), backend, sink, isCancelled = { cancelled })
+
+        assertEquals(1, backend.resolveCalls)
+        assertEquals(0, snap.failed)
+        assertEquals(0, snap.done)
+        assertTrue(snap.errors.isEmpty())
+        assertTrue(snap.failures.isEmpty())
+    }
+
+    @Test
+    fun failures_keepFileId_forDuplicateFileNames() {
+        val dir = tempDir()
+        val sink = FakeSink(dir)
+        val backend = object : DownloadBackend {
+            override fun resolve(task: DownloadTask): ResolveResult =
+                if (task.match.fileId == "bad") ResolveResult.Fail("HTTP 404")
+                else ResolveResult.Ok(DownloadInfo(retCode = 0, downloadIp = "1.1.1.1", downloadUrlHex = "ab"))
+
+            override fun fetch(source: DownloadSource, part: File, expectedSize: Long, task: DownloadTask, isCancelled: () -> Boolean, onBytes: (Long) -> Unit): FetchResult {
+                part.appendBytes("ok".toByteArray())
+                onBytes(2)
+                return FetchResult.Ok
+            }
+        }
+        // 两个不同文件同名，一个成功一个失败；结构化列表只应记失败那个的 fileId
+        val tasks = listOf(task("good", "同名.pdf", 2), task("bad", "同名.pdf", 2))
+
+        val snap = DownloadQueue.run(tasks, backend, sink, concurrency = 1)
+
+        assertEquals(1, snap.done)
+        assertEquals(1, snap.failed)
+        assertEquals(listOf(DownloadFailure("bad", "同名.pdf", "HTTP 404")), snap.failures)
     }
 
     // ---------- v1.1.0：强制重新下载（ForceRedownloadSink） ----------

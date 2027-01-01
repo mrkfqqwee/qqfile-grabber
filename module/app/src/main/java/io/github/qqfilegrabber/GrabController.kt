@@ -1,6 +1,7 @@
 package io.github.qqfilegrabber
 
 import io.github.qqfilegrabber.core.DirLayout
+import io.github.qqfilegrabber.core.DownloadFailure
 import io.github.qqfilegrabber.core.DownloadQueue
 import io.github.qqfilegrabber.core.DownloadSnapshot
 import io.github.qqfilegrabber.core.DownloadTask
@@ -321,7 +322,7 @@ object GrabController {
             state = if (cancelled) "cancelled" else "done"
 
             // 写下载清单 CSV（UTF-8 BOM）：每个群写到自己群目录下的一份
-            writeDownloadManifest(rawSink, tasks, snapshot.errors, cancelled, cfg, "清单", "下载清单已写入")
+            writeDownloadManifest(rawSink, tasks, snapshot.failures, cancelled, cfg, "清单", "下载清单已写入")
             GrabLog.i("下载结束：完成 ${snapshot.done}，跳过 ${snapshot.skipped}，失败 ${snapshot.failed}")
         } catch (t: Throwable) {
             lastError = "${t.javaClass.simpleName}: ${t.message}"
@@ -407,7 +408,7 @@ object GrabController {
     private fun writeDownloadManifest(
         rawSink: AndroidFileSink,
         tasks: List<DownloadTask>,
-        errors: List<String>,
+        failures: List<DownloadFailure>,
         cancelled: Boolean,
         cfg: ScanConfig,
         filePrefix: String,
@@ -427,7 +428,9 @@ object GrabController {
                     md5 = t.match.md5,
                     fileId = t.match.fileId,
                     status = if (ok) "已完成" else if (cancelled) "已取消" else "失败",
-                    error = errors.firstOrNull { it.startsWith(t.match.name + ":") }?.substringAfter(": ").orEmpty(),
+                    // v1.3.1：按 fileId 精确对失败原因，不再按文件名前缀匹配/按第一个 ": " 切
+                    // （同名文件会互相串错误；文件名里带 ": " 会把原因切残缺）
+                    error = failures.firstOrNull { it.fileId == t.match.fileId }?.message.orEmpty(),
                 )
             }
             val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -555,7 +558,7 @@ object GrabController {
             )
             state = if (cancelled) "cancelled" else "done"
             // v1.1.1：重试也写一份清单（清单_重试_时间.csv），把失败/已取消/已完成的最新状态记下来
-            writeDownloadManifest(sink, tasks, snapshot.errors, cancelled, cfg, "清单_重试", "重试清单已写入")
+            writeDownloadManifest(sink, tasks, snapshot.failures, cancelled, cfg, "清单_重试", "重试清单已写入")
             GrabLog.i("重试结束：完成 ${snapshot.done}，跳过 ${snapshot.skipped}，失败 ${snapshot.failed}")
         } catch (t: Throwable) {
             lastError = "${t.javaClass.simpleName}: ${t.message}"

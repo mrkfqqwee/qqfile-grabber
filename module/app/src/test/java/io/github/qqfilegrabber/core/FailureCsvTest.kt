@@ -41,6 +41,20 @@ class FailureCsvTest {
     }
 
     @Test
+    fun splitError_prefersEnglishDelimiter_whenFileNameHasFullWidthColon() {
+        // v1.3.1：下载队列的格式是「文件名: 原因」，文件名里的全角冒号不能当分隔符
+        assertEquals("第1章：讲义.pdf" to "HTTP 404", FailureCsv.splitError("第1章：讲义.pdf: HTTP 404"))
+        assertEquals("通知：周末活动.pdf" to "网络超时", FailureCsv.splitError("通知：周末活动.pdf: 网络超时"))
+        assertEquals("a：b.pdf" to "大小不符（得到 1，期望 2）", FailureCsv.splitError("a：b.pdf: 大小不符（得到 1，期望 2）"))
+    }
+
+    @Test
+    fun build_keepsFullWidthColonFileNameIntact() {
+        val csv = FailureCsv.build(listOf("通知：周末活动.pdf: HTTP 404"), nowMs = 1_700_000_000_000L)
+        assertTrue(csv.contains("1,通知：周末活动.pdf,HTTP 404\n"))
+    }
+
+    @Test
     fun build_emptyList_hasNoDataRows() {
         val csv = FailureCsv.build(emptyList(), nowMs = 1_700_000_000_000L)
         assertTrue(csv.contains("失败条数,0\n"))
