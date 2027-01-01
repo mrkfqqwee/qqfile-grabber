@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.3.5"
+    const val VERSION = "1.4.0"
 
     private val started = AtomicBoolean(false)
 
@@ -128,6 +128,12 @@ object GrabServer {
             else err("没有可导出的扫描结果，或写不进保存目录")
         }
         "clearLedger" -> JSONObject().put("ok", true).put("cleared", GrabController.clearLedger())
+        "cleanParts" -> try {
+            val r = GrabController.cleanParts()
+            JSONObject().put("ok", true).put("count", r.count).put("bytes", r.bytes)
+        } catch (t: Throwable) {
+            err(t.message ?: t.javaClass.simpleName)
+        }
         "retryFailed" -> try {
             val n = GrabController.retryFailed()
             JSONObject().put("ok", true).put("count", n)
@@ -292,6 +298,15 @@ object GrabServer {
             // v1.3.5 修复：整串合法才保留；之前先 take(10)，"2026-09-01xyz" 会被截成合法日期误当过滤条件
             afterDate = Formats.strictDateOrEmpty(c.optString("afterDate", "")),
             beforeDate = Formats.strictDateOrEmpty(c.optString("beforeDate", "")),
+            // ---- v1.4.0 新增 ----
+            fileNameTemplate = c.optString("fileNameTemplate", "").trim().take(200),
+            minDownloadTimes = c.optInt("minDownloadTimes", 0).coerceIn(0, 1_000_000_000),
+            skipDead = c.optBoolean("skipDead", false),
+            nfkc = c.optBoolean("nfkc", false),
+            perGroupMaxBytes = (c.optDouble("perGroupMaxMb", 0.0).takeIf { !it.isNaN() } ?: 0.0)
+                .coerceAtLeast(0.0).times(1024.0 * 1024.0).toLong(),
+            wifiOnly = c.optBoolean("wifiOnly", false),
+            chargeOnly = c.optBoolean("chargeOnly", false),
         )
     }
 

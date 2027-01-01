@@ -68,7 +68,27 @@ object ExcludeFavorites {
     fun remove(items: List<String>, keyword: String): List<String> = ChipList.remove(items, keyword)
 }
 
-/** 常用词条（一行一个）的通用逻辑：常用关键词 / 常用后缀 / 常用排除词共用。 */
+/**
+ * 常用上传者（v1.4.0）：和常用关键词一样的存取逻辑，作用于「上传者关键词」输入框——
+ * 把常跟踪的上传人名字存起来，点一下直接填进上传者框，长按删除。
+ * 单独存一个 key（[PREFS_KEY]），最多 [MAX_COUNT] 个；和常用关键词 / 常用排除词互不影响。
+ */
+object UploaderFavorites {
+    const val MAX_COUNT = 30
+    const val PREFS_KEY = "fav_uploaders"
+
+    fun parse(raw: String?): List<String> = ChipList.parse(raw, MAX_COUNT)
+
+    fun serialize(items: List<String>): String = ChipList.serialize(items)
+
+    fun contains(items: List<String>, uploader: String): Boolean = ChipList.contains(items, uploader)
+
+    fun add(items: List<String>, uploader: String): List<String> = ChipList.add(items, uploader, MAX_COUNT)
+
+    fun remove(items: List<String>, uploader: String): List<String> = ChipList.remove(items, uploader)
+}
+
+/** 常用词条（一行一个）的通用逻辑：常用关键词 / 常用后缀 / 常用排除词 / 常用上传者共用。 */
 internal object ChipList {
     fun parse(raw: String?, max: Int): List<String> {
         if (raw.isNullOrBlank()) return emptyList()

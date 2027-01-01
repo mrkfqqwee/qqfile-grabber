@@ -4,7 +4,7 @@ import java.util.Locale
 
 /**
  * 下载顺序（v1.0.8；v1.3.0 新增按类型 / 按上传者；v1.3.2 新增按扩展名 / 按文件夹；
- * v1.3.4 新增文件名升序 / 降序 / 按群聊）。
+ * v1.3.4 新增文件名升序 / 降序 / 按群聊；v1.4.0 新增按下载次数 / 旧到新）。
  */
 enum class SortMode(val key: String, val label: String) {
     DEFAULT("", "默认顺序"),
@@ -17,7 +17,9 @@ enum class SortMode(val key: String, val label: String) {
     PATH("path", "按文件夹"),
     NAME_ASC("name_asc", "文件名升序"),
     NAME_DESC("name_desc", "文件名降序"),
-    GROUP("group", "按群聊");
+    GROUP("group", "按群聊"),
+    DOWNLOAD_DESC("downloads_desc", "按下载次数"),
+    TIME_ASC("time_asc", "旧到新");
 
     companion object {
         val KEYS: List<String> = values().map { it.key }
@@ -84,6 +86,15 @@ object JobPlanner {
                 .thenBy { it.groupCode }
                 .thenBy { it.name },
         )
+        // v1.4.0 按下载次数：下载次数多的排前面，并列按文件名
+        SortMode.DOWNLOAD_DESC -> matches.sortedWith(
+            compareByDescending<MatchEntry> { it.downloadTimes }.thenBy { it.name },
+        )
+        // v1.4.0 旧到新：上传时间升序，时间缺失（<=0）排最后；并列按文件名
+        SortMode.TIME_ASC -> matches.sortedWith(
+            compareBy<MatchEntry> { if (it.uploadTimeSec > 0L) it.uploadTimeSec else Long.MAX_VALUE }
+                .thenBy { it.name },
+        )
         SortMode.DEFAULT -> matches
     }
 
@@ -147,6 +158,33 @@ object JobPlanner {
             if (sum + sz > maxBytes) continue
             out.add(t)
             sum += sz
+        }
+        return out
+    }
+
+    /**
+     * 每群体积上限（v1.4.0）：按下载顺序累加每个群自己的字节数，某群超过上限后装不下的跳过、继续试后面的；
+     * [isAlready] 为 true 的任务（本地已有会直接跳过）原样保留且不占该群预算；maxBytesPerGroup <= 0 = 不限。
+     */
+    fun applyGroupBudget(
+        tasks: List<DownloadTask>,
+        maxBytesPerGroup: Long,
+        isAlready: (DownloadTask) -> Boolean = { false },
+    ): List<DownloadTask> {
+        if (maxBytesPerGroup <= 0L) return tasks
+        val used = HashMap<Long, Long>()
+        val out = ArrayList<DownloadTask>(tasks.size)
+        for (t in tasks) {
+            if (isAlready(t)) {
+                out.add(t)
+                continue
+            }
+            val g = t.match.groupCode
+            val sz = t.match.size.coerceAtLeast(0L)
+            val cur = used[g] ?: 0L
+            if (cur + sz > maxBytesPerGroup) continue
+            used[g] = cur + sz
+            out.add(t)
         }
         return out
     }

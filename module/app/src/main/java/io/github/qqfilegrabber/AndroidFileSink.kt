@@ -8,6 +8,7 @@ import io.github.qqfilegrabber.core.DownloadTask
 import io.github.qqfilegrabber.core.FileSink
 import io.github.qqfilegrabber.core.Formats
 import io.github.qqfilegrabber.core.LedgerPolicy
+import io.github.qqfilegrabber.core.PartCleaner
 import java.io.File
 
 /**
@@ -197,6 +198,18 @@ class AndroidFileSink(private val ctx: Context) : FileSink {
         val recorded = donePath(fileId) ?: return false
         if (mode == Mode.MEDIASTORE) return true
         return LedgerPolicy.recordedPresent(recorded) { p -> File(p).isFile }
+    }
+
+    /**
+     * 清理残留的 .part 临时文件（v1.4.0）：直写/外部目录模式清保存根目录下的；
+     * MediaStore 模式清私有缓存里的 qqgrab_parts 目录。返回删掉的数量与释放的字节数。
+     */
+    fun cleanParts(): PartCleaner.Result {
+        // 两种位置都清：缓存里的 qqgrab_parts（MediaStore 半成品）＋ 直写/外部目录保存根（.part 半成品）
+        val cache = PartCleaner.cleanDir(File(ctx.cacheDir, "qqgrab_parts"))
+        if (mode == Mode.MEDIASTORE) return cache
+        val direct = PartCleaner.cleanDir(directRoot)
+        return PartCleaner.Result(cache.count + direct.count, cache.bytes + direct.bytes)
     }
 
     fun ledgerSize(): Int = prefs.all.size

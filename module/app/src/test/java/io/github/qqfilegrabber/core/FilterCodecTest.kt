@@ -43,6 +43,22 @@ class FilterCodecTest {
         maxScanSeconds = "600",
         autoExportFailures = true,
         filePrefix = "{群名}_",
+        // v1.3.4
+        dirTemplate = "{分类}/{年月}",
+        perGroupLimit = "5",
+        verifyMd5 = true,
+        keywordMode = "suffix",
+        dedupeKeep = "newest",
+        afterDate = "2026-09-01",
+        beforeDate = "2026-12-31",
+        // v1.4.0
+        fileNameTemplate = "{日期}_{上传者}_{原名}",
+        minDownloadTimes = "10",
+        skipDead = true,
+        nfkc = true,
+        perGroupMaxMb = "2048",
+        wifiOnly = true,
+        chargeOnly = true,
     )
 
     @Test
@@ -97,6 +113,20 @@ class FilterCodecTest {
         assertEquals("600", back.maxScanSeconds)
         assertTrue(back.autoExportFailures)
         assertEquals("{群名}_", back.filePrefix)
+        assertEquals("{分类}/{年月}", back.dirTemplate)
+        assertEquals("5", back.perGroupLimit)
+        assertTrue(back.verifyMd5)
+        assertEquals("suffix", back.keywordMode)
+        assertEquals("newest", back.dedupeKeep)
+        assertEquals("2026-09-01", back.afterDate)
+        assertEquals("2026-12-31", back.beforeDate)
+        assertEquals("{日期}_{上传者}_{原名}", back.fileNameTemplate)
+        assertEquals("10", back.minDownloadTimes)
+        assertTrue(back.skipDead)
+        assertTrue(back.nfkc)
+        assertEquals("2048", back.perGroupMaxMb)
+        assertTrue(back.wifiOnly)
+        assertTrue(back.chargeOnly)
     }
 
     @Test

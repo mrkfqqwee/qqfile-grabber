@@ -153,7 +153,9 @@ object ScanEngine {
                                                 fileId = e.fileId,
                                                 name = e.name,
                                                 folderPath = task.path,
-                                                category = FileClassifier.categoryOf(e.name),
+                                                category = FileClassifier.categoryOf(
+                                                    if (config.nfkc) java.text.Normalizer.normalize(e.name, java.text.Normalizer.Form.NFKC) else e.name,
+                                                ),
                                                 size = e.size.coerceAtLeast(0),
                                                 busId = e.busId,
                                                 uploader = e.uploader,
@@ -161,6 +163,8 @@ object ScanEngine {
                                                 md5 = e.md5,
                                                 groupCode = config.groupCode,
                                                 groupName = config.groupName,
+                                                downloadTimes = e.downloadTimes,
+                                                deadTime = e.deadTime,
                                             ),
                                         )
                                         matchedBytes += e.size.coerceAtLeast(0)

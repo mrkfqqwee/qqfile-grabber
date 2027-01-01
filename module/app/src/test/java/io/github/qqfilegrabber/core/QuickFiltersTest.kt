@@ -5,6 +5,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 class QuickFiltersTest {
 
@@ -54,5 +55,32 @@ class QuickFiltersTest {
         assertNull(QuickFilters.dayPreset("bogus"))
         assertNull(QuickFilters.sizePreset(""))
         assertNotNull(QuickFilters.sizePreset("large"))
+    }
+
+    @Test
+    fun datePresets_areCompleteAndMapped() {
+        val list = QuickFilters.DATE_PRESETS
+        assertEquals(6, list.size)
+        assertEquals(list.map { it.key }.distinct().size, list.size)
+        assertEquals(listOf("all", "today", "last7", "last30", "thisMonth", "lastMonth"), list.map { it.key })
+        assertTrue(list.all { it.label.isNotBlank() })
+        assertNotNull(QuickFilters.datePreset("today"))
+        assertNull(QuickFilters.datePreset("bogus"))
+    }
+
+    @Test
+    fun dateRange_computesInclusiveRanges() {
+        val day = LocalDate.of(2027, 1, 2)
+        assertEquals(QuickFilters.DateRange("", ""), QuickFilters.dateRange("all", day))
+        assertEquals(QuickFilters.DateRange("2027-01-02", "2027-01-02"), QuickFilters.dateRange("today", day))
+        assertEquals(QuickFilters.DateRange("2026-12-27", "2027-01-02"), QuickFilters.dateRange("last7", day))
+        assertEquals(QuickFilters.DateRange("2026-12-04", "2027-01-02"), QuickFilters.dateRange("last30", day))
+        assertEquals(QuickFilters.DateRange("2027-01-01", "2027-01-02"), QuickFilters.dateRange("thisMonth", day))
+        assertEquals(QuickFilters.DateRange("2026-12-01", "2026-12-31"), QuickFilters.dateRange("lastMonth", day))
+        // 跨年 / 平年二月边界
+        val mar1 = LocalDate.of(2026, 3, 1)
+        assertEquals(QuickFilters.DateRange("2026-02-01", "2026-02-28"), QuickFilters.dateRange("lastMonth", mar1))
+        assertEquals(QuickFilters.DateRange("2026-02-23", "2026-03-01"), QuickFilters.dateRange("last7", mar1))
+        assertNull(QuickFilters.dateRange("bogus", day))
     }
 }

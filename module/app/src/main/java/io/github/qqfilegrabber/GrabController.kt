@@ -5,6 +5,7 @@ import io.github.qqfilegrabber.core.DownloadFailure
 import io.github.qqfilegrabber.core.FailureCsv
 import io.github.qqfilegrabber.core.DownloadQueue
 import io.github.qqfilegrabber.core.DownloadSnapshot
+import io.github.qqfilegrabber.core.DownloadGuard
 import io.github.qqfilegrabber.core.DownloadTask
 import io.github.qqfilegrabber.core.FileClassifier
 import io.github.qqfilegrabber.core.FileSink
@@ -18,6 +19,7 @@ import io.github.qqfilegrabber.core.LogExport
 import io.github.qqfilegrabber.core.ManifestCsv
 import io.github.qqfilegrabber.core.ManifestRow
 import io.github.qqfilegrabber.core.MatchEntry
+import io.github.qqfilegrabber.core.PartCleaner
 import io.github.qqfilegrabber.core.ScanConfig
 import io.github.qqfilegrabber.core.ScanDelta
 import io.github.qqfilegrabber.core.SortMode
@@ -344,6 +346,15 @@ object GrabController {
         // 也不会在只扫描时顺手去 Download 里建目录、写探测文件（恢复 v1.1.1 的只读扫描行为）
         val ctx = HostEnv.appContext ?: throw IllegalStateException("宿主 Context 未就绪")
         val rawSink = AndroidFileSink(ctx)
+        // v1.4.0 下载条件限制：仅 Wi-Fi / 仅充电；不满足直接中止，不偷偷跑流量/耗电
+        val guardErr = netGuardError(cfg)
+        if (guardErr != null) {
+            lastError = guardErr
+            GrabLog.w("下载中止：$guardErr")
+            download = DlState(state = "error", saveRoot = rawSink.rootDisplay, mode = rawSink.mode.label)
+            state = "error"
+            return
+        }
         // 强制重新下载（v1.1.0）：下载队列看到的是「本地没有」，已下载过的也会重新下一遍；
         // 写清单/查状态仍然用真正的 rawSink
         val sink: FileSink = if (cfg.forceRedownload) ForceRedownloadSink(rawSink) else rawSink
@@ -352,11 +363,15 @@ object GrabController {
         if (cfg.dedupe) planned = JobPlanner.dedupe(planned, cfg.dedupeKeep)
         planned = JobPlanner.sort(planned, cfg.sortMode)
         val builtTasks = buildTasks(cfg, planned)
+        // v1.4.0：每群体积上限（先按群各自算，再算全局体积上限）
+        val groupBudgeted = JobPlanner.applyGroupBudget(builtTasks, cfg.perGroupMaxBytes) { sink.exists(it) }
         // v1.0.9：已下载过（队列里会直接跳过）的文件不占体积预算，避免把真正要下的文件挤掉
-        val tasks = JobPlanner.applyBudget(builtTasks, cfg.maxTotalBytes) { sink.exists(it) }
-        if (planned.size != effective.size || tasks.size != builtTasks.size) {
-            GrabLog.i("下载计划：命中 ${effective.size} 个 → 去重后 ${planned.size} 个 → 预算/上限后 ${tasks.size} 个（顺序：${SortMode.labelOf(cfg.sortMode)}，目录：${DirLayout.labelOf(cfg.dirLayout)}${if (cfg.dirLayout == DirLayout.TEMPLATE.key && cfg.dirTemplate.isNotBlank()) "（模板 ${cfg.dirTemplate}）" else ""}）")
+        val tasks = JobPlanner.applyBudget(groupBudgeted, cfg.maxTotalBytes) { sink.exists(it) }
+        if (planned.size != effective.size || groupBudgeted.size != builtTasks.size || tasks.size != groupBudgeted.size) {
+            val groupCap = if (cfg.perGroupMaxBytes > 0) "，每群上限 ${Formats.size(cfg.perGroupMaxBytes)}" else ""
+            GrabLog.i("下载计划：命中 ${effective.size} 个 → 去重后 ${planned.size} 个 → 预算/上限后 ${tasks.size} 个$groupCap（顺序：${SortMode.labelOf(cfg.sortMode)}，目录：${DirLayout.labelOf(cfg.dirLayout)}${if (cfg.dirLayout == DirLayout.TEMPLATE.key && cfg.dirTemplate.isNotBlank()) "（模板 ${cfg.dirTemplate}）" else ""}）")
         }
+        if (cfg.fileNameTemplate.isNotBlank()) GrabLog.i("保存文件名模板：${cfg.fileNameTemplate}")
         if (cfg.forceRedownload) GrabLog.i("强制重新下载已开启：已下载过的文件也会重新下一遍")
         lastTasks = tasks
         lastGrabConfig = cfg
@@ -557,8 +572,12 @@ object GrabController {
             val gName = m.groupName.ifBlank { "群" }
             // v1.1.0：目录结构可选（按类型 / 按上传者 / 按年月 / 不分目录）
             val relDir = Formats.relativeDir(gName, gCode, m.category, layout, m.uploader, m.uploadTimeSec, m.name, m.size, cfg.dirTemplate)
+            // v1.4.0：保存文件名模板（支持 {原名} {基名} {扩展名} {群名} {群号} {上传者} {日期} {序号}），序号按下载计划顺序从 1 开始
+            val templated = if (cfg.fileNameTemplate.isBlank()) m.name else Formats.fileNameFromTemplate(
+                cfg.fileNameTemplate, m.name, gName, gCode, m.uploader, m.uploadTimeSec, out.size + 1,
+            )
             // v1.3.2：保存文件名前缀（支持 {群名} 占位）；非法字符/长度统一交给 fileName 清洗
-            val rawName = Formats.prefixedFileName(cfg.filePrefix, gName, m.name)
+            val rawName = Formats.prefixedFileName(cfg.filePrefix, gName, templated)
             // v1.3.3：重名加 (2)/(3) 前先按 120 字上限截断基名，避免长文件名/带前缀文件名撑破上限
             val name = Formats.uniqueFileName(rawName, "file_${m.fileId.take(8)}", relDir, used)
             out.add(DownloadTask(m, relDir, name))
@@ -647,6 +666,15 @@ object GrabController {
             val api = GroupFileApi(pb, OidbClient(pb))
             val ctx = HostEnv.appContext ?: throw IllegalStateException("宿主 Context 未就绪")
             val rawSink = AndroidFileSink(ctx)
+            // v1.4.0：重试同样遵守仅 Wi-Fi / 仅充电限制
+            val guardErr = netGuardError(cfg)
+            if (guardErr != null) {
+                lastError = guardErr
+                GrabLog.w("重试中止：$guardErr")
+                download = download.copy(state = "error", current = emptyList())
+                state = "error"
+                return
+            }
             // v1.3.3：强制重新下载时，重试队列也要用 ForceRedownloadSink，否则旧文件还在的失败项会被下载队列当成「已存在」跳过
             val sink: FileSink = if (cfg.forceRedownload) ForceRedownloadSink(rawSink) else rawSink
             val backend = QqDownloadBackend(api, cfg.groupCode, cfg.speedLimitKbps.coerceAtLeast(0).toLong() * 1024L)
@@ -703,6 +731,37 @@ object GrabController {
             val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             sink.writeText("失败清单_$ts.csv", content)
         }.getOrNull()
+    }
+
+    /** v1.4.0：清理残留的 .part 临时文件（停止/被杀进程留下的半成品），返回删掉的数量与释放字节数。 */
+    fun cleanParts(): PartCleaner.Result {
+        val ctx = HostEnv.appContext ?: return PartCleaner.Result(0, 0)
+        val sink = AndroidFileSink(ctx)
+        val r = sink.cleanParts()
+        GrabLog.i("已清理残留 .part 临时文件：${r.count} 个（释放 ${Formats.size(r.bytes)}）")
+        return r
+    }
+
+    /**
+     * v1.4.0 下载条件守卫：读取当前是否 Wi-Fi（含以太网）/ 是否在充电，交给 [DownloadGuard] 判断。
+     * 两个开关都没开时直接返回 null（不碰系统服务）。
+     */
+    private fun netGuardError(cfg: ScanConfig): String? {
+        if (!cfg.wifiOnly && !cfg.chargeOnly) return null
+        val ctx = HostEnv.appContext ?: return null
+        val isWifi = runCatching {
+            val cm = ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                ?: return@runCatching false
+            val network = cm.activeNetwork ?: return@runCatching false
+            val caps = cm.getNetworkCapabilities(network) ?: return@runCatching false
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+        }.getOrDefault(false)
+        val charging = runCatching {
+            val bm = ctx.getSystemService(android.content.Context.BATTERY_SERVICE) as? android.os.BatteryManager
+            bm?.isCharging ?: false
+        }.getOrDefault(false)
+        return DownloadGuard.blockReason(cfg.wifiOnly, cfg.chargeOnly, isWifi, charging)
     }
 
     fun clearLedger(): Int {

@@ -1,5 +1,6 @@
 package io.github.qqfilegrabber.core
 
+import java.text.Normalizer
 import java.util.Locale
 
 /**
@@ -47,6 +48,13 @@ import java.util.Locale
  * @param dedupeKeep 去重保留策略（v1.3.4，见 [DedupeKeep]；dedupe = true 时生效）
  * @param afterDate 只抓该日期（YYYY-MM-DD）当天及以后上传的（v1.3.4，空 = 不限；格式不对按不限制）
  * @param beforeDate 只抓该日期（YYYY-MM-DD）当天及以前上传的（v1.3.4，空 = 不限；格式不对按不限制）
+ * @param fileNameTemplate 保存文件名模板（v1.4.0；空 = 用原文件名；支持 {原名} {基名} {扩展名} {群名} {群号} {上传者} {日期} {序号}）
+ * @param minDownloadTimes 只抓下载次数 >= N 的热门文件（v1.4.0；0 = 不限）
+ * @param skipDead 跳过已失效文件（v1.4.0；群文件条目 deadTime > 0 时排除）
+ * @param nfkc 全半角归一化（v1.4.0）：匹配文件名 / 路径 / 上传者 / 关键词前先做 NFKC（全角转半角）
+ * @param perGroupMaxBytes 每个群下载体积上限（v1.4.0；0 = 不限；按下载顺序装，超出的跳过）
+ * @param wifiOnly 仅 Wi-Fi 时下载（v1.4.0）：移动网络下拒绝开始下载
+ * @param chargeOnly 仅充电时下载（v1.4.0）：未充电时拒绝开始下载
  */
 data class ScanConfig(
     val groupCode: Long = 0,
@@ -95,13 +103,34 @@ data class ScanConfig(
     val dedupeKeep: String = DedupeKeep.FIRST.key,
     val afterDate: String = "",
     val beforeDate: String = "",
+    // ---- v1.4.0 新增 ----
+    val fileNameTemplate: String = "",
+    val minDownloadTimes: Int = 0,
+    val skipDead: Boolean = false,
+    val nfkc: Boolean = false,
+    val perGroupMaxBytes: Long = 0,
+    val wifiOnly: Boolean = false,
+    val chargeOnly: Boolean = false,
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
     private val beforeDateEndSec: Long? by lazy { Formats.dateEndSec(beforeDate) }
 
+    /** 归一化（v1.4.0）：nfkc 开启时先全角转半角，再转小写；关闭时只转小写（行为和以前一致）。 */
+    private fun norm(s: String): String {
+        val u = if (nfkc) Normalizer.normalize(s, Normalizer.Form.NFKC) else s
+        return u.lowercase(Locale.ROOT)
+    }
+
+    /** 自定义后缀词条归一化：nfkc 开启时把全角后缀写法（如 ＰＤＦ）也转成半角小写。 */
+    private fun extToken(t: String): String = if (nfkc) Normalizer.normalize(t, Normalizer.Form.NFKC).lowercase(Locale.ROOT) else t
+
+    /** 拆分关键词词条：nfkc 开启时先整串 NFKC 归一化再拆（全角逗号/空格也能正常分词）。 */
+    private fun tokensOf(raw: String): List<String> =
+        splitTokens(if (nfkc) Normalizer.normalize(raw, Normalizer.Form.NFKC) else raw)
+
     /** 跳过目录关键词拆分后的词列表（小写）。 */
-    fun pruneTokens(): List<String> = splitTokens(pruneKeywords)
+    fun pruneTokens(): List<String> = tokensOf(pruneKeywords)
 
     /**
      * 文件夹路径是否命中「跳过这些目录」（v1.2.0）：路径包含任意一个词就整棵子树不下探。
@@ -111,7 +140,7 @@ data class ScanConfig(
         if (folderPath.isEmpty()) return false
         val tk = pruneTokens()
         if (tk.isEmpty()) return false
-        val p = folderPath.lowercase(Locale.ROOT)
+        val p = norm(folderPath)
         return tk.any { p.contains(it) }
     }
 
@@ -132,29 +161,32 @@ data class ScanConfig(
     }
 
     /** 自定义名称关键词拆分后的词列表（小写，已去空白/去重）。 */
-    fun keywordTokens(): List<String> = splitTokens(keyword)
+    fun keywordTokens(): List<String> = tokensOf(keyword)
 
     /** 排除词拆分后的词列表（小写，已去空白/去重）。 */
-    fun excludeTokens(): List<String> = splitTokens(excludeKeyword)
+    fun excludeTokens(): List<String> = tokensOf(excludeKeyword)
 
     /**
      * 单个文件是否命中筛选。
      * [folderPath] 是该文件所在文件夹的路径（根目录传 ""），用于「路径关键词」过滤。
      */
     fun matches(entry: FileEntry, nowSec: Long, folderPath: String = ""): Boolean {
-        val lower = entry.name.lowercase(Locale.ROOT)
-        val ext = FileClassifier.extensionOf(entry.name)
-        val category = FileClassifier.categoryOf(entry.name)
+        val lower = norm(entry.name)
+        val ext = FileClassifier.extensionOf(lower)
+        val category = FileClassifier.categoryOf(lower)
 
         // 1) 排除后缀：后缀 / 去掉扩展名后的名字结尾 / 扩展名命中任意一个 → 直接排除
-        if (excludeExts.isNotEmpty() && excludeExts.any { token -> matchesSuffix(lower, ext, token) }) return false
+        if (excludeExts.isNotEmpty() && excludeExts.any { token -> matchesSuffix(lower, ext, extToken(token)) }) return false
 
         // 1b) 跳过 0 字节空文件（v1.2.0）
         if (skipEmpty && entry.size <= 0L) return false
+        // 1c) 只抓热门文件 / 跳过已失效文件（v1.4.0）
+        if (minDownloadTimes > 0 && entry.downloadTimes < minDownloadTimes) return false
+        if (skipDead && entry.deadTime > 0) return false
 
         // 2) 类型：大类勾选 ∪ 自定义后缀 ∪ 空白后缀；三者都没填 = 不限类型（只靠名称/大小/时间过滤）
         val noTypeFilter = types.isEmpty() && customExts.isEmpty() && !noExt
-        val suffixHit = (noExt && ext.isEmpty()) || customExts.any { token -> matchesSuffix(lower, ext, token) }
+        val suffixHit = (noExt && ext.isEmpty()) || customExts.any { token -> matchesSuffix(lower, ext, extToken(token)) }
         val typeOk = noTypeFilter || category in types || suffixHit
         if (!typeOk) return false
 
@@ -171,30 +203,30 @@ data class ScanConfig(
         if (ex.any { tokenHit(lower, it) }) return false
 
         // 5) 路径关键词：所在文件夹路径包含任意一个词（根目录 "" 不算命中）
-        val pk = splitTokens(pathKeyword)
+        val pk = tokensOf(pathKeyword)
         if (pk.isNotEmpty()) {
-            val p = folderPath.lowercase(Locale.ROOT)
+            val p = norm(folderPath)
             if (p.isEmpty() || pk.none { p.contains(it) }) return false
         }
 
         // 5b) 排除路径：所在文件夹路径包含任意一个词 → 排除（根目录 "" 不会命中）
-        val exp = splitTokens(excludePathKeyword)
+        val exp = tokensOf(excludePathKeyword)
         if (exp.isNotEmpty()) {
-            val p = folderPath.lowercase(Locale.ROOT)
+            val p = norm(folderPath)
             if (exp.any { p.contains(it) }) return false
         }
 
         // 6) 上传者关键词：上传人名字包含任意一个词
-        val uk = splitTokens(uploaderKeyword)
+        val uk = tokensOf(uploaderKeyword)
         if (uk.isNotEmpty()) {
-            val u = entry.uploader.lowercase(Locale.ROOT)
+            val u = norm(entry.uploader)
             if (uk.none { u.contains(it) }) return false
         }
 
         // 6b) 排除上传者：上传人名字包含任意一个词 → 排除
-        val exu = splitTokens(excludeUploaderKeyword)
+        val exu = tokensOf(excludeUploaderKeyword)
         if (exu.isNotEmpty()) {
-            val u = entry.uploader.lowercase(Locale.ROOT)
+            val u = norm(entry.uploader)
             if (exu.any { u.contains(it) }) return false
         }
 

@@ -263,4 +263,45 @@ class FilterDraftTest {
         assertEquals("first", bad.dedupeKeep)
         assertFalse(bad.verifyMd5)
     }
+
+    // ---------- v1.4.0 新增 7 个字段 ----------
+
+    @Test
+    fun v140Fields_roundTrip_and_oldDraftDefaults() {
+        val d = FilterDraft(
+            fileNameTemplate = "{日期}_{上传者}_{原名}",
+            minDownloadTimes = "10",
+            skipDead = true,
+            nfkc = true,
+            perGroupMaxMb = "2048",
+            wifiOnly = true,
+            chargeOnly = true,
+        )
+        assertEquals(d, FilterDraft.decode(d.encode()))
+        // 默认值
+        val def = FilterDraft()
+        assertEquals("", def.fileNameTemplate)
+        assertEquals("", def.minDownloadTimes)
+        assertFalse(def.skipDead)
+        assertFalse(def.nfkc)
+        assertEquals("", def.perGroupMaxMb)
+        assertFalse(def.wifiOnly)
+        assertFalse(def.chargeOnly)
+        // 老草稿（没有 v1.4.0 的 key）：走默认值
+        val old = FilterDraft.decode("types=doc\nfileNameTemplateIgnored=1\nkeyword=讲义\n")
+        assertEquals("", old.fileNameTemplate)
+        assertEquals("", old.minDownloadTimes)
+        assertFalse(old.skipDead)
+        assertFalse(old.nfkc)
+        assertEquals("", old.perGroupMaxMb)
+        assertFalse(old.wifiOnly)
+        assertFalse(old.chargeOnly)
+        assertEquals("讲义", old.keyword)
+        // 非法布尔值按 false
+        val bad = FilterDraft.decode("skipDead=yes\nnfkc=1\nwifiOnly=bogus\nchargeOnly=bogus\n")
+        assertFalse(bad.skipDead)
+        assertFalse(bad.nfkc)
+        assertFalse(bad.wifiOnly)
+        assertFalse(bad.chargeOnly)
+    }
 }

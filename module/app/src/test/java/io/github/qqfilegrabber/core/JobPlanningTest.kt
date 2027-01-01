@@ -6,7 +6,7 @@ import org.junit.Test
 
 class JobPlanningTest {
 
-    private fun m(id: String, size: Long, t: Long = 100, md5: String = "", name: String = "$id.pdf") = MatchEntry(
+    private fun m(id: String, size: Long, t: Long = 100, md5: String = "", name: String = "$id.pdf", downloads: Int = 0) = MatchEntry(
         fileId = id,
         name = name,
         folderPath = "",
@@ -16,6 +16,7 @@ class JobPlanningTest {
         uploader = "u",
         uploadTimeSec = t,
         md5 = md5,
+        downloadTimes = downloads,
     )
 
     private fun task(match: MatchEntry) = DownloadTask(match, "群_1/文档", match.name)
@@ -318,5 +319,52 @@ class JobPlanningTest {
         assertEquals("留最大的", DedupeKeep.labelOf("largest"))
         assertEquals("留最新的", DedupeKeep.labelOf("newest"))
         assertTrue(DedupeKeep.KEYS.contains("smallest"))
+    }
+
+    // ---------- v1.4.0 新增 ----------
+
+    @Test
+    fun sort_byDownloadTimesDesc_andTimeAscWithUnknownLast() {
+        val list = listOf(
+            m("a", 1, t = 0, downloads = 5, name = "b.pdf"),
+            m("b", 1, t = 200, downloads = 9, name = "z.pdf"),
+            m("c", 1, t = 100, downloads = 5, name = "a.pdf"),
+            m("d", 1, t = 50, downloads = 1, name = "c.pdf"),
+        )
+        // 按下载次数降序，并列按文件名
+        assertEquals(listOf("b", "c", "a", "d"), JobPlanner.sort(list, SortMode.DOWNLOAD_DESC.key).map { it.fileId })
+        // 旧到新：时间升序，时间缺失（0）排最后，不排最前
+        assertEquals(listOf("d", "c", "b", "a"), JobPlanner.sort(list, SortMode.TIME_ASC.key).map { it.fileId })
+        assertEquals(SortMode.DOWNLOAD_DESC, SortMode.fromKey("downloads_desc"))
+        assertEquals(SortMode.TIME_ASC, SortMode.fromKey("time_asc"))
+        assertEquals("按下载次数", SortMode.labelOf("downloads_desc"))
+        assertEquals("旧到新", SortMode.labelOf("time_asc"))
+        assertEquals(13, SortMode.KEYS.size)
+        // v1.3.5：key 前后带空格也能认
+        assertEquals(SortMode.TIME_ASC, SortMode.fromKey(" time_asc "))
+    }
+
+    @Test
+    fun applyGroupBudget_limitsEachGroupIndependently() {
+        fun gm(id: String, group: Long, size: Long) = MatchEntry(
+            fileId = id, name = "$id.pdf", folderPath = "", category = FileCategory.DOC,
+            size = size, busId = 102, uploader = "u", groupCode = group, groupName = "群$group",
+        )
+        val tasks = listOf(
+            task(gm("a", 1, 60)),
+            task(gm("b", 1, 50)),   // 群1 60+50=110 > 100 → 跳过
+            task(gm("c", 2, 80)),
+            task(gm("d", 1, 30)),   // 群1 60+30=90 ≤ 100 → 留
+            task(gm("e", 2, 30)),   // 群2 80+30=110 > 100 → 跳过
+        )
+        assertEquals(listOf("a", "c", "d"), JobPlanner.applyGroupBudget(tasks, 100) { false }.map { it.match.fileId })
+        // 已存在的任务原样保留且不占预算：b 已存在 → 保留；c 80 后 e 30 仍超（b 属群1 不影响群2）
+        assertEquals(
+            listOf("a", "b", "c", "d"),
+            JobPlanner.applyGroupBudget(tasks, 100) { it.match.fileId == "b" }.map { it.match.fileId },
+        )
+        // 0 / 负数 = 不限
+        assertEquals(tasks, JobPlanner.applyGroupBudget(tasks, 0))
+        assertEquals(tasks, JobPlanner.applyGroupBudget(tasks, -1))
     }
 }

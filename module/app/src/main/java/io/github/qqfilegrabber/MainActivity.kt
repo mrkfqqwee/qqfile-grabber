@@ -53,6 +53,7 @@ import io.github.qqfilegrabber.core.KeywordFavorites
 import io.github.qqfilegrabber.core.NameMatchMode
 import io.github.qqfilegrabber.core.QuickFilters
 import io.github.qqfilegrabber.core.SortMode
+import io.github.qqfilegrabber.core.UploaderFavorites
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -153,6 +154,16 @@ class MainActivity : Activity() {
     private lateinit var etAfterDate: EditText
     private lateinit var etBeforeDate: EditText
     private lateinit var btnGrabLast: Button
+    // v1.4.0 新增控件
+    private lateinit var uploaderFavRow: LinearLayout
+    private var favUploaders: MutableList<String> = ArrayList()
+    private lateinit var etMinDownloadTimes: EditText
+    private lateinit var cbSkipDead: CheckBox
+    private lateinit var cbNfkc: CheckBox
+    private lateinit var etPerGroupMaxMb: EditText
+    private lateinit var cbWifiOnly: CheckBox
+    private lateinit var cbChargeOnly: CheckBox
+    private lateinit var etFileNameTemplate: EditText
     private var keywordMode: String = NameMatchMode.CONTAINS.key
     private val keywordModeButtons = LinkedHashMap<String, Button>()
     private var dedupeKeep: String = DedupeKeep.FIRST.key
@@ -491,6 +502,14 @@ class MainActivity : Activity() {
             for (i in chunk.size until 2) r.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
         }
         refreshKeywordModeButtons()
+        // v1.4.0：全半角归一化（默认关，行为与旧版一致）
+        cbNfkc = CheckBox(this).apply {
+            text = "全半角归一化：匹配时把全角字母/数字/符号当半角看（如 ＡＢＣ、１２３ 等同于 ABC、123；默认关）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbNfkc)
         // 常用关键词：和搜索关键词同一个板块；点一下填进上面的搜索框，长按删除
         c3.addView(TextView(this).apply {
             text = "常用关键词（点一下直接填进上面的搜索框；长按某个词删除）"
@@ -569,6 +588,28 @@ class MainActivity : Activity() {
         rebuildFavExcludeChips()
         etPathKeyword = edit(c3, "路径关键词：只抓所在文件夹路径包含这些词的（如 资料 2024；多个词命中任意一个；空 = 不限）", InputType.TYPE_CLASS_TEXT)
         etUploader = edit(c3, "上传者关键词：只抓上传人名字包含这些词的（空 = 不限）", InputType.TYPE_CLASS_TEXT)
+        // v1.4.0：常用上传者（和常用关键词一样的用法，作用于上面的上传者框）
+        c3.addView(TextView(this).apply {
+            text = "常用上传者（点一下直接填进上面的上传者框；长按某个删除；最多 ${UploaderFavorites.MAX_COUNT} 个）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        val rowUploaderFavOps = row(c3)
+        val btnSaveUploaderFav = button(rowUploaderFavOps, "＋ 把上传者框里的词存为常用", primary = false)
+        btnSaveUploaderFav.setOnClickListener { saveCurrentUploaderAsFav() }
+        val uploaderFavScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        uploaderFavRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        uploaderFavScroll.addView(uploaderFavRow)
+        c3.addView(uploaderFavScroll)
+        loadFavUploaders()
+        rebuildFavUploaderChips()
         etExcludeUploader = edit(c3, "排除上传者：上传人名字包含这些词就不要（空 = 不排除）", InputType.TYPE_CLASS_TEXT)
         etExcludePath = edit(c3, "排除路径：所在文件夹路径包含这些词就不要（如 旧版 备份；空 = 不排除）", InputType.TYPE_CLASS_TEXT)
         c3.addView(TextView(this).apply {
@@ -619,6 +660,23 @@ class MainActivity : Activity() {
         val rowDateRange = row(c3)
         etAfterDate = edit(rowDateRange, "开始日期 YYYY-MM-DD（含当天，空 = 不限）", InputType.TYPE_CLASS_TEXT, weight = 1f)
         etBeforeDate = edit(rowDateRange, "结束日期 YYYY-MM-DD（含当天，空 = 不限）", InputType.TYPE_CLASS_TEXT, weight = 1f)
+        // v1.4.0：上传日期快捷档位（点一下自动填开始/结束日期；近7天/近30天含今天）
+        for (chunk in QuickFilters.DATE_PRESETS.chunked(3)) {
+            val r = row(c3)
+            for (p in chunk) {
+                val b = button(r, p.label, primary = false)
+                b.setOnClickListener {
+                    val range = QuickFilters.dateRange(p.key, java.time.LocalDate.now()) ?: return@setOnClickListener
+                    etAfterDate.setText(range.afterDate)
+                    etBeforeDate.setText(range.beforeDate)
+                    toast(
+                        if (range.afterDate.isEmpty() && range.beforeDate.isEmpty()) "上传日期已设为：不限"
+                        else "上传日期已设为：${p.label}（${range.afterDate} ~ ${range.beforeDate}）",
+                    )
+                }
+            }
+            for (i in chunk.size until 3) r.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        }
         // v1.3.0：扫描范围限制（最多下探几层子目录 / 单群扫描最长几秒）
         val rowScanLimits = row(c3)
         etMaxDepth = edit(rowScanLimits, "最多下探 N 层子目录（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
@@ -660,6 +718,17 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c3.addView(cbSkipEmpty)
+        // v1.4.0：只抓热门文件（下载次数 >= N）
+        val rowHot = row(c3)
+        etMinDownloadTimes = edit(rowHot, "只抓下载次数 ≥ N 的热门文件（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        // v1.4.0：跳过已失效文件
+        cbSkipDead = CheckBox(this).apply {
+            text = "跳过已失效文件（群文件条目带失效标记时不抓）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbSkipDead)
         cbOnlyNew = CheckBox(this).apply {
             text = "只抓还没下载过的新文件（预览/统计/下载都只算本地还没有的；勾「强制重新下载」时不生效）"
             textSize = 13.5f
@@ -675,6 +744,24 @@ class MainActivity : Activity() {
         etMaxResults = edit(rowCaps, "最多抓前 N 个（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
         etPerGroupLimit = edit(rowCaps, "每群最多 N 个（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
         etMaxTotalMb = edit(rowCaps, "最多下 X MB（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, weight = 1f)
+        // v1.4.0：每群下载体积上限
+        val rowGroupCap = row(c4)
+        etPerGroupMaxMb = edit(rowGroupCap, "每群最多下 X MB（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, weight = 1f)
+        // v1.4.0：仅 Wi-Fi / 仅充电时下载（不满足条件时拒绝开始下载）
+        cbWifiOnly = CheckBox(this).apply {
+            text = "仅 Wi-Fi 时下载（移动网络下拒绝开始，避免偷偷跑流量）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c4.addView(cbWifiOnly)
+        cbChargeOnly = CheckBox(this).apply {
+            text = "仅在充电时下载（没在充电时拒绝开始，省电）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c4.addView(cbChargeOnly)
         // v1.2.0：失败自动重试轮数 + 下载限速
         val rowRetryLimit = row(c4)
         etAutoRetry = edit(rowRetryLimit, "失败自动重试 N 轮（0~3，空/0 = 不重试）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
@@ -696,6 +783,14 @@ class MainActivity : Activity() {
             setPadding(0, dp(4), 0, dp(2))
         })
         etFilePrefix = edit(c4, "文件名前缀（空 = 不加；支持 {群名} 占位）", InputType.TYPE_CLASS_TEXT)
+        // v1.4.0：保存文件名模板（支持占位符，一次替换不二次展开）
+        c4.addView(TextView(this).apply {
+            text = "保存文件名模板（可选：给保存的每个文件重新起名；支持 {原名} {基名} {扩展名} {群名} {群号} {上传者} {日期} {序号}；模板里没写 {原名} / {扩展名} 时自动补原扩展名；如 {日期}_{上传者}_{原名} 或 {序号}_{基名}；留空 = 用原文件名；上面的文件名前缀会加在模板结果最前面）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        etFileNameTemplate = edit(c4, "文件名模板，如 {序号}_{原名}（空 = 用原文件名）", InputType.TYPE_CLASS_TEXT)
         // 保存目录结构（v1.1.0）：群目录下面按什么归档
         c4.addView(TextView(this).apply {
             text = "保存目录结构（群目录下面怎么归档；默认按类型分目录，和以前一样）"
@@ -905,6 +1000,10 @@ class MainActivity : Activity() {
 
         // ---- 6. 运行日志 ----
         val c6 = card(root, "6. 运行日志")
+        // v1.4.0：清理停止/被杀进程后残留的 .part 临时文件
+        val rowLogTools = row(c6)
+        val btnCleanParts = button(rowLogTools, "清理残留 .part 临时文件", primary = false)
+        btnCleanParts.setOnClickListener { cleanParts() }
         tvLog = TextView(this).apply {
             text = "（暂无日志）"
             textSize = 11f
@@ -1051,6 +1150,14 @@ class MainActivity : Activity() {
             dedupeKeep = dedupeKeep,
             afterDate = etAfterDate.text.toString(),
             beforeDate = etBeforeDate.text.toString(),
+            // v1.4.0 新字段
+            fileNameTemplate = etFileNameTemplate.text.toString(),
+            minDownloadTimes = etMinDownloadTimes.text.toString(),
+            skipDead = cbSkipDead.isChecked,
+            nfkc = cbNfkc.isChecked,
+            perGroupMaxMb = etPerGroupMaxMb.text.toString(),
+            wifiOnly = cbWifiOnly.isChecked,
+            chargeOnly = cbChargeOnly.isChecked,
         )
     }
 
@@ -1114,6 +1221,14 @@ class MainActivity : Activity() {
         dedupeKeep = DedupeKeep.fromKey(d.dedupeKeep).key
         etAfterDate.setText(d.afterDate)
         etBeforeDate.setText(d.beforeDate)
+        // v1.4.0 新字段
+        etFileNameTemplate.setText(d.fileNameTemplate)
+        etMinDownloadTimes.setText(d.minDownloadTimes)
+        cbSkipDead.isChecked = d.skipDead
+        cbNfkc.isChecked = d.nfkc
+        etPerGroupMaxMb.setText(d.perGroupMaxMb)
+        cbWifiOnly.isChecked = d.wifiOnly
+        cbChargeOnly.isChecked = d.chargeOnly
         refreshSortButtons()
         refreshDirLayoutButtons()
         refreshConcurrencyButtons()
@@ -1281,6 +1396,87 @@ class MainActivity : Activity() {
         persistFavExcludeKeywords()
         rebuildFavExcludeChips()
         toast("已删除常用排除词：$kw")
+    }
+
+    // ---- 常用上传者（v1.4.0：和常用关键词一样的用法，作用于「上传者关键词」输入框） ----
+
+    private fun loadFavUploaders() {
+        val raw = getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE)
+            .getString(UploaderFavorites.PREFS_KEY, "")
+        favUploaders = UploaderFavorites.parse(raw).toMutableList()
+    }
+
+    private fun persistFavUploaders() {
+        getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(UploaderFavorites.PREFS_KEY, UploaderFavorites.serialize(favUploaders))
+            .apply()
+    }
+
+    private fun rebuildFavUploaderChips() {
+        uploaderFavRow.removeAllViews()
+        if (favUploaders.isEmpty()) {
+            uploaderFavRow.addView(TextView(this).apply {
+                text = "（还没有常用上传者：在上传者框填好名字，再点「＋ 把上传者框里的词存为常用」）"
+                textSize = 12f
+                setTextColor(getColor(R.color.text_secondary))
+                setPadding(0, dp(4), 0, dp(4))
+            })
+            return
+        }
+        for (name in favUploaders) {
+            val chip = TextView(this).apply {
+                text = name
+                textSize = 13f
+                setTextColor(getColor(R.color.brand_primary))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                maxWidth = dp(220)
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(Color.parseColor("#E8F0FE"))
+                    setStroke(dp(1), getColor(R.color.brand_primary))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { rightMargin = dp(6); topMargin = dp(4); bottomMargin = dp(4) }
+                setOnClickListener {
+                    etUploader.setText(name)
+                    etUploader.setSelection(etUploader.text.length)
+                    toast("已填入上传者框：$name")
+                }
+                setOnLongClickListener {
+                    deleteFavUploader(name)
+                    true
+                }
+            }
+            uploaderFavRow.addView(chip)
+        }
+    }
+
+    private fun saveCurrentUploaderAsFav() {
+        val name = etUploader.text.toString().trim()
+        if (name.isEmpty()) {
+            toast("先在「上传者关键词」输入框里输入名字，再点保存")
+            return
+        }
+        if (UploaderFavorites.contains(favUploaders, name)) {
+            toast("已经在常用上传者里了：$name")
+            return
+        }
+        val full = favUploaders.size >= UploaderFavorites.MAX_COUNT
+        favUploaders = UploaderFavorites.add(favUploaders, name).toMutableList()
+        persistFavUploaders()
+        rebuildFavUploaderChips()
+        toast(if (full) "已存为常用上传者：$name（最多 ${UploaderFavorites.MAX_COUNT} 个，最旧的已挤掉）" else "已存为常用上传者：$name")
+    }
+
+    private fun deleteFavUploader(name: String) {
+        favUploaders = UploaderFavorites.remove(favUploaders, name).toMutableList()
+        persistFavUploaders()
+        rebuildFavUploaderChips()
+        toast("已删除常用上传者：$name")
     }
 
     // ---- 筛选口令（v1.3.2：复制 / 导入整页筛选条件） ----
@@ -2074,14 +2270,28 @@ class MainActivity : Activity() {
             toast("每群最多 N 个请填 0~1000000 的整数（留空或 0 = 不限）")
             return null
         }
+        // v1.4.0：热门下载次数 / 每群体积上限 输入校验（超大/非法/负数直接拦下，不静默当 0）
+        val minDlRaw = etMinDownloadTimes.text.toString().trim()
+        val minDownloadTimes = if (minDlRaw.isEmpty()) 0 else minDlRaw.toIntOrNull()
+        if (minDownloadTimes == null || minDownloadTimes < 0 || minDownloadTimes > 1_000_000_000) {
+            toast("只抓下载次数请填 0~1000000000 的整数（留空或 0 = 不限）")
+            return null
+        }
+        val perGroupMbRaw = etPerGroupMaxMb.text.toString().trim()
+        val perGroupMaxMb = if (perGroupMbRaw.isEmpty()) 0.0 else perGroupMbRaw.toDoubleOrNull()
+        if (perGroupMaxMb == null || perGroupMaxMb.isNaN() || perGroupMaxMb.isInfinite() || perGroupMaxMb < 0.0) {
+            toast("每群最多下 X MB 请填非负数字（留空或 0 = 不限）")
+            return null
+        }
         val types = JSONArray()
         for ((cat, cb) in typeChecks) if (cb.isChecked) types.put(cat.key)
         // 类型全不选 + 没填自定义后缀 + 没勾空白后缀 + 没填自定义名称关键词 + 没填路径/上传者关键词 → 什么都没法匹配，拦一下
         // （v1.0.9：类型全不选 = 不限类型，允许只靠路径关键词 / 上传者关键词筛选）
         if (types.length() == 0 && etCustomExt.text.isBlank() && !cbNoExt.isChecked && etKeyword.text.isBlank() &&
-            etPathKeyword.text.isBlank() && etUploader.text.isBlank() && afterDate.isEmpty() && beforeDate.isEmpty()
+            etPathKeyword.text.isBlank() && etUploader.text.isBlank() && afterDate.isEmpty() && beforeDate.isEmpty() &&
+            minDownloadTimes == 0
         ) {
-            toast("至少勾选一种文件类型，或填写自定义后缀 / 勾空白后缀 / 自定义名称关键词 / 路径关键词 / 上传者关键词 / 上传日期区间")
+            toast("至少勾选一种文件类型，或填写自定义后缀 / 勾空白后缀 / 自定义名称关键词 / 路径关键词 / 上传者关键词 / 上传日期区间 / 热门下载次数")
             return null
         }
         fun sentName(g: GroupItem): String = if (g.name.isBlank() && g.remark.isBlank()) "" else g.display
@@ -2138,6 +2348,14 @@ class MainActivity : Activity() {
             put("dedupeKeep", dedupeKeep)
             put("afterDate", afterDate)
             put("beforeDate", beforeDate)
+            // v1.4.0 新增
+            put("fileNameTemplate", etFileNameTemplate.text.toString().trim())
+            put("minDownloadTimes", minDownloadTimes)
+            put("skipDead", cbSkipDead.isChecked)
+            put("nfkc", cbNfkc.isChecked)
+            put("perGroupMaxMb", perGroupMaxMb)
+            put("wifiOnly", cbWifiOnly.isChecked)
+            put("chargeOnly", cbChargeOnly.isChecked)
         }
     }
 
@@ -2204,6 +2422,19 @@ class MainActivity : Activity() {
         asyncCall(JSONObject().put("cmd", "clearLedger"), 4000) { r ->
             if (r != null && r.optBoolean("ok")) toast("已清空 ${r.optInt("cleared")} 条已下载记录")
             else toast("操作失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.4.0：清理残留的 .part 临时文件（停止/被杀进程留下的半成品）。 */
+    private fun cleanParts() {
+        asyncCall(JSONObject().put("cmd", "cleanParts"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) {
+                val n = r.optInt("count", 0)
+                val bytes = r.optLong("bytes", 0L)
+                toast(if (n == 0) "没有残留的 .part 临时文件" else "已清理 $n 个残留 .part 临时文件，释放 ${Formats.size(bytes)}")
+            } else {
+                toast("清理失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+            }
         }
     }
 

@@ -12,6 +12,8 @@ class ScanConfigTest {
         size: Long = 100,
         uploadTimeSec: Long = 1_700_000_000L,
         uploader: String = "u",
+        downloadTimes: Int = 0,
+        deadTime: Int = 0,
     ) = FileEntry(
         fileId = "fid-" + name,
         name = name,
@@ -20,6 +22,8 @@ class ScanConfigTest {
         busId = 102,
         uploader = uploader,
         uploadTimeSec = uploadTimeSec,
+        downloadTimes = downloadTimes,
+        deadTime = deadTime,
     )
 
     private val now = 1_700_000_000L
@@ -560,5 +564,64 @@ class ScanConfigTest {
         assertEquals(DedupeKeep.FIRST.key, cfg.dedupeKeep)
         assertEquals("", cfg.afterDate)
         assertEquals("", cfg.beforeDate)
+    }
+
+    // ---------- v1.4.0 新增 ----------
+
+    @Test
+    fun minDownloadTimes_filtersHotFiles() {
+        val cfg = ScanConfig(minDownloadTimes = 5)
+        assertTrue(cfg.matches(entry("hot.pdf", downloadTimes = 5), now))
+        assertTrue(cfg.matches(entry("hot.pdf", downloadTimes = 100), now))
+        assertFalse(cfg.matches(entry("cold.pdf", downloadTimes = 4), now))
+        assertFalse(cfg.matches(entry("zero.pdf", downloadTimes = 0), now))
+        // 0 = 不限
+        assertTrue(ScanConfig().matches(entry("zero.pdf", downloadTimes = 0), now))
+        assertTrue(ScanConfig(minDownloadTimes = 0).matches(entry("zero.pdf", downloadTimes = 0), now))
+    }
+
+    @Test
+    fun skipDead_excludesDeadEntries() {
+        val dead = entry("dead.pdf", deadTime = 1700000001)
+        val live = entry("live.pdf", deadTime = 0)
+        assertTrue(ScanConfig().matches(dead, now)) // 默认不跳过
+        assertFalse(ScanConfig(skipDead = true).matches(dead, now))
+        assertTrue(ScanConfig(skipDead = true).matches(live, now))
+    }
+
+    @Test
+    fun nfkc_normalizesFullWidthNamePathUploaderAndTokens() {
+        val fullName = entry("Ｒｅｐｏｒｔ２０２４．ＰＤＦ", uploader = "张Ａ")
+        // 默认关：全角字符和半角关键词 / 类型都对不上
+        assertFalse(ScanConfig(keyword = "report").matches(fullName, now))
+        assertFalse(ScanConfig(types = setOf(FileCategory.DOC)).matches(fullName, now))
+        // 开启后：全角文件名 → 半角，关键词 / 类型 / 全角逗号分词 / 上传者都能匹配
+        val cfg = ScanConfig(keyword = "report", types = setOf(FileCategory.DOC), nfkc = true)
+        assertTrue(cfg.matches(fullName, now))
+        // 全角后缀写法 ＰＤＦ / ｐｄｆ 在 NFKC 下等同 pdf
+        assertTrue(ScanConfig(types = emptySet(), customExts = setOf("ＰＤＦ"), nfkc = true).matches(fullName, now))
+        assertFalse(ScanConfig(types = emptySet(), customExts = setOf("ＰＤＦ"), nfkc = false).matches(fullName, now))
+        assertTrue(ScanConfig(keyword = "数学，英语", nfkc = true).matches(entry("数学作业.pdf"), now))
+        assertTrue(ScanConfig(uploaderKeyword = "张a", nfkc = true).matches(fullName, now))
+        assertFalse(ScanConfig(uploaderKeyword = "张a", nfkc = false).matches(fullName, now))
+        // 路径里的全角斜杠 / 全角数字：NFKC 后当半角看
+        val pcfg = ScanConfig(pathKeyword = "2024", nfkc = true)
+        assertTrue(pcfg.matches(entry("a.pdf"), now, folderPath = "资料／２０２４"))
+        assertFalse(ScanConfig(pathKeyword = "2024", nfkc = false).matches(entry("a.pdf"), now, folderPath = "资料／２０２４"))
+        // 剪枝目录同样受益
+        assertTrue(ScanConfig(pruneKeywords = "old", nfkc = true).isPrunedFolder("备份／ＯＬＤ"))
+        assertFalse(ScanConfig(pruneKeywords = "old", nfkc = false).isPrunedFolder("备份／ＯＬＤ"))
+    }
+
+    @Test
+    fun v140Fields_defaultValues() {
+        val cfg = ScanConfig()
+        assertEquals("", cfg.fileNameTemplate)
+        assertEquals(0, cfg.minDownloadTimes)
+        assertFalse(cfg.skipDead)
+        assertFalse(cfg.nfkc)
+        assertEquals(0L, cfg.perGroupMaxBytes)
+        assertFalse(cfg.wifiOnly)
+        assertFalse(cfg.chargeOnly)
     }
 }

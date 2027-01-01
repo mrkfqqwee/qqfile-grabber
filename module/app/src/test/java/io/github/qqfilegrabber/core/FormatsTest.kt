@@ -315,4 +315,34 @@ class FormatsTest {
         assertEquals("未知时间", Formats.dateOf(0))
         assertEquals("未知时间", Formats.dateOf(-1))
     }
+
+    @Test
+    fun fileNameFromTemplate_allPlaceholders_andAutoExt() {
+        val t = 1700000000L
+        val d = Formats.dateOf(t)
+        // 没写 {原名} / {扩展名} 时自动补原扩展名；上传者空 → 未知上传者；序号从 1 起
+        assertEquals("${d}_张三_数学 作业.pdf", Formats.fileNameFromTemplate("{日期}_{上传者}_{基名}", "数学 作业.pdf", "学习群", 123456L, "张三", t, 1))
+        assertEquals("未知时间_未知上传者_README", Formats.fileNameFromTemplate("{日期}_{上传者}_{基名}", "README", "学习群", 123456L, "", 0L, 1))
+        // 显式 {原名} / {扩展名} 不会重复补扩展名
+        assertEquals("3_数学 作业.pdf", Formats.fileNameFromTemplate("{序号}_{原名}", "数学 作业.pdf", "学习群", 123456L, "张三", t, 3))
+        assertEquals("123456-pdf", Formats.fileNameFromTemplate("{群号}-{扩展名}", "数学 作业.pdf", "学习群", 123456L, "张三", t, 1))
+        assertEquals("学习群_数学 作业.pdf", Formats.fileNameFromTemplate("{群名}_{原名}", "数学 作业.pdf", "学习群", 123456L, "张三", t, 1))
+        // 全角大括号也认；模板为空 / 只有占位符替换出空白 → 退回原名
+        assertEquals("学习群_数学 作业.pdf", Formats.fileNameFromTemplate("｛群名｝_｛原名｝", "数学 作业.pdf", "学习群", 123456L, "张三", t, 1))
+        assertEquals("a.pdf", Formats.fileNameFromTemplate("   ", "a.pdf"))
+        // 不认识的占位符原样保留
+        assertEquals("{未知}_a.pdf", Formats.fileNameFromTemplate("{未知}_{原名}", "a.pdf"))
+    }
+
+    @Test
+    fun fileNameFromTemplate_placeholderValueIsNotExpandedTwice() {
+        val t = 1700000000L
+        val out = Formats.fileNameFromTemplate(
+            "{上传者}/{群名}/{原名}", "a.pdf", groupName = "{日期}", groupCode = 123456L, uploader = "{群号}", uploadTimeSec = t, index = 1,
+        )
+        // 上传者/群名里自带的占位符字样原样落进结果，不会被再展开
+        assertEquals("{群号}/{日期}/a.pdf", out)
+        // 日期缺失用「未知时间」
+        assertTrue(Formats.fileNameFromTemplate("{日期}_{基名}", "report.docx", uploadTimeSec = 0L).startsWith("未知时间_report"))
+    }
 }

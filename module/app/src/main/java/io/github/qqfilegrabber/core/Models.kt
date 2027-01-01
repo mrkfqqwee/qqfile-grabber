@@ -37,6 +37,9 @@ data class MatchEntry(
     val md5: String = "",
     val groupCode: Long = 0,
     val groupName: String = "",
+    // ---- v1.4.0：热门/失效/排序用 ----
+    val downloadTimes: Int = 0,
+    val deadTime: Int = 0,
 )
 
 /** 扫描时的一页原始条目。 */

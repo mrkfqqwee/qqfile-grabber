@@ -216,6 +216,45 @@ object Formats {
         return if (resolved.isEmpty()) fileName else resolved + fileName
     }
 
+    /** v1.4.0 保存文件名模板不认识的原样保留；这里只匹配这 8 个占位符（全角大括号也认）。 */
+    private val NAME_TEMPLATE_TOKEN = Regex("\\{(原名|基名|扩展名|群名|群号|上传者|日期|序号)\\}")
+
+    /**
+     * 保存文件名模板（v1.4.0）：按模板给保存的文件重新起名，一次正则替换（占位符替换出来的文字不会被二次展开）。
+     * 支持 {原名}（完整原名，含扩展名）、{基名}（去掉扩展名）、{扩展名}（小写、不含点）、{群名}、{群号}、
+     * {上传者}（空 = 未知上传者）、{日期}（上传日期 yyyy-MM-dd；缺失 = 未知时间）、{序号}（从 1 开始）。
+     * 模板里没写 {原名} 也没写 {扩展名} 时，自动在末尾补上原扩展名（避免下出来的文件没后缀打不开）。
+     * 模板为空 / 替换后为空 → 原样返回 [originalName]；非法字符与长度由调用方随后交给 [fileName] 清洗。
+     */
+    fun fileNameFromTemplate(
+        template: String,
+        originalName: String,
+        groupName: String = "",
+        groupCode: Long = 0L,
+        uploader: String = "",
+        uploadTimeSec: Long = 0L,
+        index: Int = 1,
+    ): String {
+        val tpl = template.trim().replace('｛', '{').replace('｝', '}')
+        if (tpl.isEmpty()) return originalName
+        val ext = FileClassifier.extensionOf(originalName)
+        val base = if (ext.isNotEmpty()) originalName.dropLast(ext.length + 1) else originalName
+        val values = mapOf(
+            "原名" to originalName,
+            "基名" to base,
+            "扩展名" to ext,
+            "群名" to groupName.trim(),
+            "群号" to groupCode.coerceAtLeast(0L).toString(),
+            "上传者" to uploader.trim().ifEmpty { "未知上传者" },
+            "日期" to dateOf(uploadTimeSec),
+            "序号" to index.coerceAtLeast(1).toString(),
+        )
+        val resolved = NAME_TEMPLATE_TOKEN.replace(tpl) { m -> values[m.groupValues[1]] ?: m.value }
+        if (resolved.isBlank()) return originalName
+        val hasExtToken = tpl.contains("{原名}") || tpl.contains("{扩展名}")
+        return if (!hasExtToken && ext.isNotEmpty()) "$resolved.$ext" else resolved
+    }
+
     /** 上传时间（秒）→ yyyy-MM；<=0 或无法格式化返回「未知时间」。 */
     fun monthOf(uploadTimeSec: Long): String {
         if (uploadTimeSec <= 0L) return "未知时间"

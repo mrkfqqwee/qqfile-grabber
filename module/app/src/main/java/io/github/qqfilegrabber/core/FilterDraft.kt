@@ -51,6 +51,14 @@ data class FilterDraft(
     val dedupeKeep: String = "first",
     val afterDate: String = "",
     val beforeDate: String = "",
+    // ---- v1.4.0 新增字段（老草稿里没有这些 key 时走默认值） ----
+    val fileNameTemplate: String = "",
+    val minDownloadTimes: String = "",
+    val skipDead: Boolean = false,
+    val nfkc: Boolean = false,
+    val perGroupMaxMb: String = "",
+    val wifiOnly: Boolean = false,
+    val chargeOnly: Boolean = false,
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -93,6 +101,13 @@ data class FilterDraft(
         append("dedupeKeep=").append(sanitize(dedupeKeep)).append('\n')
         append("afterDate=").append(sanitize(afterDate)).append('\n')
         append("beforeDate=").append(sanitize(beforeDate)).append('\n')
+        append("fileNameTemplate=").append(sanitize(fileNameTemplate)).append('\n')
+        append("minDownloadTimes=").append(sanitize(minDownloadTimes)).append('\n')
+        append("skipDead=").append(skipDead).append('\n')
+        append("nfkc=").append(nfkc).append('\n')
+        append("perGroupMaxMb=").append(sanitize(perGroupMaxMb)).append('\n')
+        append("wifiOnly=").append(wifiOnly).append('\n')
+        append("chargeOnly=").append(chargeOnly).append('\n')
     }
 
     companion object {
@@ -151,6 +166,13 @@ data class FilterDraft(
                     "dedupeKeep" -> d.copy(dedupeKeep = DedupeKeep.fromKey(v.trim()).key)
                     "afterDate" -> d.copy(afterDate = v)
                     "beforeDate" -> d.copy(beforeDate = v)
+                    "fileNameTemplate" -> d.copy(fileNameTemplate = v)
+                    "minDownloadTimes" -> d.copy(minDownloadTimes = v)
+                    "skipDead" -> d.copy(skipDead = v.toBoolean())
+                    "nfkc" -> d.copy(nfkc = v.toBoolean())
+                    "perGroupMaxMb" -> d.copy(perGroupMaxMb = v)
+                    "wifiOnly" -> d.copy(wifiOnly = v.toBoolean())
+                    "chargeOnly" -> d.copy(chargeOnly = v.toBoolean())
                     else -> d
                 }
             }
