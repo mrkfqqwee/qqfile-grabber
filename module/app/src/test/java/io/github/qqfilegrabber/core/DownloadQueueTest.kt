@@ -536,4 +536,32 @@ class DownloadQueueTest {
         assertEquals(5L, snap.bytesDone)
         assertEquals("hello", File(dir, "a.pdf").readText())
     }
+
+    // ---------- v1.4.3：失败超过 30 条保留最后 30 条 ----------
+
+    @Test
+    fun failures_over30_keepLast30InFailureOrder() {
+        val dir = tempDir()
+        val sink = FakeSink(dir)
+        val backend = object : DownloadBackend {
+            override fun resolve(task: DownloadTask): ResolveResult = ResolveResult.Ok(
+                DownloadInfo(retCode = 0, downloadIp = "1.1.1.1", downloadUrlHex = "ab"),
+            )
+
+            override fun fetch(
+                source: DownloadSource, part: File, expectedSize: Long, task: DownloadTask,
+                isCancelled: () -> Boolean, onBytes: (Long) -> Unit,
+            ): FetchResult = FetchResult.Fail("HTTP 500")
+        }
+        val tasks = (0 until 40).map { task("f$it", "f$it.pdf", 10) }
+
+        val snap = DownloadQueue.run(tasks, backend, sink, concurrency = 1)
+
+        assertEquals(40, snap.failed)
+        // 之前 failures 用 ConcurrentHashMap，迭代是哈希顺序，takeLast(30) 留下的是随机 30 条；
+        // 现在必须按失败先后保留最后 30 条（f10..f39）
+        assertEquals(30, snap.failures.size)
+        assertEquals((10 until 40).map { "f$it" }, snap.failures.map { it.fileId })
+        assertEquals(snap.failures.map { "${it.name}: ${it.message}" }, snap.errors)
+    }
 }

@@ -2,7 +2,7 @@ package io.github.qqfilegrabber.core
 
 import java.io.File
 import java.util.Collections
-import java.util.concurrent.ConcurrentHashMap
+import java.util.LinkedHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -126,12 +126,14 @@ object DownloadQueue {
         val skipped = AtomicInteger(0)
         val bytesDone = AtomicLong(0)
         val current = Collections.synchronizedList(ArrayList<String>())
-        val failures = ConcurrentHashMap<String, DownloadFailure>()
+        // v1.4.3 修复：按失败先后顺序保存，takeLast(30) 才是真正的「最近 30 条」；
+        // 之前用 ConcurrentHashMap 迭代顺序是哈希桶顺序，失败超过 30 个时留下的是任意 30 条。
+        val failures = Collections.synchronizedMap(LinkedHashMap<String, DownloadFailure>())
         val lastReport = AtomicLong(0)
 
         fun snapshot(): DownloadSnapshot {
             val cur = synchronized(current) { current.toList() }
-            val lastFails = failures.values.toList().takeLast(30)
+            val lastFails = synchronized(failures) { failures.values.toList().takeLast(30) }
             return DownloadSnapshot(
                 total = total,
                 done = done.get(),
@@ -154,7 +156,11 @@ object DownloadQueue {
 
         fun markFailed(task: DownloadTask, message: String) {
             failed.incrementAndGet()
-            failures[task.match.fileId] = DownloadFailure(task.match.fileId, task.match.name, message)
+            synchronized(failures) {
+                // 同一 fileId 再次失败时移到队尾，保持「最近 30 条」按最后失败时间排序
+                failures.remove(task.match.fileId)
+                failures[task.match.fileId] = DownloadFailure(task.match.fileId, task.match.name, message)
+            }
         }
 
         fun process(task: DownloadTask) {

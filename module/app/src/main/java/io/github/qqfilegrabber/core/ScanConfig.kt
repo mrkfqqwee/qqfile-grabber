@@ -204,8 +204,10 @@ data class ScanConfig(
         if (maxDownloadTimes > 0 && entry.downloadTimes > maxDownloadTimes) return false
         if (skipDead && entry.deadTime > 0) return false
         // 1d) v1.4.2：文件名长度范围（按完整文件名的字符数，去首尾空白）
+        // v1.4.3 修复：按码点数（emoji 等代理对算 1 个字），之前用 String.length 会把 emoji 算成 2 个字
         if (minNameLen > 0 || maxNameLen > 0) {
-            val len = entry.name.trim().length
+            val trimmed = entry.name.trim()
+            val len = trimmed.codePointCount(0, trimmed.length)
             if (minNameLen > 0 && len < minNameLen) return false
             if (maxNameLen > 0 && len > maxNameLen) return false
         }

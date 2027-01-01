@@ -379,4 +379,37 @@ class FormatsTest {
         assertEquals("按上传周", DirLayout.labelOf("week"))
         assertTrue(DirLayout.KEYS.contains("week"))
     }
+
+    // ---------- v1.4.3：跨年周归档 / MediaStore 相对路径修复 ----------
+
+    @Test
+    fun weekOf_crossYear_usesWeekYearSoSameWeekStaysTogether() {
+        fun localNoon(year: Int, month: Int, day: Int): Long =
+            java.util.Calendar.getInstance().apply {
+                set(year, month, day, 12, 0, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+            }.timeInMillis / 1000L
+
+        val dec31 = localNoon(2026, java.util.Calendar.DECEMBER, 31)
+        val jan1Next = localNoon(2027, java.util.Calendar.JANUARY, 1)
+        val jan1Prev = localNoon(2026, java.util.Calendar.JANUARY, 1)
+        // 2026-12-31（周四）和 2027-01-01（周五）是同一周，必须落到同一个周目录；
+        // 之前用日历年 yyyy + ww 会分别变成 2026-W01 / 2027-W01，还会和 2026-01-01 的 2026-W01 撞目录
+        assertEquals("2027-W01", Formats.weekOf(dec31))
+        assertEquals(Formats.weekOf(dec31), Formats.weekOf(jan1Next))
+        assertEquals("2026-W01", Formats.weekOf(jan1Prev))
+        assertEquals(
+            "学习群_123456/2027-W01",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.WEEK, "", dec31),
+        )
+    }
+
+    @Test
+    fun mediaStoreRelativePath_alwaysEndsWithSlash_andHandlesNested() {
+        assertEquals("Download/QQ群文件抓取器/", Formats.mediaStoreRelativePath(""))
+        assertEquals("Download/QQ群文件抓取器/", Formats.mediaStoreRelativePath("/"))
+        assertEquals("Download/QQ群文件抓取器/学习群_1/文档/", Formats.mediaStoreRelativePath("学习群_1/文档"))
+        assertEquals("Download/QQ群文件抓取器/学习群_1/文档/", Formats.mediaStoreRelativePath("/学习群_1/文档/"))
+        assertEquals("Download/QQ群文件抓取器/学习群_1/", Formats.mediaStoreRelativePath("学习群_1/"))
+    }
 }

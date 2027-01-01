@@ -435,12 +435,20 @@ class MainActivity : Activity() {
         c2.addView(cbNoExt)
         // v1.4.2：排除空白后缀（只要带扩展名的文件）
         cbExcludeNoExt = CheckBox(this).apply {
-            text = "排除空白后缀：没有扩展名的文件一律不要（只要带扩展名的文件）"
+            text = "排除空白后缀：没有扩展名的文件一律不要（只要带扩展名的文件；和「空白后缀」互斥）"
             textSize = 13.5f
             isChecked = false
             setTextColor(getColor(R.color.text_primary))
         }
         c2.addView(cbExcludeNoExt)
+        // v1.4.3 修复：「空白后缀」和「排除空白后缀」同时勾选会自相矛盾（排除优先，空白后缀永远搜不到），
+        // 改成互斥：勾一个自动取消另一个；恢复老草稿时如果两个都是 true，以后设置的「排除空白后缀」为准。
+        cbNoExt.setOnCheckedChangeListener { _, checked ->
+            if (checked && cbExcludeNoExt.isChecked) cbExcludeNoExt.isChecked = false
+        }
+        cbExcludeNoExt.setOnCheckedChangeListener { _, checked ->
+            if (checked && cbNoExt.isChecked) cbNoExt.isChecked = false
+        }
         // 常用后缀快捷词（v1.1.0）：和常用关键词一样，点一下直接填进上面的自定义后缀框，长按删除
         c2.addView(TextView(this).apply {
             text = "常用后缀（点一下直接填进上面的自定义后缀框；长按某个删除；最多 ${ExtFavorites.MAX_COUNT} 个）"
@@ -2387,13 +2395,16 @@ class MainActivity : Activity() {
         }
         val types = JSONArray()
         for ((cat, cb) in typeChecks) if (cb.isChecked) types.put(cat.key)
-        // 类型全不选 + 没填自定义后缀 + 没勾空白后缀 + 没填自定义名称关键词 + 没填路径/上传者关键词 → 什么都没法匹配，拦一下
+        // 类型全不选 + 没填自定义后缀 + 没勾空白后缀 + 没填自定义名称关键词 + 没填路径/上传者关键词 + 其他筛选全空 → 什么都没法匹配，拦一下
         // （v1.0.9：类型全不选 = 不限类型，允许只靠路径关键词 / 上传者关键词筛选）
+        // v1.4.3 修复：补上 v1.4.2 新增的 5 个筛选条件（最多下载次数 / 最近 N 小时 / 文件名最短最长 / 排除空白后缀），
+        // 之前只设这些条件、类型全不选时会被误拦「至少勾选一种文件类型」。
         if (types.length() == 0 && etCustomExt.text.isBlank() && !cbNoExt.isChecked && etKeyword.text.isBlank() &&
             etPathKeyword.text.isBlank() && etUploader.text.isBlank() && afterDate.isEmpty() && beforeDate.isEmpty() &&
-            minDownloadTimes == 0
+            minDownloadTimes == 0 && maxDownloadTimes == 0 && recentHours == 0 &&
+            minNameLen == 0 && maxNameLen == 0 && !cbExcludeNoExt.isChecked
         ) {
-            toast("至少勾选一种文件类型，或填写自定义后缀 / 勾空白后缀 / 自定义名称关键词 / 路径关键词 / 上传者关键词 / 上传日期区间 / 热门下载次数")
+            toast("至少勾选一种文件类型，或填/勾任意一个筛选条件（自定义后缀、空白后缀、名称/路径/上传者关键词、上传日期、热门/冷门下载次数、最近 N 小时、文件名长度、排除空白后缀）")
             return null
         }
         fun sentName(g: GroupItem): String = if (g.name.isBlank() && g.remark.isBlank()) "" else g.display

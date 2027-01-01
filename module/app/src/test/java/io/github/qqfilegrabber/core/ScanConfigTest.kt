@@ -688,6 +688,10 @@ class ScanConfigTest {
         assertTrue(ScanConfig(minNameLen = 5).matches(entry("abcdefghijk.pdf"), now))
         assertTrue(ScanConfig(maxNameLen = 5).matches(entry("a.pdf"), now))
         assertFalse(ScanConfig(maxNameLen = 4).matches(entry("a.pdf"), now))
+        // v1.4.3：按完整字符（码点）数，emoji 算 1 个字而不是 2 个 UTF-16 单元（"😀.txt" 共 5 个字）
+        assertTrue(ScanConfig(minNameLen = 5, maxNameLen = 5).matches(entry("😀.txt"), now))
+        assertFalse(ScanConfig(minNameLen = 6).matches(entry("😀.txt"), now))
+        assertFalse(ScanConfig(maxNameLen = 4).matches(entry("😀.txt"), now))
 
         // 排除空白后缀：没有扩展名的一律不要（默认不排除）
         val noExtCfg = ScanConfig(excludeNoExt = true)

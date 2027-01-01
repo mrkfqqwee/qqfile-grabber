@@ -243,9 +243,40 @@ object GrabController {
                 return
             }
 
+            // v1.4.3：扫描对比 / 只抓新增 / 只抓新文件都基于同一个「本次扫描完整命中」。
+            // 之前先用「只抓新文件」剔掉本地已有的再算 delta 和基准，导致：
+            // 1) 较上次扫描的新增/消失随本地下载状态乱跳；2) 用户取消「只抓新文件」后，之前下过的文件会被当成新增。
+            val scanned = result.matched
+            var effective = scanned
+            // v1.3.4：扫描对比（只和上一次成功完成的扫描比；取消 / 出错的不更新基准）
+            if (scan.state == "done") {
+                val prev = previousScanMatches
+                val delta = if (prev != null) ScanDelta.compare(prev, scanned) else null
+                scanDelta = delta
+                // 基准用本次完整命中（过滤前），这样下一次「较上次扫描」不会把已被剔掉的当成新增
+                previousScanMatches = scanned
+                // v1.4.2：只抓较上次扫描新增的文件——第一次扫描没有对比基准时不过滤，从第二次扫描起只保留新增项
+                if (cfg.onlyAdded) {
+                    if (prev != null && delta != null) {
+                        val added = delta.added
+                        val removed = scanned.size - added.size
+                        if (removed > 0) {
+                            effective = added
+                            matches = effective
+                            groupStats = GroupBatch.recountStats(groupStats, effective)
+                            scan = scan.copy(
+                                matched = effective.size,
+                                matchedBytes = effective.sumOf { it.size.coerceAtLeast(0) },
+                            )
+                            GrabLog.i("只抓新增：较上次扫描未新增的 $removed 个已剔除，剩 ${effective.size} 个")
+                        }
+                    } else {
+                        GrabLog.i("只抓新增：第一次扫描还没有对比基准，本次不剔除（从下次扫描起生效）")
+                    }
+                }
+            }
             // 只抓新文件（v1.2.0）：把本地已经有的（台账/文件在盘）从命中里剔除，预览 / 统计 / 下载计划都用剔除后的结果。
             // 和「强制重新下载」同时勾时以强制重新下载为准（只抓新文件不生效）。
-            var effective = result.matched
             if (cfg.onlyNew && !cfg.forceRedownload && effective.isNotEmpty()) {
                 val ctx0 = HostEnv.appContext ?: throw IllegalStateException("宿主 Context 未就绪")
                 val probeSink = AndroidFileSink(ctx0)
@@ -264,33 +295,6 @@ object GrabController {
                         matchedBytes = effective.sumOf { it.size.coerceAtLeast(0) },
                     )
                     GrabLog.i("只抓新文件：已下载过的 $removed 个已剔除，剩 ${effective.size} 个")
-                }
-            }
-            // v1.3.4：扫描对比（只和上一次成功完成的扫描比；取消 / 出错的不更新基准）
-            if (scan.state == "done") {
-                val prev = previousScanMatches
-                val delta = if (prev != null) ScanDelta.compare(prev, effective) else null
-                scanDelta = delta
-                // 基准用本次完整命中（过滤前），这样下一次「较上次扫描」不会把已被剔掉的当成新增
-                previousScanMatches = effective
-                // v1.4.2：只抓较上次扫描新增的文件——第一次扫描没有对比基准时不过滤，从第二次扫描起只保留新增项
-                if (cfg.onlyAdded) {
-                    if (prev != null && delta != null) {
-                        val added = ScanDelta.keepAdded(prev, effective)
-                        val removed = effective.size - added.size
-                        if (removed > 0) {
-                            effective = added
-                            matches = effective
-                            groupStats = GroupBatch.recountStats(groupStats, effective)
-                            scan = scan.copy(
-                                matched = effective.size,
-                                matchedBytes = effective.sumOf { it.size.coerceAtLeast(0) },
-                            )
-                            GrabLog.i("只抓新增：较上次扫描未新增的 $removed 个已剔除，剩 ${effective.size} 个")
-                        }
-                    } else {
-                        GrabLog.i("只抓新增：第一次扫描还没有对比基准，本次不剔除（从下次扫描起生效）")
-                    }
                 }
             }
             if (!grab) {

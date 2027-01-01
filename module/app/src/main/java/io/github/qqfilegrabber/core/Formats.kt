@@ -83,7 +83,7 @@ object Formats {
      * - 按类型：<群名_群号>/<类型>
      * - 按上传者：<群名_群号>/<上传者>（空名字用「未知上传者」，非法字符清洗）
      * - 按上传年月：<群名_群号>/<yyyy-MM>（上传时间缺失用「未知时间」）
-     * - 按上传周（v1.4.2）：<群名_群号>/<yyyy-Www>（上传时间缺失用「未知时间」）
+     * - 按上传周（v1.4.2；v1.4.3 改用周纪年）：<群名_群号>/<YYYY-Www>（上传时间缺失用「未知时间」）
      * - 按扩展名：<群名_群号>/<扩展名小写>（无后缀用「无后缀」；[fileName] 不传时按无后缀算）
      * - 按大小：<群名_群号>/<大小档位>（见 [sizeBucket]；[sizeBytes] 不传按 0 算「小于1MB」）
      * - 不分目录：<群名_群号>
@@ -267,11 +267,16 @@ object Formats {
         }.getOrDefault("未知时间")
     }
 
-    /** 上传时间（秒）→ yyyy-Www（按上传周归档用，v1.4.2）；<=0 或无法格式化返回「未知时间」。 */
+    /**
+     * 上传时间（秒）→ YYYY-Www（按上传周归档用，v1.4.2；v1.4.3 修复：年份用周纪年 YYYY 而不是日历年 yyyy）。
+     * 之前用 yyyy + ww：跨年那一周（如 2026-12-31 与 2027-01-01）会分别落进 2026-W01 和 2027-W01，
+     * 还会和当年 1 月初的 2026-W01 撞到同一个目录；改用 YYYY 后同一周始终归到同一个周纪年目录。
+     * <=0 或无法格式化返回「未知时间」。
+     */
     fun weekOf(uploadTimeSec: Long): String {
         if (uploadTimeSec <= 0L) return "未知时间"
         return runCatching {
-            SimpleDateFormat("yyyy-'W'ww", Locale.US).format(Date(uploadTimeSec * 1000L))
+            SimpleDateFormat("YYYY-'W'ww", Locale.US).format(Date(uploadTimeSec * 1000L))
         }.getOrDefault("未知时间")
     }
 
@@ -314,6 +319,18 @@ object Formats {
             cal.add(java.util.Calendar.DAY_OF_MONTH, 1)
             cal.timeInMillis / 1000L - 1L
         }.getOrNull()
+    }
+
+    /**
+     * v1.4.3：拼 MediaStore 的 RELATIVE_PATH（`Download/QQ群文件抓取器/<relDir>/`）。
+     * Android 要求 RELATIVE_PATH 必须以 `/` 结尾；之前直接拼 `.../QQ群文件抓取器/<relDir>`，
+     * 群目录/报告目录这类多级路径没有结尾斜杠（顶层文件反而因为 substringBeforeLast 恰好带斜杠），
+     * 部分系统版本可能拒绝或放错目录。这里统一去掉多余斜杠并保证以 `/` 结尾。
+     */
+    fun mediaStoreRelativePath(relDir: String): String {
+        val base = "Download/QQ群文件抓取器"
+        val clean = relDir.trim().trim('/', '\\')
+        return if (clean.isEmpty()) "$base/" else "$base/$clean/"
     }
 
     /**

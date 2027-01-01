@@ -2,7 +2,6 @@ package io.github.qqfilegrabber
 
 import android.content.ContentValues
 import android.content.Context
-import android.os.Environment
 import android.provider.MediaStore
 import io.github.qqfilegrabber.core.DownloadTask
 import io.github.qqfilegrabber.core.FileSink
@@ -121,10 +120,8 @@ class AndroidFileSink(private val ctx: Context) : FileSink {
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, task.fileName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mimeOf(task.fileName))
-                put(
-                    MediaStore.MediaColumns.RELATIVE_PATH,
-                    Environment.DIRECTORY_DOWNLOADS + "/QQ群文件抓取器/" + task.relDir,
-                )
+                // v1.4.3 修复：RELATIVE_PATH 必须以 / 结尾（之前多级目录缺结尾斜杠）
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Formats.mediaStoreRelativePath(task.relDir))
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return false
@@ -156,6 +153,8 @@ class AndroidFileSink(private val ctx: Context) : FileSink {
             "7z" -> "application/x-7z-compressed"
             "pdf" -> "application/pdf"
             "txt", "md", "csv", "log", "json", "xml" -> "text/plain"
+            // v1.4.3：网页文件按 text/html 发布，MediaStore 里点开能直接用浏览器打开（之前落到 octet-stream）
+            "html", "htm" -> "text/html"
             "jpg", "jpeg" -> "image/jpeg"
             "png" -> "image/png"
             "gif" -> "image/gif"
@@ -226,7 +225,8 @@ class AndroidFileSink(private val ctx: Context) : FileSink {
             Mode.MEDIASTORE -> try {
                 val resolver = ctx.contentResolver
                 val name = relPath.substringAfterLast('/')
-                val relDir = "Download/QQ群文件抓取器/" + relPath.substringBeforeLast('/', "")
+                // v1.4.3 修复：nested 路径也保证 RELATIVE_PATH 以 / 结尾，返回给人看的路径不要双斜杠
+                val relDir = Formats.mediaStoreRelativePath(relPath.substringBeforeLast('/', ""))
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                     // v1.1.1：按扩展名给 MIME——清单 .csv → text/csv，导出日志 .txt → text/plain（之前固定 text/csv）
@@ -242,7 +242,7 @@ class AndroidFileSink(private val ctx: Context) : FileSink {
                     out.use { it.write(content.toByteArray(Charsets.UTF_8)) }
                     val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
                     resolver.update(uri, done, null, null)
-                    relDir + "/" + name
+                    relDir + name
                 } catch (t: Throwable) {
                     runCatching { resolver.delete(uri, null, null) }
                     GrabLog.w("sink: 写清单失败 $relPath: ${t.javaClass.simpleName} ${t.message}")
