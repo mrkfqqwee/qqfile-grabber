@@ -1,0 +1,41 @@
+name: sync-v110
+on:
+  push:
+    paths:
+      - .github/workflows/sync.yml
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync v1.1.0 files (keep old version files untouched)
+        run: |
+          set -e
+          mkdir -p /tmp/dl
+          curl -fsSL -o /tmp/dl/app.apk 'https://aka.doubaocdn.com/s/VYdHVOD3UI'
+          curl -fsSL -o /tmp/dl/source.zip 'https://aka.doubaocdn.com/s/vXdAoZBd1u'
+          curl -fsSL -o /tmp/dl/usage.md 'https://aka.doubaocdn.com/s/F5mBKuNkUU'
+          curl -fsSL -o /tmp/dl/verify.md 'https://aka.doubaocdn.com/s/8v7psFPKQ8'
+          echo 'edf6289dae251a56b8d05e3416925baee345b10f3bf61cdeb3e1f05aba33bb9e  /tmp/dl/app.apk' | sha256sum -c -
+          echo '3ea66f0632fd48b490e37ae92b65eded279e70c5d76fa0643e258742862ea4c0  /tmp/dl/source.zip' | sha256sum -c -
+          echo '47a9a6da7a24c769ac7258801279a18190c2dae09e4e51a39314e114c77e02b4  /tmp/dl/usage.md' | sha256sum -c -
+          echo '8f80a5370a9b620152c92b0803c98479661936dde649fd971c117098323b7500  /tmp/dl/verify.md' | sha256sum -c -
+          rm -rf /tmp/x && mkdir -p /tmp/x && (cd /tmp/x && unzip -q /tmp/dl/source.zip)
+          SRC='/tmp/x/QQ群文件抓取器-v1.1.0'
+          rm -rf module && mkdir -p module
+          cp -r "$SRC/module/." module/
+          cp "$SRC/使用说明.md" ./使用说明.md
+          cp "$SRC/验证记录.md" ./验证记录.md
+          cp /tmp/dl/app.apk './QQ群文件抓取器-v1.1.0.apk'
+          cp /tmp/dl/source.zip './QQ群文件抓取器-v1.1.0-source.zip'
+          rm -rf module/keystore module/keystore.properties module/local.properties module/build module/.gradle module/.kotlin module/app/build
+          chmod +x module/gradlew
+          git rm -q -f .github/workflows/sync.yml
+          git add -A
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git diff --cached --quiet; then echo 'no changes'; exit 0; fi
+          git commit -q -m 'release: v1.1.0（新增 10 项延伸功能，164 测试全过）'
+          git push
