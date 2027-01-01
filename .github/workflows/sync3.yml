@@ -1,0 +1,49 @@
+name: sync-v111
+on:
+  push:
+    paths:
+      - .github/workflows/sync3.yml
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync v1.1.1 files (robust download, keep old files)
+        run: |
+          set -e
+          mkdir -p /tmp/dl
+          fetch() {
+            url="$1"; out="$2"
+            for i in 1 2 3 4 5 6 7 8; do
+              if curl -fsSL --http1.1 --connect-timeout 30 --max-time 300 "$url" -o "$out"; then echo "ok $out attempt $i"; return 0; fi
+              echo "retry $i $out"; sleep 6
+            done
+            return 1
+          }
+          fetch 'https://aka.doubaocdn.com/s/Kynu6uU4Eh' /tmp/dl/app.apk
+          fetch 'https://aka.doubaocdn.com/s/T9F68MNMBa' /tmp/dl/source.zip
+          fetch 'https://aka.doubaocdn.com/s/OaeFi44Qu4' /tmp/dl/usage.md
+          fetch 'https://aka.doubaocdn.com/s/peSe7PvVH0' /tmp/dl/verify.md
+          echo '291d7a5ca20d44a0ab0cf85bdbe27076dcf0754f75fe1ad7ab21000c5c175752  /tmp/dl/app.apk' | sha256sum -c -
+          echo 'e8b501505268f4256c5e9b29c75c52e7a3ca8a9a68674763b922e066a6ef2bf8  /tmp/dl/source.zip' | sha256sum -c -
+          echo 'f2cd0fb83ba743ef7829902440b3287b6451b1c3f10cfa687764345b9cdf7bd2  /tmp/dl/usage.md' | sha256sum -c -
+          echo '67fb99f68a424c85b7fe0e6f18ae01c0f3b42a80bfe2ff374db1adaaaab535a6  /tmp/dl/verify.md' | sha256sum -c -
+          rm -rf /tmp/x && mkdir -p /tmp/x && (cd /tmp/x && unzip -q /tmp/dl/source.zip)
+          SRC='/tmp/x/QQ群文件抓取器-v1.1.1'
+          rm -rf module && mkdir -p module
+          cp -r "$SRC/module/." module/
+          cp "$SRC/使用说明.md" ./使用说明.md
+          cp "$SRC/验证记录.md" ./验证记录.md
+          cp /tmp/dl/app.apk './QQ群文件抓取器-v1.1.1.apk'
+          cp /tmp/dl/source.zip './QQ群文件抓取器-v1.1.1-source.zip'
+          rm -rf module/keystore module/keystore.properties module/local.properties module/build module/.gradle module/.kotlin module/app/build
+          chmod +x module/gradlew
+          git rm -q -f .github/workflows/sync3.yml
+          git add -A
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git diff --cached --quiet; then echo 'no changes'; exit 0; fi
+          git commit -q -m 'release: v1.1.1（bug 修复 7 处，168 测试全过）'
+          git push
