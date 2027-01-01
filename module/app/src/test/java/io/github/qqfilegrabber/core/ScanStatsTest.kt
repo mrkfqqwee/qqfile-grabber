@@ -68,4 +68,22 @@ class ScanStatsTest {
         assertTrue(ScanStats.topUploaders(list, limit = -1).isEmpty())
         assertEquals(listOf("未知上传者" to 1), ScanStats.topUploaders(listOf(up("a.pdf", ""))))
     }
+
+    // ---------- v1.3.2：预览只看未下载 ----------
+
+    @Test
+    fun onlyUndone_filtersDoneAndKeepsOriginalOrder() {
+        val list = listOf(up("a.pdf", "x"), up("b.pdf", "x"), up("c.pdf", "x"), up("d.pdf", "x"))
+        val done = setOf("id-b.pdf", "id-d.pdf")
+        val left = ScanStats.onlyUndone(list) { it.fileId in done }
+        assertEquals(listOf("id-a.pdf", "id-c.pdf"), left.map { it.fileId })
+    }
+
+    @Test
+    fun onlyUndone_allDoneOrAllUndoneAndEmpty() {
+        val list = listOf(up("a.pdf", "x"), up("b.pdf", "x"))
+        assertTrue(ScanStats.onlyUndone(list) { true }.isEmpty())
+        assertEquals(list, ScanStats.onlyUndone(list) { false })
+        assertTrue(ScanStats.onlyUndone(emptyList()) { true }.isEmpty())
+    }
 }

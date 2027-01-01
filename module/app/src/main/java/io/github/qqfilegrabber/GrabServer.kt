@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.3.1"
+    const val VERSION = "1.3.2"
 
     private val started = AtomicBoolean(false)
 
@@ -266,6 +266,9 @@ object GrabServer {
             // ---- v1.3.0 新增 ----
             maxDepth = c.optInt("maxDepth", 0).coerceIn(0, ScanEngine.MAX_DEPTH),
             maxScanSeconds = c.optInt("maxScanSeconds", 0).coerceIn(0, 86400),
+            // ---- v1.3.2 新增 ----
+            autoExportFailures = c.optBoolean("autoExportFailures", false),
+            filePrefix = c.optString("filePrefix", ""),
         )
     }
 
@@ -351,13 +354,19 @@ object GrabServer {
     }
 
     private fun matches(req: JSONObject): JSONObject {
-        val list = GrabController.matches
         val offset = req.optInt("offset", 0).coerceAtLeast(0)
         val limit = req.optInt("limit", 100).coerceIn(1, 500)
         val arr = JSONArray()
-        val end = minOf(list.size, offset + limit)
         // v1.2.0：预览里标注「已下载」（v1.2.1 起和 exists 同口径：直写模式还会校验台账里记的文件真的还在）
         val doneSink = sinkOrNull()
+        // v1.3.2：预览只看未下载——过滤掉本地已经有的命中（total 也变成过滤后的数量）
+        val all = GrabController.matches
+        val list = if (req.optBoolean("onlyUndone", false)) {
+            ScanStats.onlyUndone(all) { m -> doneSink?.isDownloaded(m.fileId) == true }
+        } else {
+            all
+        }
+        val end = minOf(list.size, offset + limit)
         for (i in offset until end) {
             val m = list[i]
             val done = doneSink?.isDownloaded(m.fileId) == true

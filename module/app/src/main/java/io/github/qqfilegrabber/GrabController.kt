@@ -2,6 +2,7 @@ package io.github.qqfilegrabber
 
 import io.github.qqfilegrabber.core.DirLayout
 import io.github.qqfilegrabber.core.DownloadFailure
+import io.github.qqfilegrabber.core.FailureCsv
 import io.github.qqfilegrabber.core.DownloadQueue
 import io.github.qqfilegrabber.core.DownloadSnapshot
 import io.github.qqfilegrabber.core.DownloadTask
@@ -323,6 +324,7 @@ object GrabController {
 
             // 写下载清单 CSV（UTF-8 BOM）：每个群写到自己群目录下的一份
             writeDownloadManifest(rawSink, tasks, snapshot.failures, cancelled, cfg, "清单", "下载清单已写入")
+            autoExportFailuresIfNeeded(rawSink, snapshot.errors, snapshot.failed, cancelled, cfg)
             GrabLog.i("下载结束：完成 ${snapshot.done}，跳过 ${snapshot.skipped}，失败 ${snapshot.failed}")
         } catch (t: Throwable) {
             lastError = "${t.javaClass.simpleName}: ${t.message}"
@@ -449,6 +451,23 @@ object GrabController {
         }
     }
 
+    /** v1.3.2：自动导出失败清单——下载/重试有失败项且勾了「自动导出失败清单」时，写一份 失败清单_时间.csv 到保存根目录。 */
+    private fun autoExportFailuresIfNeeded(
+        sink: AndroidFileSink,
+        errors: List<String>,
+        failed: Int,
+        cancelled: Boolean,
+        cfg: ScanConfig,
+    ) {
+        if (!cfg.autoExportFailures || cancelled || failed <= 0 || errors.isEmpty()) return
+        runCatching {
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            sink.writeText("失败清单_$ts.csv", FailureCsv.build(errors, System.currentTimeMillis()))?.let {
+                GrabLog.i("失败清单已自动导出：$it")
+            }
+        }
+    }
+
     /** 命中列表 → 下载任务（每个文件按它所属的群分目录；同目录同名文件自动加 (2)/(3)…）。 */
     private fun buildTasks(cfg: ScanConfig, list: List<MatchEntry>): List<DownloadTask> {
         val layout = DirLayout.fromKey(cfg.dirLayout)
@@ -459,8 +478,10 @@ object GrabController {
             // 每条命中只信自己的群名：多群里某个群没查到名字时用「群」，不能借用第一个群的名字
             val gName = m.groupName.ifBlank { "群" }
             // v1.1.0：目录结构可选（按类型 / 按上传者 / 按年月 / 不分目录）
-            val relDir = Formats.relativeDir(gName, gCode, m.category, layout, m.uploader, m.uploadTimeSec, m.name)
-            var name = Formats.fileName(m.name, "file_${m.fileId.take(8)}")
+            val relDir = Formats.relativeDir(gName, gCode, m.category, layout, m.uploader, m.uploadTimeSec, m.name, m.size)
+            // v1.3.2：保存文件名前缀（支持 {群名} 占位）；非法字符/长度统一交给 fileName 清洗
+            val rawName = Formats.prefixedFileName(cfg.filePrefix, gName, m.name)
+            var name = Formats.fileName(rawName, "file_${m.fileId.take(8)}")
             val key = relDir + "/" + name.lowercase(Locale.ROOT)
             if (!used.add(key)) {
                 val ext = FileClassifier.extensionOf(name)
@@ -559,6 +580,7 @@ object GrabController {
             state = if (cancelled) "cancelled" else "done"
             // v1.1.1：重试也写一份清单（清单_重试_时间.csv），把失败/已取消/已完成的最新状态记下来
             writeDownloadManifest(sink, tasks, snapshot.failures, cancelled, cfg, "清单_重试", "重试清单已写入")
+            autoExportFailuresIfNeeded(sink, snapshot.errors, snapshot.failed, cancelled, cfg)
             GrabLog.i("重试结束：完成 ${snapshot.done}，跳过 ${snapshot.skipped}，失败 ${snapshot.failed}")
         } catch (t: Throwable) {
             lastError = "${t.javaClass.simpleName}: ${t.message}"

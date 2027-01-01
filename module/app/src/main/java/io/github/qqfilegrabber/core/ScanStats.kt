@@ -43,4 +43,10 @@ object ScanStats {
             .take(limit)
             .map { it.key to it.value }
     }
+
+    /**
+     * 预览只看未下载（v1.3.2）：按 [isDone] 过滤掉本地已经有的命中，保持原顺序。
+     */
+    fun onlyUndone(matches: List<MatchEntry>, isDone: (MatchEntry) -> Boolean): List<MatchEntry> =
+        matches.filter { !isDone(it) }
 }

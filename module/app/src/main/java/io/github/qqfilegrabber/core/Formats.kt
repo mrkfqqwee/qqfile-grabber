@@ -78,11 +78,12 @@ object Formats {
         relativeDir(groupName, groupCode, category, DirLayout.CATEGORY, "", 0L)
 
     /**
-     * 计算相对保存目录（v1.1.0 支持 4 种目录结构，v1.3.0 新增按扩展名，见 [DirLayout]）：
+     * 计算相对保存目录（v1.1.0 支持 4 种目录结构，v1.3.0 新增按扩展名，v1.3.2 新增按大小分档，见 [DirLayout]）：
      * - 按类型：<群名_群号>/<类型>
      * - 按上传者：<群名_群号>/<上传者>（空名字用「未知上传者」，非法字符清洗）
      * - 按上传年月：<群名_群号>/<yyyy-MM>（上传时间缺失用「未知时间」）
      * - 按扩展名：<群名_群号>/<扩展名小写>（无后缀用「无后缀」；[fileName] 不传时按无后缀算）
+     * - 按大小：<群名_群号>/<大小档位>（见 [sizeBucket]；[sizeBytes] 不传按 0 算「小于1MB」）
      * - 不分目录：<群名_群号>
      */
     fun relativeDir(
@@ -93,6 +94,7 @@ object Formats {
         uploader: String = "",
         uploadTimeSec: Long = 0L,
         fileName: String = "",
+        sizeBytes: Long = 0L,
     ): String {
         val group = groupDirName(groupName, groupCode)
         return when (layout) {
@@ -103,8 +105,33 @@ object Formats {
                 val ext = FileClassifier.extensionOf(fileName).lowercase(Locale.ROOT).ifEmpty { "无后缀" }
                 "$group/${pathSegment(ext, "无后缀")}"
             }
+            DirLayout.SIZE -> "$group/${sizeBucket(sizeBytes)}"
             DirLayout.FLAT -> group
         }
+    }
+
+    /** 文件大小档位（v1.3.2「按大小」目录结构用）：<1MB / 1-10MB / 10-100MB / ≥100MB；负数按 0 算。 */
+    fun sizeBucket(sizeBytes: Long): String {
+        val b = sizeBytes.coerceAtLeast(0L)
+        val mb = 1024L * 1024L
+        return when {
+            b < mb -> "小于1MB"
+            b < 10 * mb -> "1-10MB"
+            b < 100 * mb -> "10-100MB"
+            else -> "100MB以上"
+        }
+    }
+
+    /**
+     * 保存文件名前缀（v1.3.2）：把前缀加在原文件名前面，支持 `{群名}` 占位（全角 `｛群名｝` 也认）。
+     * 前缀为空（或只有空白）时原样返回；非法字符/长度由调用方随后交给 [fileName] 清洗。
+     */
+    fun prefixedFileName(prefix: String, groupName: String, fileName: String): String {
+        val p = prefix.trim()
+        if (p.isEmpty()) return fileName
+        val g = groupName.trim()
+        val resolved = p.replace("{群名}", g).replace("｛群名｝", g)
+        return if (resolved.isEmpty()) fileName else resolved + fileName
     }
 
     /** 上传时间（秒）→ yyyy-MM；<=0 或无法格式化返回「未知时间」。 */

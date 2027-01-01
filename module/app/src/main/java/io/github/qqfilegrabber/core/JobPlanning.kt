@@ -2,14 +2,16 @@ package io.github.qqfilegrabber.core
 
 import java.util.Locale
 
-/** 下载顺序（v1.0.8；v1.3.0 新增按类型 / 按上传者）。 */
+/** 下载顺序（v1.0.8；v1.3.0 新增按类型 / 按上传者；v1.3.2 新增按扩展名 / 按文件夹）。 */
 enum class SortMode(val key: String, val label: String) {
     DEFAULT("", "默认顺序"),
     SIZE_DESC("size_desc", "大到小"),
     SIZE_ASC("size_asc", "小到大"),
     TIME_DESC("time_desc", "新到旧"),
     TYPE("type", "按类型"),
-    UPLOADER("uploader", "按上传者");
+    UPLOADER("uploader", "按上传者"),
+    EXT("ext", "按扩展名"),
+    PATH("path", "按文件夹");
 
     companion object {
         val KEYS: List<String> = values().map { it.key }
@@ -34,6 +36,16 @@ object JobPlanner {
         // 按上传者：名字忽略大小写升序，没上传者的排最后；同一上传者再按文件名
         SortMode.UPLOADER -> matches.sortedWith(
             compareBy<MatchEntry> { it.uploader.trim().lowercase(Locale.ROOT).ifEmpty { "\uFFFF" } }
+                .thenBy { it.name },
+        )
+        // v1.3.2 按扩展名：扩展名升序（无后缀排最后），同后缀再按文件名
+        SortMode.EXT -> matches.sortedWith(
+            compareBy<MatchEntry> { FileClassifier.extensionOf(it.name).ifEmpty { "\uFFFF" } }
+                .thenBy { it.name },
+        )
+        // v1.3.2 按文件夹：所在目录路径忽略大小写升序（根目录 "" 排最前），同目录再按文件名
+        SortMode.PATH -> matches.sortedWith(
+            compareBy<MatchEntry> { it.folderPath.trim().lowercase(Locale.ROOT) }
                 .thenBy { it.name },
         )
         SortMode.DEFAULT -> matches

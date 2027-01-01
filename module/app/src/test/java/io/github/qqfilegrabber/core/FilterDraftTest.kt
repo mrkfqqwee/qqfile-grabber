@@ -209,4 +209,28 @@ class FilterDraftTest {
         assertEquals("", old.maxScanSeconds)
         assertEquals("备份", old.pruneKeywords)
     }
+
+    // ---------- v1.3.2 新增 2 个字段 ----------
+
+    @Test
+    fun v132Fields_roundTrip_and_oldDraftDefaults() {
+        val d = FilterDraft(autoExportFailures = true, filePrefix = "{群名}_")
+        val back = FilterDraft.decode(d.encode())
+        assertTrue(back.autoExportFailures)
+        assertEquals("{群名}_", back.filePrefix)
+
+        // 默认草稿
+        assertFalse(FilterDraft().autoExportFailures)
+        assertEquals("", FilterDraft().filePrefix)
+
+        // 老草稿（没有 v1.3.2 的 key）：走默认值
+        val old = FilterDraft.decode("types=doc\nmaxDepth=3\n")
+        assertFalse(old.autoExportFailures)
+        assertEquals("", old.filePrefix)
+        assertEquals("3", old.maxDepth)
+        // 非法布尔值按 false
+        val badBool = FilterDraft.decode("autoExportFailures=bogus\nfilePrefix=p_\n")
+        assertFalse(badBool.autoExportFailures)
+        assertEquals("p_", badBool.filePrefix)
+    }
 }

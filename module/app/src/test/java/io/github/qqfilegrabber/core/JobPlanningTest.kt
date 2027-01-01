@@ -176,4 +176,48 @@ class JobPlanningTest {
         assertEquals(SortMode.UPLOADER, SortMode.fromKey("uploader"))
         assertEquals("按上传者", SortMode.labelOf("uploader"))
     }
+
+    // ---------- v1.3.2：按扩展名 / 按文件夹排序 ----------
+
+    @Test
+    fun sort_byExt_ordersByLowercaseExtensionNoExtLastThenName() {
+        val list = listOf(
+            m("p1", 10, name = "b.pdf"),
+            m("n1", 10, name = "aaa"),
+            m("z1", 10, name = "z.zip"),
+            m("p2", 10, name = "a.PDF"),
+            m("a1", 10, name = "x.apk"),
+            m("n2", 10, name = "zzz"),
+        )
+        assertEquals(
+            listOf("a1", "p2", "p1", "z1", "n1", "n2"),
+            JobPlanner.sort(list, SortMode.EXT.key).map { it.fileId },
+        )
+        assertEquals(SortMode.EXT, SortMode.fromKey("ext"))
+        assertEquals("按扩展名", SortMode.labelOf("ext"))
+        assertTrue(SortMode.KEYS.contains("ext"))
+    }
+
+    @Test
+    fun sort_byPath_ordersByFolderIgnoreCaseRootFirstThenName() {
+        fun mp(id: String, folder: String, name: String) = MatchEntry(
+            fileId = id, name = name, folderPath = folder, category = FileClassifier.categoryOf(name),
+            size = 1, busId = 102, uploader = "u",
+        )
+        val list = listOf(
+            mp("b2", "/B", "z.pdf"),
+            mp("root2", "", "b.pdf"),
+            mp("a2", "/a", "z.pdf"),
+            mp("b1", "/B", "a.pdf"),
+            mp("a1", "/a", "a.pdf"),
+            mp("root1", "", "a.pdf"),
+        )
+        assertEquals(
+            listOf("root1", "root2", "a1", "a2", "b1", "b2"),
+            JobPlanner.sort(list, SortMode.PATH.key).map { it.fileId },
+        )
+        assertEquals(SortMode.PATH, SortMode.fromKey("path"))
+        assertEquals("按文件夹", SortMode.labelOf("path"))
+        assertTrue(SortMode.KEYS.contains("path"))
+    }
 }

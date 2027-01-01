@@ -1,0 +1,140 @@
+package io.github.qqfilegrabber.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FilterCodecTest {
+
+    private fun fullDraft() = FilterDraft(
+        types = setOf(FileCategory.DOC, FileCategory.APK),
+        customExts = "7z, tar.gz",
+        noExt = true,
+        excludeExts = "tmp",
+        keyword = "讲义 数学",
+        excludeKeyword = "旧版",
+        pathKeyword = "/讲义",
+        uploaderKeyword = "老师",
+        excludeUploaderKeyword = "机器人",
+        excludePathKeyword = "/备份",
+        minMb = "1",
+        maxMb = "100",
+        days = "30",
+        recursive = false,
+        maxResults = "50",
+        maxTotalMb = "2048",
+        sortMode = "ext",
+        dedupe = true,
+        concurrency = "3",
+        wildcard = false,
+        keywordAll = true,
+        olderDays = "",
+        dirLayout = "size",
+        forceRedownload = true,
+        pruneKeywords = "备份",
+        skipEmpty = true,
+        onlyNew = true,
+        autoRetry = "2",
+        speedLimitKbps = "500",
+        maxDepth = "3",
+        maxScanSeconds = "600",
+        autoExportFailures = true,
+        filePrefix = "{群名}_",
+    )
+
+    @Test
+    fun encode_hasPrefixAndIsUrlSafeWithoutPadding() {
+        val code = FilterCodec.encode(fullDraft())
+        assertTrue(code.startsWith("QQFG1:"))
+        val body = code.substring(FilterCodec.PREFIX.length)
+        assertTrue(body.isNotEmpty())
+        assertFalse(body.contains('='))
+        assertFalse(body.contains('+'))
+        assertFalse(body.contains('/'))
+        assertFalse(body.contains('\n'))
+    }
+
+    @Test
+    fun roundTrip_preservesEveryField() {
+        val draft = fullDraft()
+        val back = FilterCodec.decode(FilterCodec.encode(draft))
+        assertNotNull(back)
+        assertEquals(draft, back)
+        // 逐项关键字段再确认一次
+        assertEquals(setOf(FileCategory.DOC, FileCategory.APK), back!!.types)
+        assertEquals("7z, tar.gz", back.customExts)
+        assertTrue(back.noExt)
+        assertEquals("tmp", back.excludeExts)
+        assertEquals("讲义 数学", back.keyword)
+        assertEquals("旧版", back.excludeKeyword)
+        assertEquals("/讲义", back.pathKeyword)
+        assertEquals("老师", back.uploaderKeyword)
+        assertEquals("机器人", back.excludeUploaderKeyword)
+        assertEquals("/备份", back.excludePathKeyword)
+        assertEquals("1", back.minMb)
+        assertEquals("100", back.maxMb)
+        assertEquals("30", back.days)
+        assertFalse(back.recursive)
+        assertEquals("50", back.maxResults)
+        assertEquals("2048", back.maxTotalMb)
+        assertEquals("ext", back.sortMode)
+        assertTrue(back.dedupe)
+        assertEquals("3", back.concurrency)
+        assertTrue(back.keywordAll)
+        assertFalse(back.wildcard)
+        assertEquals("", back.olderDays)
+        assertEquals("size", back.dirLayout)
+        assertTrue(back.forceRedownload)
+        assertEquals("备份", back.pruneKeywords)
+        assertTrue(back.skipEmpty)
+        assertTrue(back.onlyNew)
+        assertEquals("2", back.autoRetry)
+        assertEquals("500", back.speedLimitKbps)
+        assertEquals("3", back.maxDepth)
+        assertEquals("600", back.maxScanSeconds)
+        assertTrue(back.autoExportFailures)
+        assertEquals("{群名}_", back.filePrefix)
+    }
+
+    @Test
+    fun defaultDraft_roundTrips() {
+        val back = FilterCodec.decode(FilterCodec.encode(FilterDraft()))
+        assertEquals(FilterDraft(), back)
+    }
+
+    @Test
+    fun valuesWithEqualsSignsAndChinese_roundTrip() {
+        val d = FilterDraft(keyword = "a=b c=d", filePrefix = "前缀_=", excludeKeyword = "x,y=z")
+        val back = FilterCodec.decode(FilterCodec.encode(d))
+        assertEquals("a=b c=d", back!!.keyword)
+        assertEquals("前缀_=", back.filePrefix)
+        assertEquals("x,y=z", back.excludeKeyword)
+    }
+
+    @Test
+    fun decode_toleratesWhitespaceAroundAndInsideCode() {
+        val code = FilterCodec.encode(fullDraft())
+        val wrapped = "  \n" + code.substring(0, 12) + "\n " + code.substring(12) + "  \r\n"
+        val back = FilterCodec.decode(wrapped)
+        assertEquals(fullDraft(), back)
+    }
+
+    @Test
+    fun decode_rejectsBadInputWithoutThrowing() {
+        assertNull(FilterCodec.decode(""))
+        assertNull(FilterCodec.decode("   "))
+        assertNull(FilterCodec.decode("hello"))
+        assertNull(FilterCodec.decode("QQFG2:" + "abc"))
+        assertNull(FilterCodec.decode("QQFG1:"))
+        assertNull(FilterCodec.decode("QQFG1:   "))
+        // 坏 base64（长度 1 不合法）
+        assertNull(FilterCodec.decode("QQFG1:A"))
+        // 合法 base64 但内容不是筛选草稿
+        val junk = java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("hello=world".toByteArray(Charsets.UTF_8))
+        assertNull(FilterCodec.decode("QQFG1:$junk"))
+    }
+}

@@ -38,6 +38,8 @@ import java.util.Locale
  * @param speedLimitKbps 下载限速 KB/s（v1.2.0，0 = 不限速）
  * @param maxDepth 最多下探几层子文件夹（v1.3.0，0 = 不限）：根目录算第 0 层，直接子文件夹算第 1 层
  * @param maxScanSeconds 单个群扫描最长秒数（v1.3.0，0 = 不限）：到点后停止扫描该群并记一条提示
+ * @param autoExportFailures 下载有失败项时自动把失败清单 CSV 写到保存根目录（v1.3.2，默认关）
+ * @param filePrefix 保存文件名前缀（v1.3.2，空 = 不加；支持 `{群名}` 占位）
  */
 data class ScanConfig(
     val groupCode: Long = 0,
@@ -75,6 +77,9 @@ data class ScanConfig(
     // ---- v1.3.0 新增 ----
     val maxDepth: Int = 0,
     val maxScanSeconds: Int = 0,
+    // ---- v1.3.2 新增 ----
+    val autoExportFailures: Boolean = false,
+    val filePrefix: String = "",
 ) {
     /** 跳过目录关键词拆分后的词列表（小写）。 */
     fun pruneTokens(): List<String> = splitTokens(pruneKeywords)

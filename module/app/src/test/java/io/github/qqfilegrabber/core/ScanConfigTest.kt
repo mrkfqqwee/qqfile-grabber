@@ -486,4 +486,14 @@ class ScanConfigTest {
         assertEquals(0, cfg.maxDepth)
         assertEquals(0, cfg.maxScanSeconds)
     }
+
+    @Test
+    fun v132Fields_defaultOffAndEmpty() {
+        val cfg = ScanConfig()
+        assertFalse(cfg.autoExportFailures)
+        assertEquals("", cfg.filePrefix)
+        val on = ScanConfig(autoExportFailures = true, filePrefix = "{群名}_")
+        assertTrue(on.autoExportFailures)
+        assertEquals("{群名}_", on.filePrefix)
+    }
 }

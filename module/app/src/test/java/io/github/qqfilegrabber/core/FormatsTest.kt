@@ -123,4 +123,67 @@ class FormatsTest {
         assertEquals("按扩展名", DirLayout.labelOf("ext"))
         assertTrue(DirLayout.KEYS.contains("ext"))
     }
+
+    // ---------- v1.3.2：按大小分档 / 文件名前缀 ----------
+
+    @Test
+    fun sizeBucket_boundaries() {
+        val mb = 1024L * 1024L
+        assertEquals("小于1MB", Formats.sizeBucket(0))
+        assertEquals("小于1MB", Formats.sizeBucket(-5))
+        assertEquals("小于1MB", Formats.sizeBucket(mb - 1))
+        assertEquals("1-10MB", Formats.sizeBucket(mb))
+        assertEquals("1-10MB", Formats.sizeBucket(10 * mb - 1))
+        assertEquals("10-100MB", Formats.sizeBucket(10 * mb))
+        assertEquals("10-100MB", Formats.sizeBucket(100 * mb - 1))
+        assertEquals("100MB以上", Formats.sizeBucket(100 * mb))
+        assertEquals("100MB以上", Formats.sizeBucket(500 * mb))
+    }
+
+    @Test
+    fun relativeDir_layoutSize_groupsBySizeBucket() {
+        val mb = 1024L * 1024L
+        assertEquals(
+            "学习群_123456/小于1MB",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.SIZE, fileName = "a.pdf", sizeBytes = 100),
+        )
+        assertEquals(
+            "学习群_123456/1-10MB",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.SIZE, fileName = "a.pdf", sizeBytes = 3 * mb),
+        )
+        assertEquals(
+            "学习群_123456/10-100MB",
+            Formats.relativeDir("学习群", 123456, FileCategory.VIDEO, DirLayout.SIZE, sizeBytes = 50 * mb),
+        )
+        assertEquals(
+            "学习群_123456/100MB以上",
+            Formats.relativeDir("学习群", 123456, FileCategory.VIDEO, DirLayout.SIZE, sizeBytes = 120 * mb),
+        )
+        // 不传大小按 0 算
+        assertEquals(
+            "学习群_123456/小于1MB",
+            Formats.relativeDir("学习群", 123456, FileCategory.OTHER, DirLayout.SIZE),
+        )
+        assertEquals(DirLayout.SIZE, DirLayout.fromKey("size"))
+        assertEquals("按大小", DirLayout.labelOf("size"))
+        assertTrue(DirLayout.KEYS.contains("size"))
+    }
+
+    @Test
+    fun prefixedFileName_plainAndPlaceholderAndBlank() {
+        assertEquals("2027_讲义.pdf", Formats.prefixedFileName("2027_", "学习群", "讲义.pdf"))
+        assertEquals("学习群_讲义.pdf", Formats.prefixedFileName("{群名}_", "学习群", "讲义.pdf"))
+        assertEquals("x学习群_讲义.pdf", Formats.prefixedFileName("x{群名}_", "学习群", "讲义.pdf"))
+        // 全角花括号也认
+        assertEquals("学习群_讲义.pdf", Formats.prefixedFileName("｛群名｝_", "学习群", "讲义.pdf"))
+        // 多个占位都替换
+        assertEquals("学习群-学习群-", Formats.prefixedFileName("{群名}-{群名}-", "学习群", "a.pdf").substringBefore("a.pdf"))
+        // 前后空白去掉
+        assertEquals("p_a.pdf", Formats.prefixedFileName("  p_  ", "群", "a.pdf"))
+        // 空前缀原样返回
+        assertEquals("a.pdf", Formats.prefixedFileName("", "群", "a.pdf"))
+        assertEquals("a.pdf", Formats.prefixedFileName("   ", "群", "a.pdf"))
+        // 群名为空：{群名} 替成空串，前缀仍拼上
+        assertEquals("_a.pdf", Formats.prefixedFileName("{群名}_", "", "a.pdf"))
+    }
 }

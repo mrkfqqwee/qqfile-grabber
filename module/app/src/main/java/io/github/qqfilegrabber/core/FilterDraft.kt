@@ -40,6 +40,9 @@ data class FilterDraft(
     // ---- v1.3.0 新增字段（老草稿里没有这些 key 时走默认值） ----
     val maxDepth: String = "",
     val maxScanSeconds: String = "",
+    // ---- v1.3.2 新增字段（老草稿里没有这些 key 时走默认值） ----
+    val autoExportFailures: Boolean = false,
+    val filePrefix: String = "",
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -73,6 +76,8 @@ data class FilterDraft(
         append("speedLimitKbps=").append(sanitize(speedLimitKbps)).append('\n')
         append("maxDepth=").append(sanitize(maxDepth)).append('\n')
         append("maxScanSeconds=").append(sanitize(maxScanSeconds)).append('\n')
+        append("autoExportFailures=").append(autoExportFailures).append('\n')
+        append("filePrefix=").append(sanitize(filePrefix)).append('\n')
     }
 
     companion object {
@@ -122,6 +127,8 @@ data class FilterDraft(
                     "speedLimitKbps" -> d.copy(speedLimitKbps = v)
                     "maxDepth" -> d.copy(maxDepth = v)
                     "maxScanSeconds" -> d.copy(maxScanSeconds = v)
+                    "autoExportFailures" -> d.copy(autoExportFailures = v.toBoolean())
+                    "filePrefix" -> d.copy(filePrefix = v)
                     else -> d
                 }
             }

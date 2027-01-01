@@ -2,6 +2,8 @@ package io.github.qqfilegrabber
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -28,21 +30,26 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import io.github.qqfilegrabber.core.DirLayout
+import io.github.qqfilegrabber.core.ExcludeFavorites
 import io.github.qqfilegrabber.core.ExtFavorites
 import io.github.qqfilegrabber.core.FailureCsv
 import io.github.qqfilegrabber.core.FavoriteGroups
 import io.github.qqfilegrabber.core.FileCategory
+import io.github.qqfilegrabber.core.FilterCodec
 import io.github.qqfilegrabber.core.FilterDraft
 import io.github.qqfilegrabber.core.FilterPreset
 import io.github.qqfilegrabber.core.FilterPresets
 import io.github.qqfilegrabber.core.Formats
+import io.github.qqfilegrabber.core.GroupFilterItem
 import io.github.qqfilegrabber.core.GroupInput
+import io.github.qqfilegrabber.core.GroupListFilter
 import io.github.qqfilegrabber.core.GroupPreset
 import io.github.qqfilegrabber.core.GroupPresets
 import io.github.qqfilegrabber.core.JobHistory
 import io.github.qqfilegrabber.core.JobHistoryCsv
 import io.github.qqfilegrabber.core.JobRecord
 import io.github.qqfilegrabber.core.KeywordFavorites
+import io.github.qqfilegrabber.core.QuickFilters
 import io.github.qqfilegrabber.core.SortMode
 import org.json.JSONArray
 import org.json.JSONObject
@@ -57,6 +64,7 @@ class MainActivity : Activity() {
     private companion object {
         const val KEY_CHECKED_GROUPS = "checked_groups"
         const val KEY_VIBRATE_DONE = "vibrate_done"
+        const val KEY_PREVIEW_UNDONE = "preview_only_undone"
     }
 
     private data class GroupItem(val code: Long, val name: String, val remark: String) {
@@ -92,6 +100,9 @@ class MainActivity : Activity() {
     private lateinit var tvConn: TextView
     private lateinit var tvHint: TextView
     private lateinit var etSearch: EditText
+    // v1.3.2：群列表只看已勾选 / 只看星标
+    private lateinit var cbGroupOnlyChecked: CheckBox
+    private lateinit var cbGroupOnlyFav: CheckBox
     private lateinit var groupScroll: ScrollView
     private lateinit var groupListBox: LinearLayout
     private lateinit var btnSelectAll: Button
@@ -124,6 +135,10 @@ class MainActivity : Activity() {
     private lateinit var etMaxDepth: EditText
     private lateinit var etMaxScanSec: EditText
     private lateinit var cbVibrateDone: CheckBox
+    // v1.3.2 新增控件
+    private lateinit var etFilePrefix: EditText
+    private lateinit var cbAutoExportFailures: CheckBox
+    private lateinit var cbPreviewUndone: CheckBox
     private var sortMode: String = ""
     private val sortButtons = LinkedHashMap<String, Button>()
     private var dirLayout: String = DirLayout.CATEGORY.key
@@ -138,6 +153,9 @@ class MainActivity : Activity() {
     private lateinit var favRow: LinearLayout
     private var favKeywords: MutableList<String> = ArrayList()
     private lateinit var etExclude: EditText
+    // v1.3.2：常用排除词
+    private lateinit var excludeFavRow: LinearLayout
+    private var favExcludeKeywords: MutableList<String> = ArrayList()
     private lateinit var etMinMb: EditText
     private lateinit var etMaxMb: EditText
     private lateinit var etDays: EditText
@@ -232,6 +250,24 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) = applyGroupFilter()
         })
+        // v1.3.2：群很多时只看已勾选 / 只看星标（多选/核对更方便）
+        val rowGroupView = row(c1)
+        cbGroupOnlyChecked = CheckBox(this).apply {
+            text = "只看已勾选"
+            textSize = 13f
+            setTextColor(getColor(R.color.text_primary))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        cbGroupOnlyFav = CheckBox(this).apply {
+            text = "只看星标"
+            textSize = 13f
+            setTextColor(getColor(R.color.text_primary))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        cbGroupOnlyChecked.setOnCheckedChangeListener { _, _ -> applyGroupFilter() }
+        cbGroupOnlyFav.setOnCheckedChangeListener { _, _ -> applyGroupFilter() }
+        rowGroupView.addView(cbGroupOnlyChecked)
+        rowGroupView.addView(cbGroupOnlyFav)
         val rowRefresh = row(c1)
         btnSelectAll = button(rowRefresh, "全选", primary = false)
         btnSelectAll.setOnClickListener { selectAllShownGroups() }
@@ -463,7 +499,35 @@ class MainActivity : Activity() {
         c3.addView(presetScroll)
         loadPresets()
         rebuildPresetChips()
+        // v1.3.2：筛选口令（把当前整页筛选条件编成一段文本口令，可复制 / 粘贴导入）
+        val rowShareOps = row(c3)
+        val btnCopyFilterCode = button(rowShareOps, "复制筛选口令", primary = false)
+        btnCopyFilterCode.setOnClickListener { copyFilterCode() }
+        val btnImportFilterCode = button(rowShareOps, "导入筛选口令", primary = false)
+        btnImportFilterCode.setOnClickListener { askImportFilterCode() }
         etExclude = edit(c3, "排除词：文件名包含这些词就不要（同样可写多个）", InputType.TYPE_CLASS_TEXT)
+        // v1.3.2：常用排除词（和常用关键词一样的用法，作用于排除词框）
+        c3.addView(TextView(this).apply {
+            text = "常用排除词（点一下直接填进上面的排除词框；长按某个删除；最多 ${ExcludeFavorites.MAX_COUNT} 个）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        val rowExcludeFavOps = row(c3)
+        val btnSaveExcludeFav = button(rowExcludeFavOps, "＋ 把排除词框里的词存为常用排除词", primary = false)
+        btnSaveExcludeFav.setOnClickListener { saveCurrentExcludeAsFav() }
+        val excludeFavScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        excludeFavRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        excludeFavScroll.addView(excludeFavRow)
+        c3.addView(excludeFavScroll)
+        loadFavExcludeKeywords()
+        rebuildFavExcludeChips()
         etPathKeyword = edit(c3, "路径关键词：只抓所在文件夹路径包含这些词的（如 资料 2024；多个词命中任意一个；空 = 不限）", InputType.TYPE_CLASS_TEXT)
         etUploader = edit(c3, "上传者关键词：只抓上传人名字包含这些词的（空 = 不限）", InputType.TYPE_CLASS_TEXT)
         etExcludeUploader = edit(c3, "排除上传者：上传人名字包含这些词就不要（空 = 不排除）", InputType.TYPE_CLASS_TEXT)
@@ -478,6 +542,31 @@ class MainActivity : Activity() {
         etMinMb = edit(rowSize, "最小 MB", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, weight = 1f)
         etMaxMb = edit(rowSize, "最大 MB", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, weight = 1f)
         etDays = edit(rowSize, "最近 N 天", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        // v1.3.2：大小快捷档位（点一下直接填最小/最大 MB）
+        for (chunk in QuickFilters.SIZE_PRESETS.chunked(3)) {
+            val r = row(c3)
+            for (p in chunk) {
+                val b = button(r, p.label, primary = false)
+                b.setOnClickListener {
+                    etMinMb.setText(p.minMb)
+                    etMaxMb.setText(p.maxMb)
+                    toast("大小已设为：${p.label}")
+                }
+            }
+            for (i in chunk.size until 3) r.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        }
+        // v1.3.2：最近 N 天快捷档位
+        for (chunk in QuickFilters.DAY_PRESETS.chunked(3)) {
+            val r = row(c3)
+            for (p in chunk) {
+                val b = button(r, p.label, primary = false)
+                b.setOnClickListener {
+                    etDays.setText(p.days)
+                    toast("最近天数已设为：${p.label}")
+                }
+            }
+            for (i in chunk.size until 3) r.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        }
         // 旧文件筛选（v1.1.0）：只抓 N 天以前上传的
         val rowOlder = row(c3)
         etOlderDays = edit(rowOlder, "早于 N 天（只抓 N 天前上传的旧文件，空 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
@@ -541,6 +630,14 @@ class MainActivity : Activity() {
                 toast(if (kbps.isEmpty()) "已设为不限速" else "限速已设为 $kbps KB/s")
             }
         }
+        // v1.3.2：保存文件名前缀（支持 {群名} 占位）
+        c4.addView(TextView(this).apply {
+            text = "保存文件名前缀（可选：加在每个文件名前面，支持 {群名} 占位，如 2027_ 或 {群名}_；空 = 不加）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        etFilePrefix = edit(c4, "文件名前缀（空 = 不加；支持 {群名} 占位）", InputType.TYPE_CLASS_TEXT)
         // 保存目录结构（v1.1.0）：群目录下面按什么归档
         c4.addView(TextView(this).apply {
             text = "保存目录结构（群目录下面怎么归档；默认按类型分目录，和以前一样）"
@@ -617,6 +714,14 @@ class MainActivity : Activity() {
             appPrefs().edit().putBoolean(KEY_VIBRATE_DONE, checked).apply()
         }
         c4.addView(cbVibrateDone)
+        // v1.3.2：下载有失败项时自动导出失败清单 CSV
+        cbAutoExportFailures = CheckBox(this).apply {
+            text = "下载有失败项时自动导出失败清单 CSV（存到保存根目录 失败清单_时间.csv）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c4.addView(cbAutoExportFailures)
         val rowOps = row(c4)
         btnScan = button(rowOps, "扫描匹配文件", primary = false)
         btnGrab = button(rowOps, "开始抓取", primary = true)
@@ -676,6 +781,21 @@ class MainActivity : Activity() {
 
         // ---- 5. 命中预览 ----
         val c5 = card(root, "5. 命中文件预览（最多 200 个）")
+        // v1.3.2：预览只看还没下载的
+        cbPreviewUndone = CheckBox(this).apply {
+            text = "预览只看还没下载的（跳过本地已有的文件）"
+            textSize = 13f
+            setTextColor(getColor(R.color.text_primary))
+            isChecked = appPrefs().getBoolean(KEY_PREVIEW_UNDONE, false)
+        }
+        cbPreviewUndone.setOnCheckedChangeListener { _, checked ->
+            appPrefs().edit().putBoolean(KEY_PREVIEW_UNDONE, checked).apply()
+            if (::tvPreview.isInitialized && connected && previewKey.isNotEmpty() && !busy) {
+                previewKey = ""
+                loadPreview("toggle_${System.currentTimeMillis()}")
+            }
+        }
+        c5.addView(cbPreviewUndone)
         tvPreview = TextView(this).apply {
             text = "先点「扫描匹配文件」"
             textSize = 12.5f
@@ -822,6 +942,9 @@ class MainActivity : Activity() {
             // v1.3.0 新字段
             maxDepth = etMaxDepth.text.toString(),
             maxScanSeconds = etMaxScanSec.text.toString(),
+            // v1.3.2 新字段
+            autoExportFailures = cbAutoExportFailures.isChecked,
+            filePrefix = etFilePrefix.text.toString(),
         )
     }
 
@@ -874,6 +997,9 @@ class MainActivity : Activity() {
         // v1.3.0 新字段
         etMaxDepth.setText(d.maxDepth)
         etMaxScanSec.setText(d.maxScanSeconds)
+        // v1.3.2 新字段
+        cbAutoExportFailures.isChecked = d.autoExportFailures
+        etFilePrefix.setText(d.filePrefix)
         refreshSortButtons()
         refreshDirLayoutButtons()
         refreshConcurrencyButtons()
@@ -958,6 +1084,127 @@ class MainActivity : Activity() {
         persistFavKeywords()
         rebuildFavChips()
         toast("已删除常用关键词：$kw")
+    }
+
+    // ---- 常用排除词（v1.3.2：和常用关键词一样的用法，作用于「排除词」输入框） ----
+
+    private fun loadFavExcludeKeywords() {
+        val raw = getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE)
+            .getString(ExcludeFavorites.PREFS_KEY, "")
+        favExcludeKeywords = ExcludeFavorites.parse(raw).toMutableList()
+    }
+
+    private fun persistFavExcludeKeywords() {
+        getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(ExcludeFavorites.PREFS_KEY, ExcludeFavorites.serialize(favExcludeKeywords))
+            .apply()
+    }
+
+    private fun rebuildFavExcludeChips() {
+        excludeFavRow.removeAllViews()
+        if (favExcludeKeywords.isEmpty()) {
+            excludeFavRow.addView(TextView(this).apply {
+                text = "（还没有常用排除词：在排除词框填好词，再点「＋ 把排除词框里的词存为常用排除词」）"
+                textSize = 12f
+                setTextColor(getColor(R.color.text_secondary))
+                setPadding(0, dp(4), 0, dp(4))
+            })
+            return
+        }
+        for (kw in favExcludeKeywords) {
+            val chip = TextView(this).apply {
+                text = kw
+                textSize = 13f
+                setTextColor(getColor(R.color.brand_primary))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                maxWidth = dp(220)
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(Color.parseColor("#E8F0FE"))
+                    setStroke(dp(1), getColor(R.color.brand_primary))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { rightMargin = dp(6); topMargin = dp(4); bottomMargin = dp(4) }
+                setOnClickListener {
+                    etExclude.setText(kw)
+                    etExclude.setSelection(etExclude.text.length)
+                    toast("已填入排除词框：$kw")
+                }
+                setOnLongClickListener {
+                    deleteFavExclude(kw)
+                    true
+                }
+            }
+            excludeFavRow.addView(chip)
+        }
+    }
+
+    private fun saveCurrentExcludeAsFav() {
+        val kw = etExclude.text.toString().trim()
+        if (kw.isEmpty()) {
+            toast("先在「排除词」输入框里输入词，再点保存")
+            return
+        }
+        if (ExcludeFavorites.contains(favExcludeKeywords, kw)) {
+            toast("已经在常用排除词里了：$kw")
+            return
+        }
+        val full = favExcludeKeywords.size >= ExcludeFavorites.MAX_COUNT
+        favExcludeKeywords = ExcludeFavorites.add(favExcludeKeywords, kw).toMutableList()
+        persistFavExcludeKeywords()
+        rebuildFavExcludeChips()
+        toast(if (full) "已存为常用排除词：$kw（最多 ${ExcludeFavorites.MAX_COUNT} 个，最旧的已挤掉）" else "已存为常用排除词：$kw")
+    }
+
+    private fun deleteFavExclude(kw: String) {
+        favExcludeKeywords = ExcludeFavorites.remove(favExcludeKeywords, kw).toMutableList()
+        persistFavExcludeKeywords()
+        rebuildFavExcludeChips()
+        toast("已删除常用排除词：$kw")
+    }
+
+    // ---- 筛选口令（v1.3.2：复制 / 导入整页筛选条件） ----
+
+    private fun copyFilterCode() {
+        val code = FilterCodec.encode(currentFilterDraft())
+        runCatching {
+            val cm = getSystemService(ClipboardManager::class.java)
+            cm.setPrimaryClip(ClipData.newPlainText("QQ群文件抓取器筛选口令", code))
+        }.onSuccess {
+            toast("筛选口令已复制（${code.length} 字），粘到输入框点「导入筛选口令」即可套用")
+        }.onFailure {
+            toast("复制筛选口令失败：${it.message}")
+        }
+    }
+
+    private fun askImportFilterCode() {
+        val input = EditText(this).apply {
+            hint = "粘贴以 ${FilterCodec.PREFIX} 开头的筛选口令"
+            textSize = 13f
+            isSingleLine = false
+            maxLines = 6
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("导入筛选口令")
+            .setMessage("粘贴别人分享的筛选口令（${FilterCodec.PREFIX} 开头），导入后会直接套用到当前筛选条件")
+            .setView(input)
+            .setPositiveButton("导入") { _, _ ->
+                val d = FilterCodec.decode(input.text.toString())
+                if (d == null) {
+                    toast("口令不对：需要以 ${FilterCodec.PREFIX} 开头的完整筛选口令")
+                } else {
+                    applyDraftToUi(d)
+                    saveFilterDraft()
+                    toast("已导入筛选条件")
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     // ---- 常用后缀快捷词（v1.1.0：和常用关键词一样，作用于「自定义后缀」输入框） ----
@@ -1428,12 +1675,20 @@ class MainActivity : Activity() {
 
     private fun applyGroupFilter() {
         val q = etSearch.text.toString().trim()
-        val matched = ArrayList<GroupItem>()
-        for (g in groupsAll) {
-            if (q.isEmpty() || g.display.contains(q, true) || g.name.contains(q, true) || g.code.toString().contains(q)) {
-                matched.add(g)
-            }
+        val onlyChecked = ::cbGroupOnlyChecked.isInitialized && cbGroupOnlyChecked.isChecked
+        val onlyStarred = ::cbGroupOnlyFav.isInitialized && cbGroupOnlyFav.isChecked
+        // v1.3.2：群过滤抽成纯逻辑 GroupListFilter（搜索 + 只看已勾选 + 只看星标）
+        val items = groupsAll.map {
+            GroupFilterItem(
+                code = it.code,
+                display = it.display,
+                name = it.name,
+                checked = groupChecked.contains(it.code),
+                starred = favGroups.contains(it.code),
+            )
         }
+        val shownCodes = GroupListFilter.filter(items, q, onlyChecked, onlyStarred).mapTo(HashSet()) { it.code }
+        val matched = groupsAll.filter { it.code in shownCodes }
         // v1.1.0：星标的常用群排在最前面（两组内部保持原顺序）
         groupsShown.clear()
         groupsShown.addAll(FavoriteGroups.order(matched, favGroups) { it.code })
@@ -1453,9 +1708,14 @@ class MainActivity : Activity() {
         }
         groupScroll.layoutParams = groupScroll.layoutParams.apply { height = h }
         if (rows == 0) {
+            val filteredOut = (::cbGroupOnlyChecked.isInitialized && cbGroupOnlyChecked.isChecked) ||
+                (::cbGroupOnlyFav.isInitialized && cbGroupOnlyFav.isChecked)
             groupListBox.addView(TextView(this).apply {
-                text = if (groupsAll.isEmpty()) "（群列表还没加载：稍等，或点「刷新群列表」）"
-                else "（没有匹配「${etSearch.text}」的群）"
+                text = when {
+                    groupsAll.isEmpty() -> "（群列表还没加载：稍等，或点「刷新群列表」）"
+                    filteredOut -> "（没有符合过滤条件的群：可取消「只看已勾选 / 只看星标」或清空搜索）"
+                    else -> "（没有匹配「${etSearch.text}」的群）"
+                }
                 textSize = 12f
                 setTextColor(getColor(R.color.text_secondary))
                 setPadding(dp(4), dp(8), 0, dp(8))
@@ -1693,6 +1953,9 @@ class MainActivity : Activity() {
             // v1.3.0 新增
             put("maxDepth", etMaxDepth.text.toString().trim().toIntOrNull()?.coerceIn(0, 20) ?: 0)
             put("maxScanSeconds", etMaxScanSec.text.toString().trim().toIntOrNull()?.coerceIn(0, 86400) ?: 0)
+            // v1.3.2 新增
+            put("autoExportFailures", cbAutoExportFailures.isChecked)
+            put("filePrefix", etFilePrefix.text.toString().trim())
         }
     }
 
@@ -2017,8 +2280,14 @@ class MainActivity : Activity() {
 
     private fun loadPreview(key: String) {
         previewKey = key
+        // v1.3.2：在主线程先取好「只看未下载」开关值，避免后台线程读写界面控件
+        val onlyUndone = cbPreviewUndone.isChecked
         ioExec {
-            val r = ProtocolClient.call(JSONObject().put("cmd", "matches").put("offset", 0).put("limit", 200), 5000)
+            val r = ProtocolClient.call(
+                JSONObject().put("cmd", "matches").put("offset", 0).put("limit", 200)
+                    .put("onlyUndone", onlyUndone),
+                5000,
+            )
             main.post {
                 if (destroyed) return@post
                 if (r == null || !r.optBoolean("ok")) {
@@ -2028,7 +2297,7 @@ class MainActivity : Activity() {
                 val total = r.optInt("total")
                 val arr = r.optJSONArray("items")
                 if (arr == null || arr.length() == 0) {
-                    tvPreview.text = "（没有命中文件）"
+                    tvPreview.text = if (onlyUndone) "（没有未下载的命中文件）" else "（没有命中文件）"
                     return@post
                 }
                 val sb = StringBuilder()
