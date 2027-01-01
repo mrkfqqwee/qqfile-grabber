@@ -1,0 +1,50 @@
+name: sync v1.3.4
+
+on:
+  push:
+    paths:
+      - '.github/workflows/sync19.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify v1.3.4 artifacts
+        env:
+          APK_URL: https://aka.doubaocdn.com/s/Arz4NxYqSp
+          ZIP_URL: https://aka.doubaocdn.com/s/4RB27VSh8V
+          USAGE_URL: https://aka.doubaocdn.com/s/TrSxa03rEv
+          VERIFY_URL: https://aka.doubaocdn.com/s/lZTTs6R7uu
+        run: |
+          set -euo pipefail
+          APK='QQ群文件抓取器-v1.3.4.apk'
+          ZIP='QQ群文件抓取器-v1.3.4-source.zip'
+          curl -fL --retry 5 --retry-delay 3 --max-time 280 -o "$APK" "$APK_URL"
+          curl -fL --retry 5 --retry-delay 3 --max-time 280 -o "$ZIP" "$ZIP_URL"
+          curl -fL --retry 5 --retry-delay 3 --max-time 280 -o '使用说明.md' "$USAGE_URL"
+          curl -fL --retry 5 --retry-delay 3 --max-time 280 -o '验证记录.md' "$VERIFY_URL"
+          echo "20115df2adbdf0b187a3f63e446af04c707d9401dc11e42e108f642e577ab8ce  $APK" | sha256sum -c -
+          echo "8e54fcd625c71155b38951a1f5c10040cd1add969b0d177030c45104d0cd3fd0  $ZIP" | sha256sum -c -
+          echo "c35a7c7fa11e175037b21c4847cc210cfd6c1488357597d7114ade8583c94d3e  使用说明.md" | sha256sum -c -
+          echo "5f061a85d7fa6979d6b349fa92004759f3281936aa3502da173dbd9cff641a6f  验证记录.md" | sha256sum -c -
+          rm -rf /tmp/unz && mkdir -p /tmp/unz
+          unzip -q "$ZIP" -d /tmp/unz
+          SRC=/tmp/unz/QQ群文件抓取器-v1.3.4
+          rm -rf ./module
+          cp -a "$SRC/module" ./module
+          rm -rf ./module/.gradle ./module/.kotlin ./module/build ./module/app/build
+          find ./module -name '*.iml' -delete
+          rm -f ./module/keystore ./module/keystore.properties ./module/local.properties
+          rm -rf ./module/keystore
+          rm -f .github/workflows/sync*.yml
+          rmdir .github/workflows 2>/dev/null || true
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'chore: sync v1.3.4 artifacts and source' || echo 'no changes'
+          git push origin HEAD:main
