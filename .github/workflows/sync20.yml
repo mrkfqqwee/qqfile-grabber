@@ -1,0 +1,54 @@
+name: sync-v1-3-5
+on:
+  push:
+    paths:
+      - '.github/workflows/sync20.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify v1.3.5 artifacts
+        run: |
+          set -uo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          fail() {
+            msg="$1"
+            echo "SYNC20_ERROR: $msg"
+            printf '%s\n' "$msg" > .sync_error.txt
+            git add .sync_error.txt
+            git commit -m "debug: sync20 failed" || true
+            git push origin HEAD:main || true
+            exit 1
+          }
+          mkdir -p /tmp/sync135
+          fetch() {
+            name="$1"; url="$2"; want="$3"
+            echo "== fetch $name"
+            code=$(curl -4 -sS -L --retry 3 --retry-delay 2 --retry-all-errors --connect-timeout 20 --max-time 240 -A "Mozilla/5.0" -o "/tmp/sync135/$name" -w "%{http_code}" "$url" 2>/tmp/sync135/curl.err) || fail "curl failed for $name url=$url err=$(head -c 400 /tmp/sync135/curl.err)"
+            echo "http=$code size=$(stat -c%s "/tmp/sync135/$name" 2>/dev/null || echo 0)"
+            [ "$code" = "200" ] || fail "HTTP $code for $name url=$url"
+            got=$(sha256sum "/tmp/sync135/$name" | awk '{print $1}')
+            [ "$got" = "$want" ] || fail "sha256 mismatch $name got=$got want=$want"
+          }
+          fetch "QQ群文件抓取器-v1.3.5.apk" "https://aka.doubaocdn.com/s/Vu7C88rlr7" "6815523251e061f75274243c4d2ed80327ddb7a9a140562b092571dfd7a4a9c7"
+          fetch "QQ群文件抓取器-v1.3.5-source.zip" "https://aka.doubaocdn.com/s/R9sBQsxyJp" "d9807a3fb1d9fee56f85d80dcfb23ee90eaade60f5af5bf2f9fa57e7d91de955"
+          fetch "使用说明.md" "https://aka.doubaocdn.com/s/wsn23n8RSv" "e8e71895ef47af6754dc103006a8abc1809f795ca3d4ccaf74a102489a9f1fe9"
+          fetch "验证记录.md" "https://aka.doubaocdn.com/s/QglqMlamgC" "6fee1103e6ff47f9e5a2a7f1a3de83006745c97b11633f9b7cb4a197445c5d6b"
+          cp "/tmp/sync135/QQ群文件抓取器-v1.3.5.apk" .
+          cp "/tmp/sync135/QQ群文件抓取器-v1.3.5-source.zip" .
+          cp "/tmp/sync135/使用说明.md" .
+          cp "/tmp/sync135/验证记录.md" .
+          rm -rf /tmp/sync135/unz && mkdir -p /tmp/sync135/unz
+          unzip -q "/tmp/sync135/QQ群文件抓取器-v1.3.5-source.zip" -d /tmp/sync135/unz
+          rm -rf module
+          cp -a "/tmp/sync135/unz/QQ群文件抓取器-v1.3.5/module" module
+          rm -f module/keystore.properties module/local.properties module/keystore/release.jks
+          find module -name "*.iml" -delete
+          rm -f .github/workflows/sync*.yml
+          git add -A
+          git commit -m "release: v1.3.5 artifacts + module source"
+          git push origin HEAD:main
