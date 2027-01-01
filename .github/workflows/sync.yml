@@ -1,0 +1,41 @@
+name: sync-v109
+on:
+  push:
+    paths:
+      - .github/workflows/sync.yml
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync v1.0.9 files (keep v1.0.8 files untouched)
+        run: |
+          set -e
+          mkdir -p /tmp/dl
+          curl -fsSL -o /tmp/dl/app.apk 'https://aka.doubaocdn.com/s/Zmg3w6ePLU'
+          curl -fsSL -o /tmp/dl/source.zip 'https://aka.doubaocdn.com/s/5n7HQ4k539'
+          curl -fsSL -o /tmp/dl/usage.md 'https://aka.doubaocdn.com/s/sWhvcKJqcX'
+          curl -fsSL -o /tmp/dl/verify.md 'https://aka.doubaocdn.com/s/GBo14Irgnd'
+          echo 'd21fae8f1907186364ba449bf341eb8f8076b920c17d94d5ba866a9804b6862d  /tmp/dl/app.apk' | sha256sum -c -
+          echo 'f032637981e18b16ee7e8af3906e44daa12c24ca51fc3a0fa355aaa3c0f222bb  /tmp/dl/source.zip' | sha256sum -c -
+          echo '7a5fa989b901e9dfbb2ffd98de9f3a4df61d91e4e5337711c00915b97a4531ca  /tmp/dl/usage.md' | sha256sum -c -
+          echo '8f864c2e3810fc1c29b49d6416cd1abcf26e9031578eaa9bad5123bf3f65e9ed  /tmp/dl/verify.md' | sha256sum -c -
+          rm -rf /tmp/x && mkdir -p /tmp/x && (cd /tmp/x && unzip -q /tmp/dl/source.zip)
+          SRC='/tmp/x/QQ群文件抓取器-v1.0.9'
+          rm -rf module && mkdir -p module
+          cp -r "$SRC/module/." module/
+          cp "$SRC/使用说明.md" ./使用说明.md
+          cp "$SRC/验证记录.md" ./验证记录.md
+          cp /tmp/dl/app.apk './QQ群文件抓取器-v1.0.9.apk'
+          cp /tmp/dl/source.zip './QQ群文件抓取器-v1.0.9-source.zip'
+          rm -rf module/keystore module/keystore.properties module/local.properties module/build module/.gradle module/.kotlin module/app/build
+          chmod +x module/gradlew
+          git rm -q -f .github/workflows/sync.yml
+          git add -A
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git diff --cached --quiet; then echo 'no changes'; exit 0; fi
+          git commit -q -m 'release: v1.0.9（bug 修复 7 处，123 测试全过）'
+          git push
