@@ -7,10 +7,12 @@ import io.github.qqfilegrabber.core.Formats
 import io.github.qqfilegrabber.core.GroupBatch
 import io.github.qqfilegrabber.core.GroupStat
 import io.github.qqfilegrabber.core.GroupTarget
+import io.github.qqfilegrabber.core.JobPlanner
 import io.github.qqfilegrabber.core.ManifestCsv
 import io.github.qqfilegrabber.core.ManifestRow
 import io.github.qqfilegrabber.core.MatchEntry
 import io.github.qqfilegrabber.core.ScanConfig
+import io.github.qqfilegrabber.core.SortMode
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -81,6 +83,11 @@ object GrabController {
     var lastConfig: ScanConfig? = null
         private set
 
+    /** 当前/最近一次任务的唯一编号（开始时间毫秒），界面用它避免重复记「最近抓取记录」（v1.0.8）。 */
+    @Volatile
+    var jobId: Long = 0L
+        private set
+
     private val cancelFlag = AtomicBoolean(false)
     private val jobLock = Any()
     private var jobThread: Thread? = null
@@ -111,6 +118,7 @@ object GrabController {
             val targets = normalizeTargets(cfg, extraGroups)
             if (targets.isEmpty()) throw IllegalArgumentException("群号无效")
             cancelFlag.set(false)
+            jobId = System.currentTimeMillis()
             lastError = ""
             matches = emptyList()
             groupStats = emptyList()
@@ -178,6 +186,9 @@ object GrabController {
                 errors = result.errors,
                 elapsedMs = result.elapsedMs,
             )
+            if (result.hitMaxResults && cfg.maxResults > 0) {
+                GrabLog.i("已达到数量上限：命中 ${result.matched.size} 个（上限 ${cfg.maxResults}），扫描提前结束")
+            }
             if (targets.size <= 1) {
                 GrabLog.i("扫描结束：目录 ${result.folders}，文件 ${result.files}，命中 ${result.matched.size}（${Formats.size(matchedBytes)}），用时 ${result.elapsedMs}ms，取消=${result.cancelled}")
             } else {
@@ -200,7 +211,15 @@ object GrabController {
             // ---- 开始下载 ----
             val ctx = HostEnv.appContext ?: throw IllegalStateException("宿主 Context 未就绪")
             val sink = AndroidFileSink(ctx)
-            val tasks = buildTasks(cfg, result.matched)
+            // 下载计划（v1.0.8）：去重（可选）→ 排序 → 数量/体积上限
+            var planned = result.matched
+            if (cfg.dedupe) planned = JobPlanner.dedupe(planned)
+            planned = JobPlanner.sort(planned, cfg.sortMode)
+            val builtTasks = buildTasks(cfg, planned)
+            val tasks = JobPlanner.applyBudget(builtTasks, cfg.maxTotalBytes)
+            if (planned.size != result.matched.size || tasks.size != builtTasks.size) {
+                GrabLog.i("下载计划：命中 ${result.matched.size} 个 → 去重后 ${planned.size} 个 → 预算/上限后 ${tasks.size} 个（顺序：${SortMode.labelOf(cfg.sortMode)}）")
+            }
             download = DlState(
                 state = "running",
                 total = tasks.size,
@@ -216,7 +235,7 @@ object GrabController {
                 tasks = tasks,
                 backend = backend,
                 sink = sink,
-                concurrency = 2,
+                concurrency = cfg.concurrency.coerceIn(1, 4),
                 isCancelled = { cancelFlag.get() },
                 onUpdate = { s ->
                     download = download.copy(

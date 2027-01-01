@@ -14,6 +14,13 @@ import java.util.Locale
  * @param excludeKeyword 排除词：同样支持多个词，文件名包含任意一个就被排除（空 = 不限）
  * @param pathKeyword 路径关键词：只保留所在文件夹路径包含这些词的文件（多个词命中任意一个即可；空/根目录不命中；空 = 不限）
  * @param uploaderKeyword 上传者关键词：只保留上传人名字包含这些词的文件（多个词命中任意一个即可；空 = 不限）
+ * @param excludeUploaderKeyword 排除上传者：上传人名字包含任意一个词就排除（空 = 不排除）
+ * @param excludePathKeyword 排除路径：所在文件夹路径包含任意一个词就排除（空 = 不排除；根目录 "" 不会被排除）
+ * @param maxResults 最多要前 N 个命中（0 = 不限；达到 N 个后扫描提前结束）
+ * @param sortMode 下载顺序（见 [SortMode]；"" = 扫描顺序）
+ * @param dedupe 重复文件只下一次（同 MD5，或同名同大小）
+ * @param maxTotalBytes 单次下载体积预算（0 = 不限；装不下的跳过、继续试后面的）
+ * @param concurrency 同时下载数（1~4，默认 2）
  * @param minSizeBytes 最小体积（0 = 不限）
  * @param maxSizeBytes 最大体积（0 = 不限）
  * @param afterDays 只抓最近 N 天内上传的（0 = 不限；上传时间缺失时不过滤）
@@ -30,6 +37,13 @@ data class ScanConfig(
     val excludeKeyword: String = "",
     val pathKeyword: String = "",
     val uploaderKeyword: String = "",
+    val excludeUploaderKeyword: String = "",
+    val excludePathKeyword: String = "",
+    val maxResults: Int = 0,
+    val sortMode: String = "",
+    val dedupe: Boolean = false,
+    val maxTotalBytes: Long = 0,
+    val concurrency: Int = 2,
     val minSizeBytes: Long = 0,
     val maxSizeBytes: Long = 0,
     val afterDays: Int = 0,
@@ -74,11 +88,25 @@ data class ScanConfig(
             if (p.isEmpty() || pk.none { p.contains(it) }) return false
         }
 
+        // 5b) 排除路径：所在文件夹路径包含任意一个词 → 排除（根目录 "" 不会命中）
+        val exp = splitTokens(excludePathKeyword)
+        if (exp.isNotEmpty()) {
+            val p = folderPath.lowercase(Locale.ROOT)
+            if (exp.any { p.contains(it) }) return false
+        }
+
         // 6) 上传者关键词：上传人名字包含任意一个词
         val uk = splitTokens(uploaderKeyword)
         if (uk.isNotEmpty()) {
             val u = entry.uploader.lowercase(Locale.ROOT)
             if (uk.none { u.contains(it) }) return false
+        }
+
+        // 6b) 排除上传者：上传人名字包含任意一个词 → 排除
+        val exu = splitTokens(excludeUploaderKeyword)
+        if (exu.isNotEmpty()) {
+            val u = entry.uploader.lowercase(Locale.ROOT)
+            if (exu.any { u.contains(it) }) return false
         }
 
         if (minSizeBytes > 0 && entry.size < minSizeBytes) return false

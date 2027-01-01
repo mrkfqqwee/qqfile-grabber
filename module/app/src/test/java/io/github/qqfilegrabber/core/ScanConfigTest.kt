@@ -280,4 +280,36 @@ class ScanConfigTest {
         assertFalse(cfg.matches(entry("讲义.pdf", uploader = "张三"), now, "/图片"))
         assertFalse(cfg.matches(entry("试卷.pdf", uploader = "张三"), now, "/资料/高数"))
     }
+
+    // ---------- v1.0.8：排除上传者 / 排除路径 ----------
+
+    @Test
+    fun excludeUploaderKeyword_excludesMatchingUploader_anyToken() {
+        val cfg = ScanConfig(excludeUploaderKeyword = "李四 广告")
+        assertFalse(cfg.matches(entry("a.pdf", uploader = "李四"), now))
+        assertFalse(cfg.matches(entry("b.pdf", uploader = "小广告号"), now))
+        assertTrue(cfg.matches(entry("c.pdf", uploader = "张三"), now))
+        assertTrue(cfg.matches(entry("d.pdf", uploader = ""), now))
+        // 排除上传者和上传者关键词同时用：先要命中白名单，再被黑名单踢掉
+        val both = ScanConfig(uploaderKeyword = "张", excludeUploaderKeyword = "三")
+        assertFalse(both.matches(entry("e.pdf", uploader = "张三"), now))
+        assertTrue(both.matches(entry("f.pdf", uploader = "张大"), now))
+        assertFalse(both.matches(entry("g.pdf", uploader = "李四"), now))
+    }
+
+    @Test
+    fun excludePathKeyword_excludesMatchingFolders_rootSafe() {
+        val cfg = ScanConfig(excludePathKeyword = "旧版 备份")
+        assertFalse(cfg.matches(entry("a.pdf"), now, "/旧版资料"))
+        assertFalse(cfg.matches(entry("b.pdf"), now, "/课程/备份/2024"))
+        assertTrue(cfg.matches(entry("c.pdf"), now, "/课程/新课"))
+        assertTrue(cfg.matches(entry("d.pdf"), now, ""))      // 根目录不命中排除词
+        // 路径关键词 + 排除路径：先包含，再排除
+        val both = ScanConfig(pathKeyword = "课程", excludePathKeyword = "备份")
+        assertTrue(both.matches(entry("e.pdf"), now, "/课程/正课"))
+        assertFalse(both.matches(entry("f.pdf"), now, "/课程/备份"))
+        assertFalse(both.matches(entry("g.pdf"), now, "/其他"))
+        // 留空 = 不排除
+        assertTrue(ScanConfig(excludePathKeyword = " ").matches(entry("h.pdf"), now, "/旧版"))
+    }
 }

@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.0.7"
+    const val VERSION = "1.0.8"
 
     private val started = AtomicBoolean(false)
 
@@ -198,6 +198,14 @@ object GrabServer {
             excludeKeyword = c.optString("excludeKeyword", ""),
             pathKeyword = c.optString("pathKeyword", ""),
             uploaderKeyword = c.optString("uploaderKeyword", ""),
+            excludeUploaderKeyword = c.optString("excludeUploaderKeyword", ""),
+            excludePathKeyword = c.optString("excludePathKeyword", ""),
+            maxResults = c.optInt("maxResults", 0).coerceAtLeast(0),
+            sortMode = c.optString("sortMode", ""),
+            dedupe = c.optBoolean("dedupe", false),
+            maxTotalBytes = (c.optDouble("maxTotalMb", 0.0).takeIf { !it.isNaN() } ?: 0.0)
+                .coerceAtLeast(0.0).times(1024.0 * 1024.0).toLong(),
+            concurrency = c.optInt("concurrency", 2).coerceIn(1, 4),
             minSizeBytes = c.optLong("minSize", 0L).coerceAtLeast(0L),
             maxSizeBytes = c.optLong("maxSize", 0L).coerceAtLeast(0L),
             afterDays = c.optInt("afterDays", 0).coerceAtLeast(0),
@@ -213,6 +221,7 @@ object GrabServer {
         j.put("version", VERSION)
         j.put("qqVersion", HostEnv.qqVersionName())
         j.put("uin", HostEnv.currentUin())
+        j.put("jobId", GrabController.jobId)
 
         val s = GrabController.scan
         val sj = JSONObject()

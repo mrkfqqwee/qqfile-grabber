@@ -17,6 +17,8 @@ data class ScanResult(
     val errors: List<String>,
     val cancelled: Boolean,
     val elapsedMs: Long,
+    /** 是否因为达到 [ScanConfig.maxResults] 数量上限而提前结束扫描（v1.0.8）。 */
+    val hitMaxResults: Boolean = false,
 )
 
 /**
@@ -58,6 +60,7 @@ object ScanEngine {
         var matchedBytes = 0L
         var cancelled = false
         var hitFileLimit = false
+        var hitMaxResults = false
 
         fun emit(current: String) {
             onProgress(
@@ -144,6 +147,11 @@ object ScanEngine {
                                             ),
                                         )
                                         matchedBytes += e.size.coerceAtLeast(0)
+                                        // 达到「最多抓前 N 个」上限：够了就提前收工
+                                        if (config.maxResults > 0 && matched.size >= config.maxResults) {
+                                            hitMaxResults = true
+                                            break@outer
+                                        }
                                     }
                                 }
                             }
@@ -167,6 +175,7 @@ object ScanEngine {
             errors = errors,
             cancelled = cancelled,
             elapsedMs = System.currentTimeMillis() - startedAt,
+            hitMaxResults = hitMaxResults,
         )
     }
 

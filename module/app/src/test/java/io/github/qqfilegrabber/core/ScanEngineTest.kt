@@ -234,4 +234,24 @@ class ScanEngineTest {
         assertEquals(1 to 1000L, stats[FileCategory.VIDEO])
         assertFalse(stats.containsKey(FileCategory.AUDIO))
     }
+
+    // ---------- v1.0.8：最多抓前 N 个（maxResults） ----------
+
+    @Test
+    fun maxResults_capsAndStopsEarly() {
+        val many = (1..5).map { file("f$it", "n$it.pdf") }
+        val src = FakeSource(mapOf("/" to many))
+        val r = ScanEngine.scan(ScanConfig(maxResults = 2), now, src, pageSize = 2)
+        assertEquals(2, r.matched.size)
+        assertTrue(r.hitMaxResults)
+        // 第 1 页就凑满 2 个：后面的页不再请求
+        assertEquals(listOf("/@0"), src.calls)
+
+        // 上限设得很大 = 照常全扫，不算触顶
+        val src2 = FakeSource(mapOf("/" to many))
+        val r2 = ScanEngine.scan(ScanConfig(maxResults = 99), now, src2, pageSize = 2)
+        assertEquals(5, r2.matched.size)
+        assertFalse(r2.hitMaxResults)
+        assertEquals(listOf("/@0", "/@2", "/@4"), src2.calls)
+    }
 }

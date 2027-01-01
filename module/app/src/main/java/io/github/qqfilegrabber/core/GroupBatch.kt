@@ -40,6 +40,8 @@ data class BatchResult(
     val cancelled: Boolean = false,
     val elapsedMs: Long = 0,
     val groupStats: List<GroupStat> = emptyList(),
+    /** 是否因为达到 [ScanConfig.maxResults]（所有群合计）而提前结束（v1.0.8）。 */
+    val hitMaxResults: Boolean = false,
 )
 
 /**
@@ -66,6 +68,7 @@ object GroupBatch {
         var filesTotal = 0
         var bytesTotal = 0L
         var cancelled = false
+        var hitMaxResults = false
         val total = groups.size
 
         for ((i, g) in groups.withIndex()) {
@@ -73,8 +76,14 @@ object GroupBatch {
                 cancelled = true
                 break
             }
+            // 「最多抓前 N 个」是所有群合计：先扣掉前面群已经命中的数量，够了就不再扫后面的群
+            if (baseConfig.maxResults > 0 && allMatched.size >= baseConfig.maxResults) {
+                hitMaxResults = true
+                break
+            }
             val tag = g.display
-            val cfg = baseConfig.copy(groupCode = g.code, groupName = g.name)
+            val remaining = if (baseConfig.maxResults > 0) baseConfig.maxResults - allMatched.size else 0
+            val cfg = baseConfig.copy(groupCode = g.code, groupName = g.name, maxResults = remaining)
             val beforeMatched = allMatched.size
             val beforeFolders = foldersTotal
             val beforeFiles = filesTotal
@@ -121,10 +130,12 @@ object GroupBatch {
                         ok = res.errors.isEmpty(),
                     ),
                 )
+                if (res.hitMaxResults) hitMaxResults = true
                 if (res.cancelled) {
                     cancelled = true
                     break
                 }
+                if (hitMaxResults) break
             } catch (t: Throwable) {
                 allErrors.add("[$tag] 扫描异常：${t.javaClass.simpleName}: ${t.message}")
                 stats.add(GroupStat(code = g.code, name = g.name, errors = 1, ok = false))
@@ -152,6 +163,7 @@ object GroupBatch {
             cancelled = cancelled,
             elapsedMs = System.currentTimeMillis() - startedAt,
             groupStats = stats,
+            hitMaxResults = hitMaxResults,
         )
     }
 }

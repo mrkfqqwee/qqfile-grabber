@@ -84,4 +84,40 @@ class FilterDraftTest {
         assertEquals("a=b", back.pathKeyword)
         assertEquals("===", back.uploaderKeyword)
     }
+
+    // ---------- v1.0.8：新增字段 + 老草稿兼容 ----------
+
+    @Test
+    fun v108Fields_roundTrip_andOldDraftDefaults() {
+        val d = FilterDraft(
+            excludeUploaderKeyword = "广告 李四",
+            excludePathKeyword = "旧版",
+            maxResults = "50",
+            maxTotalMb = "512",
+            sortMode = "size_desc",
+            dedupe = true,
+            concurrency = "4",
+        )
+        val back = FilterDraft.decode(d.encode())
+        assertEquals("广告 李四", back.excludeUploaderKeyword)
+        assertEquals("旧版", back.excludePathKeyword)
+        assertEquals("50", back.maxResults)
+        assertEquals("512", back.maxTotalMb)
+        assertEquals("size_desc", back.sortMode)
+        assertTrue(back.dedupe)
+        assertEquals("4", back.concurrency)
+        assertEquals(FilterDraft().types, back.types)
+
+        // 老版本草稿（没有新 key）：新字段回退默认值
+        val old = "types=doc,image\nkeyword=讲义\nrecursive=true\n"
+        val od = FilterDraft.decode(old)
+        assertEquals("讲义", od.keyword)
+        assertEquals("", od.excludeUploaderKeyword)
+        assertEquals("", od.excludePathKeyword)
+        assertEquals("", od.maxResults)
+        assertEquals("", od.maxTotalMb)
+        assertEquals("", od.sortMode)
+        assertFalse(od.dedupe)
+        assertEquals("2", od.concurrency)
+    }
 }

@@ -174,4 +174,25 @@ class GroupBatchTest {
         assertEquals(1, r.groupStats.size)
         assertEquals("群A", r.matched[0].groupName)
     }
+
+    // ---------- v1.0.8：maxResults 所有群合计 ----------
+
+    @Test
+    fun maxResults_isSharedAcrossGroups_andStopsFurtherGroups() {
+        val sources = mapOf(
+            111L to FakeSource(mapOf("/" to listOf(file("a1", "a.pdf"), file("a2", "b.pdf"), file("a3", "c.pdf")))),
+            222L to FakeSource(mapOf("/" to listOf(file("b1", "d.pdf"), file("b2", "e.pdf")))),
+        )
+        val r = GroupBatch.scan(listOf(gA, gB), ScanConfig(maxResults = 4), now, { g -> sources.getValue(g.code) })
+        assertEquals(4, r.matched.size)
+        assertTrue(r.hitMaxResults)
+        assertEquals(listOf("a1", "a2", "a3", "b1"), r.matched.map { it.fileId })
+        assertEquals(2, r.groupStats.size)
+
+        // 上限比第一个群的命中还少：第二个群根本不会扫
+        val r2 = GroupBatch.scan(listOf(gA, gB), ScanConfig(maxResults = 2), now, { g -> sources.getValue(g.code) })
+        assertEquals(listOf("a1", "a2"), r2.matched.map { it.fileId })
+        assertTrue(r2.hitMaxResults)
+        assertEquals(1, r2.groupStats.size)
+    }
 }

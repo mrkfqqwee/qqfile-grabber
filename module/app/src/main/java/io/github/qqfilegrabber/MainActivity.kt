@@ -1,6 +1,7 @@
 package io.github.qqfilegrabber
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -26,8 +27,13 @@ import android.widget.TextView
 import android.widget.Toast
 import io.github.qqfilegrabber.core.FileCategory
 import io.github.qqfilegrabber.core.FilterDraft
+import io.github.qqfilegrabber.core.FilterPreset
+import io.github.qqfilegrabber.core.FilterPresets
 import io.github.qqfilegrabber.core.Formats
+import io.github.qqfilegrabber.core.JobHistory
+import io.github.qqfilegrabber.core.JobRecord
 import io.github.qqfilegrabber.core.KeywordFavorites
+import io.github.qqfilegrabber.core.SortMode
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -37,6 +43,10 @@ import java.util.concurrent.Executors
  * 功能：选群（全部群列表 + 搜索 + 手动群号）、选类型/关键词/大小/时间、扫描、抓取、停止、导出清单。
  */
 class MainActivity : Activity() {
+
+    private companion object {
+        const val KEY_CHECKED_GROUPS = "checked_groups"
+    }
 
     private data class GroupItem(val code: Long, val name: String, val remark: String) {
         val display: String get() = remark.ifBlank { name }.ifBlank { code.toString() }
@@ -73,6 +83,20 @@ class MainActivity : Activity() {
     private lateinit var etKeyword: EditText
     private lateinit var etPathKeyword: EditText
     private lateinit var etUploader: EditText
+    private lateinit var etExcludeUploader: EditText
+    private lateinit var etExcludePath: EditText
+    private lateinit var etMaxResults: EditText
+    private lateinit var etMaxTotalMb: EditText
+    private lateinit var cbDedupe: CheckBox
+    private var sortMode: String = ""
+    private val sortButtons = LinkedHashMap<String, Button>()
+    private var concurrency: Int = 2
+    private val concurrencyButtons = LinkedHashMap<Int, Button>()
+    private lateinit var presetRow: LinearLayout
+    private var presets: MutableList<FilterPreset> = ArrayList()
+    private lateinit var tvJobHistory: TextView
+    private var jobHistory: MutableList<JobRecord> = ArrayList()
+    private var lastRecordedJobId = -1L
     private lateinit var favRow: LinearLayout
     private var favKeywords: MutableList<String> = ArrayList()
     private lateinit var etExclude: EditText
@@ -239,6 +263,11 @@ class MainActivity : Activity() {
         btnAll.setOnClickListener { typeChecks.values.forEach { it.isChecked = true } }
         val btnNone = button(rowTypeOps, "全不选", primary = false)
         btnNone.setOnClickListener { typeChecks.values.forEach { it.isChecked = false } }
+        // v1.0.8 类型快捷组合：一键只看文档 / 只看音视频
+        val btnOnlyDoc = button(rowTypeOps, "仅文档", primary = false)
+        btnOnlyDoc.setOnClickListener { for ((cat, cb) in typeChecks) cb.isChecked = cat == FileCategory.DOC }
+        val btnOnlyMedia = button(rowTypeOps, "仅音视频", primary = false)
+        btnOnlyMedia.setOnClickListener { for ((cat, cb) in typeChecks) cb.isChecked = cat == FileCategory.VIDEO || cat == FileCategory.AUDIO }
         c2.addView(TextView(this).apply {
             text = "自定义后缀（逗号分隔，如 sai, blend, _v2, .psd）：文件名结尾 / 去掉扩展名后的名字结尾 / 扩展名，命中任意一个就算通过（不分大小写）。想搜没有后缀的文件：勾下面的「空白后缀」，或直接在后缀框里写「无后缀」"
             textSize = 12f
@@ -286,9 +315,33 @@ class MainActivity : Activity() {
         c3.addView(favScroll)
         loadFavKeywords()
         rebuildFavChips()
+        // 常用筛选预设（v1.0.8）：把当前整页筛选条件起名存下来，点一下一键套用，长按删除
+        c3.addView(TextView(this).apply {
+            text = "常用筛选预设（最多 ${FilterPresets.MAX_COUNT} 套：把当前整页筛选条件存一套，点一下套用，长按删除；同名覆盖）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(6), 0, dp(2))
+        })
+        val rowPresetOps = row(c3)
+        val btnSavePreset = button(rowPresetOps, "＋ 把当前筛选条件存为预设", primary = false)
+        btnSavePreset.setOnClickListener { askSavePreset() }
+        val presetScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        presetRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        presetScroll.addView(presetRow)
+        c3.addView(presetScroll)
+        loadPresets()
+        rebuildPresetChips()
         etExclude = edit(c3, "排除词：文件名包含这些词就不要（同样可写多个）", InputType.TYPE_CLASS_TEXT)
         etPathKeyword = edit(c3, "路径关键词：只抓所在文件夹路径包含这些词的（如 资料 2024；多个词命中任意一个；空 = 不限）", InputType.TYPE_CLASS_TEXT)
         etUploader = edit(c3, "上传者关键词：只抓上传人名字包含这些词的（空 = 不限）", InputType.TYPE_CLASS_TEXT)
+        etExcludeUploader = edit(c3, "排除上传者：上传人名字包含这些词就不要（空 = 不排除）", InputType.TYPE_CLASS_TEXT)
+        etExcludePath = edit(c3, "排除路径：所在文件夹路径包含这些词就不要（如 旧版 备份；空 = 不排除）", InputType.TYPE_CLASS_TEXT)
         c3.addView(TextView(this).apply {
             text = "提示：只填自定义名称、并把上面类型「全不选」且后缀留空 = 不限类型，纯按文件名搜（扫描后看「命中文件预览」就知道有没有命中）。"
             textSize = 12f
@@ -314,6 +367,47 @@ class MainActivity : Activity() {
 
         // ---- 4. 操作 ----
         val c4 = card(root, "4. 扫描 / 抓取")
+        // 下载计划设置（v1.0.8）：数量/体积上限、下载顺序、重复去重、并发数
+        val rowCaps = row(c4)
+        etMaxResults = edit(rowCaps, "最多抓前 N 个（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        etMaxTotalMb = edit(rowCaps, "最多下 X MB（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, weight = 1f)
+        c4.addView(TextView(this).apply {
+            text = "下载顺序（先扫描再按这个顺序排下载任务；默认 = 扫描顺序）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        val rowSort = row(c4)
+        for (m in SortMode.values()) {
+            val b = button(rowSort, m.label, primary = false)
+            sortButtons[m.key] = b
+            b.setOnClickListener {
+                sortMode = m.key
+                refreshSortButtons()
+            }
+        }
+        cbDedupe = CheckBox(this).apply {
+            text = "重复文件只下一次（同 MD5，或同名同大小，保留先出现的）"
+            textSize = 13.5f
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c4.addView(cbDedupe)
+        val rowConc = row(c4)
+        rowConc.addView(TextView(this).apply {
+            text = "同时下载："
+            textSize = 12.5f
+            setTextColor(getColor(R.color.text_secondary))
+        })
+        for (n in listOf(1, 2, 4)) {
+            val b = button(rowConc, "并发 $n", primary = false)
+            concurrencyButtons[n] = b
+            b.setOnClickListener {
+                concurrency = n
+                refreshConcurrencyButtons()
+            }
+        }
+        refreshSortButtons()
+        refreshConcurrencyButtons()
         val rowOps = row(c4)
         btnScan = button(rowOps, "扫描匹配文件", primary = false)
         btnGrab = button(rowOps, "开始抓取", primary = true)
@@ -381,8 +475,24 @@ class MainActivity : Activity() {
         }
         c6.addView(tvLog)
 
+        // ---- 7. 最近抓取记录（v1.0.8） ----
+        val c7 = card(root, "7. 最近抓取记录（只存本机，最多 ${JobHistory.MAX_COUNT} 条）")
+        tvJobHistory = TextView(this).apply {
+            text = "（还没有抓取记录）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_primary))
+            setLineSpacing(0f, 1.15f)
+        }
+        c7.addView(tvJobHistory)
+        val rowHist = row(c7)
+        val btnClearHist = button(rowHist, "清空抓取记录", primary = false)
+        btnClearHist.setOnClickListener { clearJobHistory() }
+
         restoreFilterDraft()
+        restoreCheckedGroups()
+        restoreJobHistory()
         setContentView(scroll)
+        updateSelectedText()
         updateButtons()
     }
 
@@ -463,10 +573,17 @@ class MainActivity : Activity() {
             excludeKeyword = etExclude.text.toString(),
             pathKeyword = etPathKeyword.text.toString(),
             uploaderKeyword = etUploader.text.toString(),
+            excludeUploaderKeyword = etExcludeUploader.text.toString(),
+            excludePathKeyword = etExcludePath.text.toString(),
             minMb = etMinMb.text.toString(),
             maxMb = etMaxMb.text.toString(),
             days = etDays.text.toString(),
             recursive = cbRecursive.isChecked,
+            maxResults = etMaxResults.text.toString(),
+            maxTotalMb = etMaxTotalMb.text.toString(),
+            sortMode = sortMode,
+            dedupe = cbDedupe.isChecked,
+            concurrency = concurrency.toString(),
         )
     }
 
@@ -480,7 +597,11 @@ class MainActivity : Activity() {
         val raw = getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE)
             .getString(FilterDraft.PREFS_KEY, "")
         if (raw.isNullOrBlank()) return
-        val d = FilterDraft.decode(raw)
+        applyDraftToUi(FilterDraft.decode(raw))
+    }
+
+    /** 把一份 [FilterDraft] 填回界面（上次草稿 / 套用常用预设共用）。 */
+    private fun applyDraftToUi(d: FilterDraft) {
         for ((cat, cb) in typeChecks) cb.isChecked = cat in d.types
         etCustomExt.setText(d.customExts)
         cbNoExt.isChecked = d.noExt
@@ -489,10 +610,19 @@ class MainActivity : Activity() {
         etExclude.setText(d.excludeKeyword)
         etPathKeyword.setText(d.pathKeyword)
         etUploader.setText(d.uploaderKeyword)
+        etExcludeUploader.setText(d.excludeUploaderKeyword)
+        etExcludePath.setText(d.excludePathKeyword)
         etMinMb.setText(d.minMb)
         etMaxMb.setText(d.maxMb)
         etDays.setText(d.days)
         cbRecursive.isChecked = d.recursive
+        etMaxResults.setText(d.maxResults)
+        etMaxTotalMb.setText(d.maxTotalMb)
+        sortMode = SortMode.fromKey(d.sortMode).key
+        cbDedupe.isChecked = d.dedupe
+        concurrency = d.concurrency.trim().toIntOrNull()?.coerceIn(1, 4) ?: 2
+        refreshSortButtons()
+        refreshConcurrencyButtons()
     }
 
     // ---- 常用关键词（存 App 自己的 SharedPreferences，和 QQ 侧台账无关） ----
@@ -574,6 +704,177 @@ class MainActivity : Activity() {
         persistFavKeywords()
         rebuildFavChips()
         toast("已删除常用关键词：$kw")
+    }
+
+    // ---- 常用筛选预设（v1.0.8：整页筛选条件命名保存 / 一键套用 / 长按删除） ----
+
+    private fun appPrefs() = getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE)
+
+    private fun loadPresets() {
+        presets = FilterPresets.parse(appPrefs().getString(FilterPresets.PREFS_KEY, "")).toMutableList()
+    }
+
+    private fun persistPresets() {
+        appPrefs().edit().putString(FilterPresets.PREFS_KEY, FilterPresets.serialize(presets)).apply()
+    }
+
+    private fun rebuildPresetChips() {
+        presetRow.removeAllViews()
+        if (presets.isEmpty()) {
+            presetRow.addView(TextView(this).apply {
+                text = "（还没有预设：把筛选条件调好后点上面按钮存一套）"
+                textSize = 12f
+                setTextColor(getColor(R.color.text_secondary))
+                setPadding(0, dp(4), 0, dp(4))
+            })
+            return
+        }
+        for (p in presets) {
+            val chip = TextView(this).apply {
+                text = p.name
+                textSize = 13f
+                setTextColor(getColor(R.color.brand_primary))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                maxWidth = dp(200)
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(Color.parseColor("#E8F0FE"))
+                    setStroke(dp(1), getColor(R.color.brand_primary))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { rightMargin = dp(6); topMargin = dp(4); bottomMargin = dp(4) }
+                setOnClickListener { applyPreset(p.name) }
+                setOnLongClickListener { confirmDeletePreset(p.name); true }
+            }
+            presetRow.addView(chip)
+        }
+    }
+
+    private fun askSavePreset() {
+        val input = EditText(this).apply {
+            hint = "给这套条件起个名字（如：数学讲义 / 视频大文件）"
+            textSize = 14f
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("存为常用筛选预设")
+            .setMessage("最多存 ${FilterPresets.MAX_COUNT} 套，同名会覆盖旧的；套用时会把整页筛选条件填回界面。")
+            .setView(input)
+            .setPositiveButton("保存") { _, _ ->
+                val name = FilterPresets.cleanName(input.text.toString())
+                if (name.isEmpty()) {
+                    toast("名字不能为空")
+                } else {
+                    val existed = FilterPresets.find(presets, name) != null
+                    presets = FilterPresets.upsert(presets, FilterPreset(name, currentFilterDraft())).toMutableList()
+                    persistPresets()
+                    rebuildPresetChips()
+                    toast(if (existed) "已覆盖预设：$name" else "已存为预设：$name")
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun applyPreset(name: String) {
+        val p = FilterPresets.find(presets, name) ?: return
+        applyDraftToUi(p.draft)
+        toast("已套用预设：${p.name}")
+    }
+
+    private fun confirmDeletePreset(name: String) {
+        AlertDialog.Builder(this)
+            .setTitle("删除预设")
+            .setMessage("删除「$name」？")
+            .setPositiveButton("删除") { _, _ ->
+                presets = FilterPresets.remove(presets, name).toMutableList()
+                persistPresets()
+                rebuildPresetChips()
+                toast("已删除预设：$name")
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    // ---- 下载顺序 / 并发数 切换按钮（v1.0.8） ----
+
+    private fun styleToggle(b: Button, active: Boolean) {
+        b.backgroundTintList = ColorStateList.valueOf(
+            if (active) getColor(R.color.brand_primary) else Color.parseColor("#E8EDF7"),
+        )
+        b.setTextColor(if (active) Color.WHITE else getColor(R.color.text_primary))
+    }
+
+    private fun refreshSortButtons() {
+        for ((key, b) in sortButtons) {
+            val active = key == sortMode
+            b.text = if (active) "✓ " + SortMode.labelOf(key) else SortMode.labelOf(key)
+            styleToggle(b, active)
+        }
+    }
+
+    private fun refreshConcurrencyButtons() {
+        for ((n, b) in concurrencyButtons) {
+            val active = n == concurrency
+            b.text = if (active) "✓ 并发 $n" else "并发 $n"
+            styleToggle(b, active)
+        }
+    }
+
+    // ---- 最近抓取记录（v1.0.8：每次任务结束记一条摘要，只存本机） ----
+
+    private fun restoreJobHistory() {
+        val p = appPrefs()
+        jobHistory = JobHistory.parse(p.getString(JobHistory.PREFS_KEY, "")).toMutableList()
+        lastRecordedJobId = p.getLong(JobHistory.LAST_JOB_KEY, -1L)
+        renderJobHistory()
+    }
+
+    private fun renderJobHistory() {
+        if (!::tvJobHistory.isInitialized) return
+        tvJobHistory.text = if (jobHistory.isEmpty()) {
+            "（还没有抓取记录）"
+        } else {
+            jobHistory.joinToString("\n") { JobHistory.format(it) }
+        }
+    }
+
+    private fun clearJobHistory() {
+        jobHistory.clear()
+        appPrefs().edit().remove(JobHistory.PREFS_KEY).apply()
+        renderJobHistory()
+        toast("已清空抓取记录")
+    }
+
+    /** 任务到了收尾状态（done / cancelled / error）且这个 jobId 还没记过 → 记一条「最近抓取记录」。 */
+    private fun recordJobIfNeeded(st: JSONObject, state: String) {
+        if (state != "done" && state != "cancelled" && state != "error") return
+        val jobId = st.optLong("jobId", 0L)
+        if (jobId <= 0L || jobId == lastRecordedJobId) return
+        val scan = st.optJSONObject("scan")
+        val dl = st.optJSONObject("download")
+        val rec = JobRecord(
+            atSec = System.currentTimeMillis() / 1000L,
+            groups = scan?.optInt("groupsTotal", 0) ?: 0,
+            matched = scan?.optInt("matched", 0) ?: 0,
+            matchedBytes = scan?.optLong("matchedBytes", 0L) ?: 0L,
+            done = dl?.optInt("done", 0) ?: 0,
+            skipped = dl?.optInt("skipped", 0) ?: 0,
+            failed = dl?.optInt("failed", 0) ?: 0,
+            elapsedMs = scan?.optLong("elapsedMs", 0L) ?: 0L,
+            state = state,
+        )
+        lastRecordedJobId = jobId
+        jobHistory = JobHistory.add(jobHistory, rec).toMutableList()
+        appPrefs().edit()
+            .putString(JobHistory.PREFS_KEY, JobHistory.serialize(jobHistory))
+            .putLong(JobHistory.LAST_JOB_KEY, jobId)
+            .apply()
+        renderJobHistory()
     }
 
     private fun toast(msg: String) {
@@ -700,13 +1001,33 @@ class MainActivity : Activity() {
 
     private fun updateSelectedText() {
         if (!::tvSelected.isInitialized) return
+        saveCheckedGroups()
         val chosen = groupsAll.filter { groupChecked.contains(it.code) }
-        tvSelected.text = if (chosen.isEmpty()) {
-            "还没勾选群：在上面列表勾一个或多个，或手动输入群号添加"
-        } else {
-            val names = chosen.take(3).joinToString("、") { it.display }
-            val more = if (chosen.size > 3) " 等" else ""
-            "已选 ${chosen.size} 个群：$names$more"
+        tvSelected.text = when {
+            chosen.isNotEmpty() -> {
+                val names = chosen.take(3).joinToString("、") { it.display }
+                val more = if (chosen.size > 3) " 等" else ""
+                "已选 ${chosen.size} 个群：$names$more"
+            }
+            groupChecked.isNotEmpty() -> "已记住上次勾选的 ${groupChecked.size} 个群（连上 QQ、群列表加载完后显示）"
+            else -> "还没勾选群：在上面列表勾一个或多个，或手动输入群号添加"
+        }
+    }
+
+    // ---- 记住上次勾选的群（v1.0.8：勾选一变就存，下次打开 App 自动恢复） ----
+
+    private fun saveCheckedGroups() {
+        getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(KEY_CHECKED_GROUPS, groupChecked.joinToString(","))
+            .apply()
+    }
+
+    private fun restoreCheckedGroups() {
+        val raw = getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE)
+            .getString(KEY_CHECKED_GROUPS, "").orEmpty()
+        for (p in raw.split(',')) {
+            val c = p.trim().toLongOrNull() ?: continue
+            if (c > 0L) groupChecked.add(c)
         }
     }
 
@@ -772,10 +1093,17 @@ class MainActivity : Activity() {
             put("excludeKeyword", etExclude.text.toString().trim())
             put("pathKeyword", etPathKeyword.text.toString().trim())
             put("uploaderKeyword", etUploader.text.toString().trim())
+            put("excludeUploaderKeyword", etExcludeUploader.text.toString().trim())
+            put("excludePathKeyword", etExcludePath.text.toString().trim())
             put("minSize", mbToBytes(etMinMb.text.toString()))
             put("maxSize", mbToBytes(etMaxMb.text.toString()))
             put("afterDays", etDays.text.toString().trim().toIntOrNull() ?: 0)
             put("recursive", cbRecursive.isChecked)
+            put("maxResults", etMaxResults.text.toString().trim().toIntOrNull()?.coerceAtLeast(0) ?: 0)
+            put("maxTotalMb", etMaxTotalMb.text.toString().trim().toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0)
+            put("sortMode", sortMode)
+            put("dedupe", cbDedupe.isChecked)
+            put("concurrency", concurrency)
         }
     }
 
@@ -866,6 +1194,7 @@ class MainActivity : Activity() {
 
         renderScan(st.optJSONObject("scan"), state)
         renderDownload(st.optJSONObject("download"))
+        recordJobIfNeeded(st, state)
         val logs = st.optJSONArray("logs")
         if (logs != null) {
             val list = ArrayList<String>()

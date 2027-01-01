@@ -64,6 +64,12 @@ object Formats {
     }
 
     /** 两段式群目录名：群名_群号，如「学习资料群_123456」。 */
+    /** 时长：`95ms` → `0 秒`；`95300` → `1 分 35 秒`。 */
+    fun duration(elapsedMs: Long): String {
+        val sec = (elapsedMs.coerceAtLeast(0L)) / 1000L
+        return if (sec < 60L) "$sec 秒" else "${sec / 60L} 分 ${sec % 60L} 秒"
+    }
+
     fun groupDirName(groupName: String, groupCode: Long): String =
         pathSegment(groupName, "群") + "_" + groupCode
 

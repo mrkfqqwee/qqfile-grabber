@@ -14,10 +14,17 @@ data class FilterDraft(
     val excludeKeyword: String = "",
     val pathKeyword: String = "",
     val uploaderKeyword: String = "",
+    val excludeUploaderKeyword: String = "",
+    val excludePathKeyword: String = "",
     val minMb: String = "",
     val maxMb: String = "",
     val days: String = "",
     val recursive: Boolean = true,
+    val maxResults: String = "",
+    val maxTotalMb: String = "",
+    val sortMode: String = "",
+    val dedupe: Boolean = false,
+    val concurrency: String = "2",
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -28,10 +35,17 @@ data class FilterDraft(
         append("excludeKeyword=").append(sanitize(excludeKeyword)).append('\n')
         append("pathKeyword=").append(sanitize(pathKeyword)).append('\n')
         append("uploaderKeyword=").append(sanitize(uploaderKeyword)).append('\n')
+        append("excludeUploaderKeyword=").append(sanitize(excludeUploaderKeyword)).append('\n')
+        append("excludePathKeyword=").append(sanitize(excludePathKeyword)).append('\n')
         append("minMb=").append(sanitize(minMb)).append('\n')
         append("maxMb=").append(sanitize(maxMb)).append('\n')
         append("days=").append(sanitize(days)).append('\n')
         append("recursive=").append(recursive).append('\n')
+        append("maxResults=").append(sanitize(maxResults)).append('\n')
+        append("maxTotalMb=").append(sanitize(maxTotalMb)).append('\n')
+        append("sortMode=").append(sanitize(sortMode)).append('\n')
+        append("dedupe=").append(dedupe).append('\n')
+        append("concurrency=").append(sanitize(concurrency)).append('\n')
     }
 
     companion object {
@@ -58,10 +72,17 @@ data class FilterDraft(
                     "excludeKeyword" -> d.copy(excludeKeyword = v)
                     "pathKeyword" -> d.copy(pathKeyword = v)
                     "uploaderKeyword" -> d.copy(uploaderKeyword = v)
+                    "excludeUploaderKeyword" -> d.copy(excludeUploaderKeyword = v)
+                    "excludePathKeyword" -> d.copy(excludePathKeyword = v)
                     "minMb" -> d.copy(minMb = v)
                     "maxMb" -> d.copy(maxMb = v)
                     "days" -> d.copy(days = v)
                     "recursive" -> d.copy(recursive = v.toBoolean())
+                    "maxResults" -> d.copy(maxResults = v)
+                    "maxTotalMb" -> d.copy(maxTotalMb = v)
+                    "sortMode" -> d.copy(sortMode = v)
+                    "dedupe" -> d.copy(dedupe = v.toBoolean())
+                    "concurrency" -> d.copy(concurrency = v)
                     else -> d
                 }
             }
