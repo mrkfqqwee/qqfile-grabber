@@ -240,4 +240,48 @@ class GroupBatchTest {
         assertTrue(r2.hitMaxResults)
         assertEquals(1, r2.groupStats.size)
     }
+
+    // ---------- v1.3.4：每群最多抓前 N 个 ----------
+
+    @Test
+    fun perGroupLimit_capsEachGroupAndKeepsScanningNextGroups() {
+        val sources = mapOf(
+            111L to FakeSource(mapOf("/" to listOf(file("a1", "a.pdf"), file("a2", "b.pdf"), file("a3", "c.pdf")))),
+            222L to FakeSource(mapOf("/" to listOf(file("b1", "d.pdf"), file("b2", "e.pdf"), file("b3", "f.pdf")))),
+        )
+        val r = GroupBatch.scan(listOf(gA, gB), ScanConfig(perGroupLimit = 2), now, { g -> sources.getValue(g.code) })
+        assertEquals(listOf("a1", "a2", "b1", "b2"), r.matched.map { it.fileId })
+        assertEquals(2, r.groupStats.size)
+        assertEquals(2, r.groupStats[0].matched)
+        assertEquals(2, r.groupStats[1].matched)
+        // 只是每个群到量，不是全局提前结束
+        assertFalse(r.hitMaxResults)
+    }
+
+    @Test
+    fun perGroupLimit_withGlobalMaxResults_bothLimitsApply() {
+        val sources = mapOf(
+            111L to FakeSource(mapOf("/" to listOf(file("a1", "a.pdf"), file("a2", "b.pdf"), file("a3", "c.pdf")))),
+            222L to FakeSource(mapOf("/" to listOf(file("b1", "d.pdf"), file("b2", "e.pdf"), file("b3", "f.pdf")))),
+        )
+        // 每群最多 2，全局最多 3 → 第一群 2 个，第二群只剩 1 个名额
+        val r = GroupBatch.scan(
+            listOf(gA, gB), ScanConfig(perGroupLimit = 2, maxResults = 3), now, { g -> sources.getValue(g.code) },
+        )
+        assertEquals(listOf("a1", "a2", "b1"), r.matched.map { it.fileId })
+        assertTrue(r.hitMaxResults)
+        assertEquals(2, r.groupStats.size)
+        assertEquals(2, r.groupStats[0].matched)
+        assertEquals(1, r.groupStats[1].matched)
+
+        // 每群上限比全局大时按全局来
+        val r2 = GroupBatch.scan(
+            listOf(gA, gB), ScanConfig(perGroupLimit = 99, maxResults = 4), now, { g -> sources.getValue(g.code) },
+        )
+        assertEquals(listOf("a1", "a2", "a3", "b1"), r2.matched.map { it.fileId })
+        assertTrue(r2.hitMaxResults)
+        // 每群上限 0 = 不限（老行为）
+        val r3 = GroupBatch.scan(listOf(gA, gB), ScanConfig(maxResults = 5), now, { g -> sources.getValue(g.code) })
+        assertEquals(5, r3.matched.size)
+    }
 }

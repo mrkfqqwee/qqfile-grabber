@@ -245,4 +245,78 @@ class JobPlanningTest {
         val both = JobPlanner.retryPending(listOf(a, b, c), setOf("a")) { it.match.fileId != "b" }
         assertEquals(listOf("a", "b"), both.map { it.match.fileId })
     }
+
+    // ---------- v1.3.4：文件名 / 按群聊排序 + 去重保留策略 ----------
+
+    @Test
+    fun sort_byNameAscDesc_ignoresCase() {
+        val list = listOf(
+            m("b", 10, name = "beta.pdf"),
+            m("A", 10, name = "Alpha.pdf"),
+            m("a2", 10, name = "alpha2.pdf"),
+            m("z", 10, name = "Zeta.pdf"),
+        )
+        assertEquals(listOf("A", "a2", "b", "z"), JobPlanner.sort(list, SortMode.NAME_ASC.key).map { it.fileId })
+        assertEquals(listOf("z", "b", "a2", "A"), JobPlanner.sort(list, SortMode.NAME_DESC.key).map { it.fileId })
+        assertEquals(SortMode.NAME_ASC, SortMode.fromKey("name_asc"))
+        assertEquals(SortMode.NAME_DESC, SortMode.fromKey("name_desc"))
+        assertEquals("文件名升序", SortMode.labelOf("name_asc"))
+        assertEquals("文件名降序", SortMode.labelOf("name_desc"))
+    }
+
+    @Test
+    fun sort_byGroup_groupNameThenCodeThenFileName_blankGroupLast() {
+        fun mg(id: String, groupName: String, code: Long, name: String) = MatchEntry(
+            fileId = id, name = name, folderPath = "", category = FileClassifier.categoryOf(name),
+            size = 1, busId = 102, uploader = "u", groupCode = code, groupName = groupName,
+        )
+        val list = listOf(
+            mg("no1", "", 100L, "a.pdf"),
+            mg("b2", "Beta", 2L, "z.pdf"),
+            mg("a2", "alpha", 9L, "b.pdf"),
+            mg("b1", "Beta", 2L, "a.pdf"),
+            mg("a1", "alpha", 9L, "a.pdf"),
+            mg("no2", "  ", 1L, "a.pdf"),
+        )
+        assertEquals(
+            listOf("a1", "a2", "b1", "b2", "no2", "no1"),
+            JobPlanner.sort(list, SortMode.GROUP.key).map { it.fileId },
+        )
+        assertEquals(SortMode.GROUP, SortMode.fromKey("group"))
+        assertEquals("按群聊", SortMode.labelOf("group"))
+        // v1.3.5：key 前后带空格也能认
+        assertEquals(SortMode.NAME_ASC, SortMode.fromKey(" name_asc "))
+        assertTrue(SortMode.KEYS.containsGroup())
+    }
+
+    private fun List<String>.containsGroup(): Boolean = contains("group")
+
+    @Test
+    fun dedupe_keepStrategies_pickWinnerButKeepFirstPosition() {
+        fun dup(id: String, size: Long, time: Long) = MatchEntry(
+            fileId = id, name = "$id.pdf", folderPath = "", category = FileCategory.DOC,
+            size = size, busId = 102, uploader = "u", uploadTimeSec = time, md5 = "SAME",
+        )
+        val list = listOf(
+            dup("small", 10, time = 300),
+            m("other", 99, name = "other.pdf"),
+            dup("big", 100, time = 100),
+            dup("new", 50, time = 500),
+            dup("tieBig", 100, time = 50),
+        )
+        assertEquals(listOf("small", "other"), JobPlanner.dedupe(list).map { it.fileId })
+        assertEquals(listOf("small", "other"), JobPlanner.dedupe(list, DedupeKeep.FIRST.key).map { it.fileId })
+        assertEquals(listOf("big", "other"), JobPlanner.dedupe(list, DedupeKeep.LARGEST.key).map { it.fileId })
+        assertEquals(listOf("small", "other"), JobPlanner.dedupe(list, DedupeKeep.SMALLEST.key).map { it.fileId })
+        assertEquals(listOf("new", "other"), JobPlanner.dedupe(list, DedupeKeep.NEWEST.key).map { it.fileId })
+        // 不认识的策略退回 first
+        assertEquals(listOf("small", "other"), JobPlanner.dedupe(list, "bogus").map { it.fileId })
+        assertEquals(DedupeKeep.LARGEST, DedupeKeep.fromKey("largest"))
+        assertEquals(DedupeKeep.FIRST, DedupeKeep.fromKey(null))
+        // v1.3.5：key 前后带空格也能认
+        assertEquals(DedupeKeep.NEWEST, DedupeKeep.fromKey(" newest "))
+        assertEquals("留最大的", DedupeKeep.labelOf("largest"))
+        assertEquals("留最新的", DedupeKeep.labelOf("newest"))
+        assertTrue(DedupeKeep.KEYS.contains("smallest"))
+    }
 }

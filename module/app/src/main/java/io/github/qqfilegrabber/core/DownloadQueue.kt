@@ -116,6 +116,8 @@ object DownloadQueue {
         concurrency: Int = 2,
         isCancelled: () -> Boolean = { false },
         onUpdate: (DownloadSnapshot) -> Unit = {},
+        // v1.3.4：下载到 .part 后核对群文件自带的 MD5（只对 match.md5 非空的文件生效）
+        verifyMd5: Boolean = false,
     ): DownloadSnapshot {
         val total = tasks.size
         val bytesTotal = tasks.sumOf { it.match.size.coerceAtLeast(0) }
@@ -206,6 +208,25 @@ object DownloadQueue {
                                 }
                                 when (r) {
                                     is FetchResult.Ok -> {
+                                        // v1.3.4：下载完成先校验 MD5（群文件条目带 MD5 且勾了校验时）
+                                        val expectedMd5 = task.match.md5.trim()
+                                        if (verifyMd5 && expectedMd5.isNotEmpty()) {
+                                            val actual = Md5Util.hexOfFile(part)
+                                            if (actual == null) {
+                                                lastMessage = "MD5 校验失败：读不到临时文件"
+                                                val back = attempt.getAndSet(0)
+                                                if (back != 0L) bytesDone.addAndGet(-back)
+                                                runCatching { part.delete() }
+                                                continue
+                                            }
+                                            if (!Md5Util.matches(actual, expectedMd5)) {
+                                                lastMessage = "MD5 不一致（期望 ${expectedMd5.take(8)}… 实际 ${actual.take(8)}…）"
+                                                val back = attempt.getAndSet(0)
+                                                if (back != 0L) bytesDone.addAndGet(-back)
+                                                runCatching { part.delete() }
+                                                continue
+                                            }
+                                        }
                                         if (sink.finalize(task)) {
                                             success = true
                                         } else {

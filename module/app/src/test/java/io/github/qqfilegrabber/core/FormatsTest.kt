@@ -225,4 +225,94 @@ class FormatsTest {
         assertEquals(120, n2.length)
         assertTrue(n2.endsWith("(2)"))
     }
+
+    // ---------- v1.3.4：自定义目录模板 / 日期区间 / 日期格式化 ----------
+
+    @Test
+    fun relativeDirTemplate_expandsPlaceholdersAndMultiLevel() {
+        val t = 1700000000L
+        val date = Formats.dateOf(t)
+        val rel = Formats.relativeDir(
+            "学习群", 123456, FileCategory.DOC, DirLayout.TEMPLATE,
+            uploader = "张三", uploadTimeSec = t, fileName = "讲义.PDF", sizeBytes = 5L * 1024 * 1024,
+            dirTemplate = "{类型}/{年月}/{日期}/{扩展名}/{上传者}/{大小档}",
+        )
+        assertEquals("学习群_123456/文档/2023-11/$date/pdf/张三/1-10MB", rel)
+        // 全角大括号也认；{群名}/{群号} 可用；空上传者用「未知上传者」；无后缀文件 ext 用「无后缀」
+        val rel2 = Formats.relativeDirTemplate(
+            "学习群", 123456, FileCategory.OTHER, "", 0L, "README", 0L, "｛群名｝/｛群号｝/{上传者}",
+        )
+        assertEquals("学习群_123456/学习群/123456/未知上传者", rel2)
+        val rel3 = Formats.relativeDirTemplate("群", 1, FileCategory.OTHER, "", 0L, "README", 0L, "{扩展名}/{年月}/{日期}/{大小档}")
+        assertEquals("群_1/无后缀/未知时间/未知时间/小于1MB", rel3)
+        // 自定义目录的 key 解析与标签
+        assertEquals(DirLayout.TEMPLATE, DirLayout.fromKey("template"))
+        assertEquals("自定义目录", DirLayout.labelOf("template"))
+        assertTrue(DirLayout.KEYS.contains("template"))
+        // v1.3.5：key 前后带空格也能认
+        assertEquals(DirLayout.TEMPLATE, DirLayout.fromKey(" template "))
+    }
+
+    @Test
+    fun relativeDirTemplate_placeholderValueIsNotExpandedTwice() {
+        // v1.3.5 修复：上传者 / 群名等值里自带 "{群号}" "{日期}" 字样时，
+        // 只能原样落进目录名，不能被后面的连续 replace 再展开一次
+        val t = 1700000000L
+        val rel = Formats.relativeDirTemplate(
+            "群{日期}", 123456, FileCategory.DOC, uploader = "{群号}-{日期}", uploadTimeSec = t,
+            fileName = "a.pdf", template = "{群名}/{上传者}/{群号}/{日期}",
+        )
+        // 群目录前缀由 groupDirName 生成（群名里的 {日期} 也原样保留，不会被展开）
+        assertEquals("群{日期}_123456/群{日期}/{群号}-{日期}/123456/${Formats.dateOf(t)}", rel)
+    }
+
+    @Test
+    fun relativeDirTemplate_sanitizesSegmentsAndFallsBackToCategory() {
+        // 空模板 / 只有斜杠 / 全是 .. 或非法字符 → 退回按类型
+        assertEquals("群_1/文档", Formats.relativeDirTemplate("群", 1, FileCategory.DOC, template = ""))
+        assertEquals("群_1/文档", Formats.relativeDirTemplate("群", 1, FileCategory.DOC, template = "   "))
+        assertEquals("群_1/文档", Formats.relativeDirTemplate("群", 1, FileCategory.DOC, template = "///"))
+        assertEquals("群_1/文档", Formats.relativeDirTemplate("群", 1, FileCategory.DOC, template = "../../.../"))
+        // 多级模板清洗非法字符、丢弃 .. 段；反斜杠也当分隔符
+        val rel = Formats.relativeDirTemplate(
+            "群", 1, FileCategory.DOC, uploader = "上传/者", template = "../资料\\{上传者}/..//a:b",
+        )
+        assertEquals("群_1/资料/上传_者/a_b", rel)
+        // 占位符里的 / 和 .. 不能注入成多级目录
+        val safe = Formats.relativeDirTemplate("群", 1, FileCategory.DOC, uploader = "a/../../b", template = "{上传者}")
+        assertEquals("群_1/a_.._.._b", safe)
+        // 占位符前不能带前导点跳出目录：{分类} 已经固定安全
+        assertTrue(safe.startsWith("群_1/"))
+    }
+
+    @Test
+    fun dateStartSec_dateEndSec_parseStrictAndStayWithinSameDay() {
+        val start = Formats.dateStartSec("2026-09-01")
+        val end = Formats.dateEndSec("2026-09-01")
+        assertTrue(start != null && end != null)
+        assertEquals("2026-09-01", Formats.dateOf(start!!))
+        assertEquals("2026-09-01", Formats.dateOf(end!!))
+        assertTrue(end!! >= start!!)
+        // 严格格式：不接受斜杠、缺位、非法月份日期、空串
+        assertEquals(null, Formats.dateStartSec("2026/09/01"))
+        assertEquals(null, Formats.dateStartSec("2026-9-1"))
+        assertEquals(null, Formats.dateStartSec("2026-13-40"))
+        assertEquals(null, Formats.dateStartSec("2026-02-30"))
+        // v1.3.5：尾部带多余字符 / 带时间的整串都不能算合法日期（服务端不再 take(10) 截断）
+        assertEquals(null, Formats.dateStartSec("2026-09-01xyz"))
+        assertEquals(null, Formats.dateStartSec("2026-09-01 00:00:00"))
+        assertEquals(null, Formats.dateEndSec("2026-09-01xyz"))
+        assertEquals(null, Formats.dateStartSec("abc"))
+        assertEquals(null, Formats.dateStartSec(""))
+        assertEquals(null, Formats.dateStartSec(null))
+        assertEquals(null, Formats.dateEndSec("bad"))
+        // v1.3.5：归一化 helper 整串校验，合法才保留（去首尾空格），不合法回空串
+        assertEquals("2026-09-01", Formats.strictDateOrEmpty(" 2026-09-01 "))
+        assertEquals("", Formats.strictDateOrEmpty("2026-09-01xyz"))
+        assertEquals("", Formats.strictDateOrEmpty("2026-09-01 00:00:00"))
+        assertEquals("", Formats.strictDateOrEmpty(""))
+        assertEquals("", Formats.strictDateOrEmpty(null))
+        assertEquals("未知时间", Formats.dateOf(0))
+        assertEquals("未知时间", Formats.dateOf(-1))
+    }
 }

@@ -233,4 +233,34 @@ class FilterDraftTest {
         assertFalse(badBool.autoExportFailures)
         assertEquals("p_", badBool.filePrefix)
     }
+
+    // ---------- v1.3.4 新增 7 个字段 ----------
+
+    @Test
+    fun v134Fields_roundTrip_and_oldDraftDefaults() {
+        val d = FilterDraft(
+            dirTemplate = "{分类}/{年月}",
+            perGroupLimit = "5",
+            verifyMd5 = true,
+            keywordMode = NameMatchMode.SUFFIX.key,
+            dedupeKeep = DedupeKeep.NEWEST.key,
+            afterDate = "2026-09-01",
+            beforeDate = "2026-12-31",
+        )
+        assertEquals(d, FilterDraft.decode(d.encode()))
+        // 默认值与老草稿（没有 v1.3.4 的 key）走同一套默认
+        val old = FilterDraft.decode("types=doc\nfilePrefix=p_\n")
+        assertEquals("", old.dirTemplate)
+        assertEquals("", old.perGroupLimit)
+        assertFalse(old.verifyMd5)
+        assertEquals("contains", old.keywordMode)
+        assertEquals("first", old.dedupeKeep)
+        assertEquals("", old.afterDate)
+        assertEquals("", old.beforeDate)
+        // 非法枚举值归一化为默认
+        val bad = FilterDraft.decode("keywordMode=bogus\ndedupeKeep=bogus\nverifyMd5=maybe\n")
+        assertEquals("contains", bad.keywordMode)
+        assertEquals("first", bad.dedupeKeep)
+        assertFalse(bad.verifyMd5)
+    }
 }

@@ -7,6 +7,7 @@ import java.util.Locale
 /** 小工具：大小/时间格式化、路径片段清洗。全部是纯 Kotlin，单元测试直接覆盖。 */
 object Formats {
     private val ILLEGAL = Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]")
+    private val TEMPLATE_TOKEN = Regex("\\{(群名|群号|分类|类型|扩展名|上传者|年月|日期|大小档)\\}")
 
     /** 人类可读大小：B / KB / MB / GB / TB（保留两位小数，整数不带小数）。 */
     fun size(bytes: Long): String {
@@ -85,6 +86,7 @@ object Formats {
      * - 按扩展名：<群名_群号>/<扩展名小写>（无后缀用「无后缀」；[fileName] 不传时按无后缀算）
      * - 按大小：<群名_群号>/<大小档位>（见 [sizeBucket]；[sizeBytes] 不传按 0 算「小于1MB」）
      * - 不分目录：<群名_群号>
+     * - 自定义目录（v1.3.4）：<群名_群号>/<按 [dirTemplate] 展开的各级目录>，空模板/展开为空时退回「按类型」
      */
     fun relativeDir(
         groupName: String,
@@ -95,6 +97,7 @@ object Formats {
         uploadTimeSec: Long = 0L,
         fileName: String = "",
         sizeBytes: Long = 0L,
+        dirTemplate: String = "",
     ): String {
         val group = groupDirName(groupName, groupCode)
         return when (layout) {
@@ -107,7 +110,60 @@ object Formats {
             }
             DirLayout.SIZE -> "$group/${sizeBucket(sizeBytes)}"
             DirLayout.FLAT -> group
+            DirLayout.TEMPLATE -> relativeDirTemplate(
+                groupName, groupCode, category, uploader, uploadTimeSec, fileName, sizeBytes, dirTemplate,
+            )
         }
+    }
+
+    /**
+     * 自定义保存目录模板（v1.3.4）：群目录下的相对目录（不含「群名_群号」那一层）。
+     * 支持的占位符（全角大括号 ｛｝ 也认）：{群名} {群号} {分类}（{类型} 同义）{扩展名} {上传者} {年月} {日期} {大小档}。
+     * 模板可以用 / 或 \ 分成多级目录；每一级都会清洗非法字符并丢掉空段 / . / ..，防止跳出保存目录。
+     * 模板为空、或清洗后一级目录都不剩时，退回按类型目录（和默认行为一致）。
+     */
+    fun relativeDirTemplate(
+        groupName: String,
+        groupCode: Long,
+        category: FileCategory,
+        uploader: String = "",
+        uploadTimeSec: Long = 0L,
+        fileName: String = "",
+        sizeBytes: Long = 0L,
+        template: String = "",
+    ): String {
+        val group = groupDirName(groupName, groupCode)
+        val fallback = "$group/${category.label}"
+        val tpl = (template ?: "").trim()
+            .replace('｛', '{').replace('｝', '}')
+        if (tpl.isEmpty()) return fallback
+        val ext = FileClassifier.extensionOf(fileName).lowercase(Locale.ROOT).ifEmpty { "无后缀" }
+        // 占位符先各自清洗成单个路径片段（把 / \ .. 这些可能注入多级目录的字符换掉），再拼进模板。
+        // v1.3.5 修复：用一次正则替换，占位符的值里就算带 "{群号}" 之类的字样也不会被二次展开。
+        val resolved = TEMPLATE_TOKEN.replace(tpl) { m ->
+            when (m.groupValues[1]) {
+                "群名" -> pathSegment(groupName, "群")
+                "群号" -> groupCode.coerceAtLeast(0L).toString()
+                "分类", "类型" -> pathSegment(category.label, "其他")
+                "扩展名" -> pathSegment(ext, "无后缀")
+                "上传者" -> pathSegment(uploader.ifBlank { "未知上传者" }, "未知上传者")
+                "年月" -> pathSegment(monthOf(uploadTimeSec), "未知时间")
+                "日期" -> pathSegment(dateOf(uploadTimeSec), "未知时间")
+                "大小档" -> pathSegment(sizeBucket(sizeBytes), "其他")
+                else -> m.value
+            }
+        }
+        val segments = ArrayList<String>()
+        for (raw in resolved.split('/', '\\')) {
+            var seg = ILLEGAL.replace(raw.trim(), "_").trim('.', ' ')
+            if (seg.isEmpty() || seg.all { it == '_' }) continue
+            if (seg == "." || seg == "..") continue
+            if (seg.length > 80) seg = seg.substring(0, 80).trimEnd('.', ' ')
+            if (seg.isEmpty() || seg.all { it == '_' }) continue
+            segments.add(seg)
+        }
+        if (segments.isEmpty()) return fallback
+        return group + "/" + segments.joinToString("/")
     }
 
     /** 文件大小档位（v1.3.2「按大小」目录结构用）：<1MB / 1-10MB / 10-100MB / ≥100MB；负数按 0 算。 */
@@ -166,6 +222,47 @@ object Formats {
         return runCatching {
             SimpleDateFormat("yyyy-MM", Locale.US).format(Date(uploadTimeSec * 1000L))
         }.getOrDefault("未知时间")
+    }
+
+    /** 上传时间（秒）→ yyyy-MM-dd；<=0 或无法格式化返回「未知时间」。 */
+    fun dateOf(uploadTimeSec: Long): String {
+        if (uploadTimeSec <= 0L) return "未知时间"
+        return runCatching {
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(uploadTimeSec * 1000L))
+        }.getOrDefault("未知时间")
+    }
+
+    /**
+     * 解析日期字符串（严格 YYYY-MM-DD）→ 当天本地 00:00:00 的秒数；格式不对 / 空返回 null。
+     * v1.3.4 上传日期区间过滤用。
+     */
+    fun dateStartSec(raw: String?): Long? {
+        val s = (raw ?: "").trim()
+        if (s.isEmpty()) return null
+        if (!Regex("\\d{4}-\\d{2}-\\d{2}").matches(s)) return null
+        return runCatching {
+            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }
+            val d = fmt.parse(s) ?: return null
+            if (fmt.format(d) != s) return null
+            d.time / 1000L
+        }.getOrNull()
+    }
+
+    /** v1.3.5：把用户/接口传的日期整串校验后归一化；合法返回去空格后的 YYYY-MM-DD，不合法回空串（= 不限制）。 */
+    fun strictDateOrEmpty(raw: String?): String {
+        val s = raw?.trim().orEmpty()
+        return if (s.isNotEmpty() && dateStartSec(s) != null) s else ""
+    }
+
+    /** 解析日期字符串 → 当天 23:59:59（本地）的秒数；格式不对 / 空返回 null。 */
+    fun dateEndSec(raw: String?): Long? {
+        val start = dateStartSec(raw) ?: return null
+        return runCatching {
+            val cal = java.util.Calendar.getInstance()
+            cal.timeInMillis = start * 1000L
+            cal.add(java.util.Calendar.DAY_OF_MONTH, 1)
+            cal.timeInMillis / 1000L - 1L
+        }.getOrNull()
     }
 
     /**

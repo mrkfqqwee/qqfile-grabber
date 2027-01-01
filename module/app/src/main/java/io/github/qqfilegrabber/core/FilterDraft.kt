@@ -43,6 +43,14 @@ data class FilterDraft(
     // ---- v1.3.2 新增字段（老草稿里没有这些 key 时走默认值） ----
     val autoExportFailures: Boolean = false,
     val filePrefix: String = "",
+    // ---- v1.3.4 新增字段（老草稿里没有这些 key 时走默认值） ----
+    val dirTemplate: String = "",
+    val perGroupLimit: String = "",
+    val verifyMd5: Boolean = false,
+    val keywordMode: String = "contains",
+    val dedupeKeep: String = "first",
+    val afterDate: String = "",
+    val beforeDate: String = "",
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -78,6 +86,13 @@ data class FilterDraft(
         append("maxScanSeconds=").append(sanitize(maxScanSeconds)).append('\n')
         append("autoExportFailures=").append(autoExportFailures).append('\n')
         append("filePrefix=").append(sanitize(filePrefix)).append('\n')
+        append("dirTemplate=").append(sanitize(dirTemplate)).append('\n')
+        append("perGroupLimit=").append(sanitize(perGroupLimit)).append('\n')
+        append("verifyMd5=").append(verifyMd5).append('\n')
+        append("keywordMode=").append(sanitize(keywordMode)).append('\n')
+        append("dedupeKeep=").append(sanitize(dedupeKeep)).append('\n')
+        append("afterDate=").append(sanitize(afterDate)).append('\n')
+        append("beforeDate=").append(sanitize(beforeDate)).append('\n')
     }
 
     companion object {
@@ -129,6 +144,13 @@ data class FilterDraft(
                     "maxScanSeconds" -> d.copy(maxScanSeconds = v)
                     "autoExportFailures" -> d.copy(autoExportFailures = v.toBoolean())
                     "filePrefix" -> d.copy(filePrefix = v)
+                    "dirTemplate" -> d.copy(dirTemplate = v)
+                    "perGroupLimit" -> d.copy(perGroupLimit = v)
+                    "verifyMd5" -> d.copy(verifyMd5 = v.toBoolean())
+                    "keywordMode" -> d.copy(keywordMode = NameMatchMode.fromKey(v.trim()).key)
+                    "dedupeKeep" -> d.copy(dedupeKeep = DedupeKeep.fromKey(v.trim()).key)
+                    "afterDate" -> d.copy(afterDate = v)
+                    "beforeDate" -> d.copy(beforeDate = v)
                     else -> d
                 }
             }

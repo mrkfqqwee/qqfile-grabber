@@ -2,7 +2,10 @@ package io.github.qqfilegrabber.core
 
 import java.util.Locale
 
-/** 下载顺序（v1.0.8；v1.3.0 新增按类型 / 按上传者；v1.3.2 新增按扩展名 / 按文件夹）。 */
+/**
+ * 下载顺序（v1.0.8；v1.3.0 新增按类型 / 按上传者；v1.3.2 新增按扩展名 / 按文件夹；
+ * v1.3.4 新增文件名升序 / 降序 / 按群聊）。
+ */
 enum class SortMode(val key: String, val label: String) {
     DEFAULT("", "默认顺序"),
     SIZE_DESC("size_desc", "大到小"),
@@ -11,12 +14,31 @@ enum class SortMode(val key: String, val label: String) {
     TYPE("type", "按类型"),
     UPLOADER("uploader", "按上传者"),
     EXT("ext", "按扩展名"),
-    PATH("path", "按文件夹");
+    PATH("path", "按文件夹"),
+    NAME_ASC("name_asc", "文件名升序"),
+    NAME_DESC("name_desc", "文件名降序"),
+    GROUP("group", "按群聊");
 
     companion object {
         val KEYS: List<String> = values().map { it.key }
 
-        fun fromKey(key: String?): SortMode = values().firstOrNull { it.key == key } ?: DEFAULT
+        fun fromKey(key: String?): SortMode = values().firstOrNull { it.key == key?.trim() } ?: DEFAULT
+
+        fun labelOf(key: String?): String = fromKey(key).label
+    }
+}
+
+/** 重复文件去重时的保留策略（v1.3.4）。 */
+enum class DedupeKeep(val key: String, val label: String) {
+    FIRST("first", "留第一个"),
+    LARGEST("largest", "留最大的"),
+    SMALLEST("smallest", "留最小的"),
+    NEWEST("newest", "留最新的");
+
+    companion object {
+        val KEYS: List<String> = values().map { it.key }
+
+        fun fromKey(key: String?): DedupeKeep = values().firstOrNull { it.key == key?.trim() } ?: FIRST
 
         fun labelOf(key: String?): String = fromKey(key).label
     }
@@ -48,25 +70,57 @@ object JobPlanner {
             compareBy<MatchEntry> { it.folderPath.trim().lowercase(Locale.ROOT) }
                 .thenBy { it.name },
         )
+        // v1.3.4 文件名升序：忽略大小写，并列再按原名（稳定）
+        SortMode.NAME_ASC -> matches.sortedWith(
+            compareBy<MatchEntry> { it.name.lowercase(Locale.ROOT) }.thenBy { it.name },
+        )
+        // v1.3.4 文件名降序：忽略大小写
+        SortMode.NAME_DESC -> matches.sortedWith(
+            compareByDescending<MatchEntry> { it.name.lowercase(Locale.ROOT) }.thenBy { it.name },
+        )
+        // v1.3.4 按群聊：群名忽略大小写升序（没群名的排最后），同群按群号，再按文件名
+        SortMode.GROUP -> matches.sortedWith(
+            compareBy<MatchEntry> { it.groupName.trim().lowercase(Locale.ROOT).ifEmpty { "\uFFFF" } }
+                .thenBy { it.groupCode }
+                .thenBy { it.name },
+        )
         SortMode.DEFAULT -> matches
     }
 
     /**
-     * 重复文件去重：有 MD5 按 MD5（忽略大小写）；没 MD5 按「文件名(忽略大小写)+大小」；
-     * 只保留先出现的那一条。
+     * 重复文件去重：有 MD5 按 MD5（忽略大小写）；没 MD5 按「文件名(忽略大小写)+大小」。
+     * [keep] 决定同一组重复里保留哪一条（v1.3.4，见 [DedupeKeep]）：
+     * - first（默认，老行为）：保留先出现的那一条；
+     * - largest / smallest：保留体积最大 / 最小的（一样大保留先出现的）；
+     * - newest：保留上传时间最新的（时间一样保留先出现的）。
+     * 输出位置固定按该重复组第一次出现的位置排，不受保留哪一条影响。
      */
-    fun dedupe(matches: List<MatchEntry>): List<MatchEntry> {
-        val seen = HashSet<String>()
-        val out = ArrayList<MatchEntry>(matches.size)
+    fun dedupe(matches: List<MatchEntry>, keep: String = DedupeKeep.FIRST.key): List<MatchEntry> {
+        val mode = DedupeKeep.fromKey(keep)
+        val order = ArrayList<String>(matches.size)
+        val best = HashMap<String, MatchEntry>(matches.size)
         for (m in matches) {
             val key = if (m.md5.isNotBlank()) {
-                "md5:" + m.md5.trim().lowercase()
+                "md5:" + m.md5.trim().lowercase(Locale.ROOT)
             } else {
-                "ns:" + m.name.lowercase() + "|" + m.size
+                "ns:" + m.name.lowercase(Locale.ROOT) + "|" + m.size
             }
-            if (seen.add(key)) out.add(m)
+            val cur = best[key]
+            if (cur == null) {
+                best[key] = m
+                order.add(key)
+            } else if (betterBy(m, cur, mode)) {
+                best[key] = m
+            }
         }
-        return out
+        return order.map { best.getValue(it) }
+    }
+
+    private fun betterBy(candidate: MatchEntry, current: MatchEntry, mode: DedupeKeep): Boolean = when (mode) {
+        DedupeKeep.FIRST -> false
+        DedupeKeep.LARGEST -> candidate.size > current.size
+        DedupeKeep.SMALLEST -> candidate.size < current.size
+        DedupeKeep.NEWEST -> candidate.uploadTimeSec > current.uploadTimeSec
     }
 
     /**

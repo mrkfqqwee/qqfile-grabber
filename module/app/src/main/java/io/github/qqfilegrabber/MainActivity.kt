@@ -29,6 +29,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import io.github.qqfilegrabber.core.DedupeKeep
 import io.github.qqfilegrabber.core.DirLayout
 import io.github.qqfilegrabber.core.ExcludeFavorites
 import io.github.qqfilegrabber.core.ExtFavorites
@@ -49,6 +50,7 @@ import io.github.qqfilegrabber.core.JobHistory
 import io.github.qqfilegrabber.core.JobHistoryCsv
 import io.github.qqfilegrabber.core.JobRecord
 import io.github.qqfilegrabber.core.KeywordFavorites
+import io.github.qqfilegrabber.core.NameMatchMode
 import io.github.qqfilegrabber.core.QuickFilters
 import io.github.qqfilegrabber.core.SortMode
 import org.json.JSONArray
@@ -81,6 +83,8 @@ class MainActivity : Activity() {
     private var connected = false
     private var busy = false
     private var lastState = ""
+    // v1.3.5：没有可用扫描结果时「直接抓取上次扫描结果」按钮置灰；之前一来就亮着，点了才被服务端拒
+    private var lastScanReady = false
 
     private val groupsAll = ArrayList<GroupItem>()
     private val groupsShown = ArrayList<GroupItem>()
@@ -142,6 +146,17 @@ class MainActivity : Activity() {
     private lateinit var etFilePrefix: EditText
     private lateinit var cbAutoExportFailures: CheckBox
     private lateinit var cbPreviewUndone: CheckBox
+    // v1.3.4 新增控件
+    private lateinit var etDirTemplate: EditText
+    private lateinit var etPerGroupLimit: EditText
+    private lateinit var cbVerifyMd5: CheckBox
+    private lateinit var etAfterDate: EditText
+    private lateinit var etBeforeDate: EditText
+    private lateinit var btnGrabLast: Button
+    private var keywordMode: String = NameMatchMode.CONTAINS.key
+    private val keywordModeButtons = LinkedHashMap<String, Button>()
+    private var dedupeKeep: String = DedupeKeep.FIRST.key
+    private val dedupeKeepButtons = LinkedHashMap<String, Button>()
     private var sortMode: String = ""
     private val sortButtons = LinkedHashMap<String, Button>()
     private var dirLayout: String = DirLayout.CATEGORY.key
@@ -455,6 +470,27 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_secondary))
             setPadding(0, dp(2), 0, dp(2))
         })
+        // v1.3.4：名称匹配方式（包含 / 开头 / 结尾 / 完全相等），对自定义名称和排除词都生效
+        c3.addView(TextView(this).apply {
+            text = "名称匹配方式（对「自定义名称」和「排除词」都生效；勾了「通配符」时按通配符规则，不受这里影响）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        for (chunk in NameMatchMode.values().toList().chunked(2)) {
+            val r = row(c3)
+            for (m in chunk) {
+                val b = button(r, m.label, primary = false)
+                keywordModeButtons[m.key] = b
+                b.setOnClickListener {
+                    keywordMode = m.key
+                    refreshKeywordModeButtons()
+                    toast("名称匹配方式已设为：${m.label}${if (cbWildcard.isChecked) "（当前勾了通配符，通配符优先）" else ""}")
+                }
+            }
+            for (i in chunk.size until 2) r.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        }
+        refreshKeywordModeButtons()
         // 常用关键词：和搜索关键词同一个板块；点一下填进上面的搜索框，长按删除
         c3.addView(TextView(this).apply {
             text = "常用关键词（点一下直接填进上面的搜索框；长按某个词删除）"
@@ -573,6 +609,16 @@ class MainActivity : Activity() {
         // 旧文件筛选（v1.1.0）：只抓 N 天以前上传的
         val rowOlder = row(c3)
         etOlderDays = edit(rowOlder, "早于 N 天（只抓 N 天前上传的旧文件，空 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        // v1.3.4：上传日期区间（含起止当天，格式 YYYY-MM-DD，可只填一边）
+        c3.addView(TextView(this).apply {
+            text = "上传日期区间（可选，格式 YYYY-MM-DD，含起止当天；可只填一边；和「最近 N 天 / 早于 N 天」可叠加）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        val rowDateRange = row(c3)
+        etAfterDate = edit(rowDateRange, "开始日期 YYYY-MM-DD（含当天，空 = 不限）", InputType.TYPE_CLASS_TEXT, weight = 1f)
+        etBeforeDate = edit(rowDateRange, "结束日期 YYYY-MM-DD（含当天，空 = 不限）", InputType.TYPE_CLASS_TEXT, weight = 1f)
         // v1.3.0：扫描范围限制（最多下探几层子目录 / 单群扫描最长几秒）
         val rowScanLimits = row(c3)
         etMaxDepth = edit(rowScanLimits, "最多下探 N 层子目录（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
@@ -597,6 +643,14 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c3.addView(cbForceRedownload)
+        // v1.3.4：下载完成后校验 MD5（群文件条目带 MD5 时）
+        cbVerifyMd5 = CheckBox(this).apply {
+            text = "下载完成后校验 MD5（群文件条目带 MD5 时核对，不一致自动换下一个下载源，仍不行记失败）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbVerifyMd5)
         // v1.2.0：跳过这些目录（剪枝）——整个子文件夹不下探
         etPrune = edit(c3, "跳过这些目录（逗号/空格分隔，如 备份, 旧版）：整个子文件夹不下探", InputType.TYPE_CLASS_TEXT)
         cbSkipEmpty = CheckBox(this).apply {
@@ -619,6 +673,7 @@ class MainActivity : Activity() {
         // 下载计划设置（v1.0.8）：数量/体积上限、下载顺序、重复去重、并发数
         val rowCaps = row(c4)
         etMaxResults = edit(rowCaps, "最多抓前 N 个（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        etPerGroupLimit = edit(rowCaps, "每群最多 N 个（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
         etMaxTotalMb = edit(rowCaps, "最多下 X MB（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, weight = 1f)
         // v1.2.0：失败自动重试轮数 + 下载限速
         val rowRetryLimit = row(c4)
@@ -663,6 +718,14 @@ class MainActivity : Activity() {
                 r.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
             }
         }
+        // v1.3.4：自定义目录模板（保存目录结构选「自定义目录」时生效）
+        c4.addView(TextView(this).apply {
+            text = "自定义目录模板（上面选「自定义目录」时生效）：用 / 分多级，支持 {群名} {群号} {分类} {扩展名} {上传者} {年月} {日期} {大小档}；例如 {分类}/{年月} 或 资料/{上传者}；留空 = 按类型分目录"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        etDirTemplate = edit(c4, "自定义目录模板，如 {分类}/{年月}（空 = 按类型）", InputType.TYPE_CLASS_TEXT)
         c4.addView(TextView(this).apply {
             text = "下载顺序（先扫描再按这个顺序排下载任务；默认 = 扫描顺序）"
             textSize = 12f
@@ -684,11 +747,32 @@ class MainActivity : Activity() {
             }
         }
         cbDedupe = CheckBox(this).apply {
-            text = "重复文件只下一次（同 MD5，或同名同大小，保留先出现的）"
+            text = "重复文件只下一次（同 MD5，或同名同大小；保留哪个看下面）"
             textSize = 13.5f
             setTextColor(getColor(R.color.text_primary))
         }
         c4.addView(cbDedupe)
+        // v1.3.4：去重保留策略（勾了「重复文件只下一次」才生效）
+        c4.addView(TextView(this).apply {
+            text = "去重时保留哪个（勾上面「重复文件只下一次」才生效；输出位置仍按这组重复第一次出现的位置）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(2), 0, dp(2))
+        })
+        for (chunk in DedupeKeep.values().toList().chunked(2)) {
+            val r = row(c4)
+            for (m in chunk) {
+                val b = button(r, m.label, primary = false)
+                dedupeKeepButtons[m.key] = b
+                b.setOnClickListener {
+                    dedupeKeep = m.key
+                    refreshDedupeKeepButtons()
+                    toast("去重保留方式已设为：${m.label}${if (!cbDedupe.isChecked) "（记得勾「重复文件只下一次」）" else ""}")
+                }
+            }
+            for (i in chunk.size until 2) r.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        }
+        refreshDedupeKeepButtons()
         val rowConc = row(c4)
         rowConc.addView(TextView(this).apply {
             text = "同时下载："
@@ -706,6 +790,8 @@ class MainActivity : Activity() {
         refreshSortButtons()
         refreshDirLayoutButtons()
         refreshConcurrencyButtons()
+        refreshKeywordModeButtons()
+        refreshDedupeKeepButtons()
         // v1.3.0：完成后震动提醒（存本机，默认关）
         cbVibrateDone = CheckBox(this).apply {
             text = "任务完成 / 出错时震动提醒"
@@ -744,6 +830,10 @@ class MainActivity : Activity() {
             }
             toast("正在停止…")
         }
+        // v1.3.4：直接抓取上次扫描结果（不重新扫描，复用上次扫描的命中与配置）
+        val rowOpsLast = row(c4)
+        btnGrabLast = button(rowOpsLast, "直接抓取上次扫描结果（不重新扫描）", primary = false)
+        btnGrabLast.setOnClickListener { grabLast() }
         tvScanSummary = TextView(this).apply {
             text = "扫描结果会显示在这里"
             textSize = 13f
@@ -770,6 +860,9 @@ class MainActivity : Activity() {
         val rowTools = row(c4)
         val btnExport = button(rowTools, "导出扫描清单", primary = false)
         btnExport.setOnClickListener { exportManifest() }
+        // v1.3.4：合并总清单（所有群一份 CSV，多出群号/群名列）
+        val btnExportSummary = button(rowTools, "导出总清单", primary = false)
+        btnExportSummary.setOnClickListener { exportSummary() }
         val btnClear = button(rowTools, "清空已下载记录", primary = false)
         btnClear.setOnClickListener { clearLedger() }
         // v1.1.0：重试失败项 / 导出运行日志
@@ -950,6 +1043,14 @@ class MainActivity : Activity() {
             // v1.3.2 新字段
             autoExportFailures = cbAutoExportFailures.isChecked,
             filePrefix = etFilePrefix.text.toString(),
+            // v1.3.4 新字段
+            dirTemplate = etDirTemplate.text.toString(),
+            perGroupLimit = etPerGroupLimit.text.toString(),
+            verifyMd5 = cbVerifyMd5.isChecked,
+            keywordMode = keywordMode,
+            dedupeKeep = dedupeKeep,
+            afterDate = etAfterDate.text.toString(),
+            beforeDate = etBeforeDate.text.toString(),
         )
     }
 
@@ -1005,9 +1106,19 @@ class MainActivity : Activity() {
         // v1.3.2 新字段
         cbAutoExportFailures.isChecked = d.autoExportFailures
         etFilePrefix.setText(d.filePrefix)
+        // v1.3.4 新字段
+        etDirTemplate.setText(d.dirTemplate)
+        etPerGroupLimit.setText(d.perGroupLimit)
+        cbVerifyMd5.isChecked = d.verifyMd5
+        keywordMode = NameMatchMode.fromKey(d.keywordMode).key
+        dedupeKeep = DedupeKeep.fromKey(d.dedupeKeep).key
+        etAfterDate.setText(d.afterDate)
+        etBeforeDate.setText(d.beforeDate)
         refreshSortButtons()
         refreshDirLayoutButtons()
         refreshConcurrencyButtons()
+        refreshKeywordModeButtons()
+        refreshDedupeKeepButtons()
     }
 
     // ---- 常用关键词（存 App 自己的 SharedPreferences，和 QQ 侧台账无关） ----
@@ -1540,6 +1651,24 @@ class MainActivity : Activity() {
         }
     }
 
+    /** 名称匹配方式切换按钮（v1.3.4）。 */
+    private fun refreshKeywordModeButtons() {
+        for ((key, b) in keywordModeButtons) {
+            val active = key == keywordMode
+            b.text = if (active) "✓ " + NameMatchMode.labelOf(key) else NameMatchMode.labelOf(key)
+            styleToggle(b, active)
+        }
+    }
+
+    /** 去重保留策略切换按钮（v1.3.4）。 */
+    private fun refreshDedupeKeepButtons() {
+        for ((key, b) in dedupeKeepButtons) {
+            val active = key == dedupeKeep
+            b.text = if (active) "✓ " + DedupeKeep.labelOf(key) else DedupeKeep.labelOf(key)
+            styleToggle(b, active)
+        }
+    }
+
     // ---- 最近抓取记录（v1.0.8：每次任务结束记一条摘要，只存本机） ----
 
     private fun restoreJobHistory() {
@@ -1915,14 +2044,44 @@ class MainActivity : Activity() {
             toast("请先勾选至少一个群（在上面列表勾选，或手动输入群号添加）")
             return null
         }
+        // v1.3.4：上传日期区间格式校验
+        val afterDate = etAfterDate.text.toString().trim()
+        val beforeDate = etBeforeDate.text.toString().trim()
+        val afterStart = Formats.dateStartSec(afterDate)
+        val beforeEnd = Formats.dateEndSec(beforeDate)
+        if (afterDate.isNotEmpty() && afterStart == null) {
+            toast("开始日期格式不对：请按 YYYY-MM-DD 填写（例如 2026-09-01），或留空")
+            return null
+        }
+        if (beforeDate.isNotEmpty() && beforeEnd == null) {
+            toast("结束日期格式不对：请按 YYYY-MM-DD 填写（例如 2026-12-31），或留空")
+            return null
+        }
+        if (afterStart != null && beforeEnd != null && afterStart > beforeEnd) {
+            toast("开始日期不能晚于结束日期")
+            return null
+        }
+        // v1.3.5：数字输入超大溢出不静默当 0（不限），直接拦下提示
+        val maxResultsRaw = etMaxResults.text.toString().trim()
+        val maxResults = if (maxResultsRaw.isEmpty()) 0 else maxResultsRaw.toIntOrNull()
+        if (maxResults == null || maxResults < 0) {
+            toast("最多抓前 N 个请填非负整数（留空或 0 = 不限）")
+            return null
+        }
+        val perGroupRaw = etPerGroupLimit.text.toString().trim()
+        val perGroupLimit = if (perGroupRaw.isEmpty()) 0 else perGroupRaw.toIntOrNull()
+        if (perGroupLimit == null || perGroupLimit < 0 || perGroupLimit > 1_000_000) {
+            toast("每群最多 N 个请填 0~1000000 的整数（留空或 0 = 不限）")
+            return null
+        }
         val types = JSONArray()
         for ((cat, cb) in typeChecks) if (cb.isChecked) types.put(cat.key)
         // 类型全不选 + 没填自定义后缀 + 没勾空白后缀 + 没填自定义名称关键词 + 没填路径/上传者关键词 → 什么都没法匹配，拦一下
         // （v1.0.9：类型全不选 = 不限类型，允许只靠路径关键词 / 上传者关键词筛选）
         if (types.length() == 0 && etCustomExt.text.isBlank() && !cbNoExt.isChecked && etKeyword.text.isBlank() &&
-            etPathKeyword.text.isBlank() && etUploader.text.isBlank()
+            etPathKeyword.text.isBlank() && etUploader.text.isBlank() && afterDate.isEmpty() && beforeDate.isEmpty()
         ) {
-            toast("至少勾选一种文件类型，或填写自定义后缀 / 勾空白后缀 / 自定义名称关键词 / 路径关键词 / 上传者关键词")
+            toast("至少勾选一种文件类型，或填写自定义后缀 / 勾空白后缀 / 自定义名称关键词 / 路径关键词 / 上传者关键词 / 上传日期区间")
             return null
         }
         fun sentName(g: GroupItem): String = if (g.name.isBlank() && g.remark.isBlank()) "" else g.display
@@ -1949,7 +2108,7 @@ class MainActivity : Activity() {
             put("maxSize", mbToBytes(etMaxMb.text.toString()))
             put("afterDays", etDays.text.toString().trim().toIntOrNull() ?: 0)
             put("recursive", cbRecursive.isChecked)
-            put("maxResults", etMaxResults.text.toString().trim().toIntOrNull()?.coerceAtLeast(0) ?: 0)
+            put("maxResults", maxResults)
             put("maxTotalMb", etMaxTotalMb.text.toString().trim().toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0)
             put("sortMode", sortMode)
             put("dedupe", cbDedupe.isChecked)
@@ -1971,6 +2130,14 @@ class MainActivity : Activity() {
             // v1.3.2 新增
             put("autoExportFailures", cbAutoExportFailures.isChecked)
             put("filePrefix", etFilePrefix.text.toString().trim())
+            // v1.3.4 新增
+            put("dirTemplate", etDirTemplate.text.toString().trim())
+            put("perGroupLimit", perGroupLimit)
+            put("verifyMd5", cbVerifyMd5.isChecked)
+            put("keywordMode", keywordMode)
+            put("dedupeKeep", dedupeKeep)
+            put("afterDate", afterDate)
+            put("beforeDate", beforeDate)
         }
     }
 
@@ -2002,6 +2169,34 @@ class MainActivity : Activity() {
             } else {
                 toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
             }
+        }
+    }
+
+    /** 直接抓取上次扫描结果（v1.3.4）：不重新扫描，直接进入下载阶段。 */
+    private fun grabLast() {
+        asyncCall(JSONObject().put("cmd", "grabLast"), 6000) { r ->
+            if (r == null) {
+                toast("发送失败：连不上 QQ 进程")
+                return@asyncCall
+            }
+            if (!r.optBoolean("ok")) {
+                toast("不能直接抓取：${r.optString("error")}")
+                return@asyncCall
+            }
+            toast("用上次扫描结果开始抓取：命中 ${r.optInt("count")} 个（不再重新扫描）")
+            busy = true
+            lastDlErrors = emptyList()
+            updateButtons()
+            main.removeCallbacks(pollRunnable)
+            main.postDelayed(pollRunnable, 250)
+        }
+    }
+
+    /** 导出合并总清单（v1.3.4）：所有群命中合成一份 CSV 写到保存根目录。 */
+    private fun exportSummary() {
+        asyncCall(JSONObject().put("cmd", "exportSummary"), 5000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("总清单已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }
 
@@ -2089,6 +2284,7 @@ class MainActivity : Activity() {
         if (st == null) {
             connected = false
             busy = false
+            lastScanReady = false
             tvConn.text = "● 未连接 QQ 进程"
             tvConn.setTextColor(getColor(R.color.danger_red))
             tvHint.text = "连不上：1) LSPosed 里启用本模块并只勾 QQ；2) 强行停止 QQ 后重新打开；3) 本模块必须装在同一台手机上。"
@@ -2119,9 +2315,12 @@ class MainActivity : Activity() {
                 previewBaseKey = ""
             }
         }
+        val scanNow = st.optJSONObject("scan")
+        lastScanReady = state != "scanning" && state != "downloading" &&
+            scanNow?.optString("state") == "done" && scanNow.optInt("matched") > 0
         updateButtons()
 
-        renderScan(st.optJSONObject("scan"), state)
+        renderScan(scanNow, state)
         renderDownload(st.optJSONObject("download"))
         recordJobIfNeeded(st, state)
         val logs = st.optJSONArray("logs")
@@ -2174,6 +2373,13 @@ class MainActivity : Activity() {
                     }
                 } else {
                     sb.append("扫描完成：目录 $folders 个 · 文件 $files 个 · 命中 $matched 个（${Formats.size(matchedBytes)}）· 用时 ${"%.1f".format(elapsed / 1000.0)}s")
+                }
+                // v1.3.4：较上次成功扫描的新增 / 消失 / 大小变化
+                val delta = scan.optJSONObject("delta")
+                if (delta != null && delta.optBoolean("available")) {
+                    sb.append("\n较上次扫描：新增 ").append(delta.optInt("added"))
+                        .append(" · 消失 ").append(delta.optInt("removed"))
+                        .append(" · 大小变化 ").append(delta.optInt("changed"))
                 }
                 val byType = scan.optJSONObject("byType")
                 if (byType != null && byType.length() > 0) {
@@ -2358,6 +2564,11 @@ class MainActivity : Activity() {
         btnStop.isEnabled = busy
         btnScan.alpha = if (enabled) 1f else 0.5f
         btnGrab.alpha = if (enabled) 1f else 0.5f
+        if (::btnGrabLast.isInitialized) {
+            val lastEnabled = enabled && lastScanReady
+            btnGrabLast.isEnabled = lastEnabled
+            btnGrabLast.alpha = if (lastEnabled) 1f else 0.5f
+        }
         btnStop.alpha = if (busy) 1f else 0.5f
     }
 }

@@ -103,7 +103,16 @@ object GroupBatch {
             }
             val tag = g.display
             val remaining = if (baseConfig.maxResults > 0) baseConfig.maxResults - allMatched.size else 0
-            val cfg = baseConfig.copy(groupCode = g.code, groupName = g.name, maxResults = remaining)
+            // v1.3.4：每群上限 perGroupLimit 和全局 maxResults 同时生效——传给单群 ScanEngine 的
+            // maxResults 取两者中较小的一个（0 = 不限），到量就让这个群提前停止扫描。
+            val perGroup = baseConfig.perGroupLimit.coerceAtLeast(0)
+            val localCap: Int = when {
+                remaining > 0 && perGroup > 0 -> minOf(remaining, perGroup)
+                remaining > 0 -> remaining
+                perGroup > 0 -> perGroup
+                else -> 0
+            }
+            val cfg = baseConfig.copy(groupCode = g.code, groupName = g.name, maxResults = localCap)
             val beforeMatched = allMatched.size
             val beforeFolders = foldersTotal
             val beforeFiles = filesTotal
@@ -150,12 +159,16 @@ object GroupBatch {
                         ok = res.errors.isEmpty(),
                     ),
                 )
-                if (res.hitMaxResults) hitMaxResults = true
+                // 只有全局 maxResults 用完了才算全局提前结束；只是某群撞到 perGroupLimit 时继续扫下一个群
+                val globalHit = baseConfig.maxResults > 0 && allMatched.size >= baseConfig.maxResults
+                if (globalHit) hitMaxResults = true
                 if (res.cancelled) {
                     cancelled = true
                     break
                 }
-                if (hitMaxResults) break
+                // 注意：perGroupLimit > 0 且全局不限（或全局还没满）时，res.hitMaxResults 只代表单群到量，不能 break
+                val exhaustedGlobal = globalHit || (baseConfig.maxResults > 0 && baseConfig.maxResults - allMatched.size <= 0)
+                if (exhaustedGlobal) break
             } catch (t: Throwable) {
                 allErrors.add("[$tag] 扫描异常：${t.javaClass.simpleName}: ${t.message}")
                 stats.add(GroupStat(code = g.code, name = g.name, errors = 1, ok = false))

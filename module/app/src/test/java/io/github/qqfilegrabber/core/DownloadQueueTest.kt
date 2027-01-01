@@ -449,4 +449,91 @@ class DownloadQueueTest {
         assertEquals(60L, merged.bytesDone)
         assertEquals(listOf(DownloadFailure("b", "b.pdf", "timeout")), merged.failures)
     }
+
+    // ---------- v1.3.4：下载完成后 MD5 校验 ----------
+
+    private fun matchWithMd5(id: String, name: String, size: Long, md5: String) = MatchEntry(
+        fileId = id, name = name, folderPath = "", category = FileClassifier.categoryOf(name),
+        size = size, busId = 102, uploader = "u", uploadTimeSec = 1_700_000_000L, md5 = md5,
+    )
+
+    @Test
+    fun verifyMd5_matching_md5FinalizesNormally() {
+        val dir = tempDir()
+        val sink = FakeSink(dir)
+        val okMd5 = "5d41402abc4b2a76b9719d911017c592" // md5("hello")
+        val t = DownloadTask(matchWithMd5("1", "a.pdf", 5, okMd5), "群_1/文档", "a.pdf")
+        val snap = DownloadQueue.run(listOf(t), FakeBackend("hello".toByteArray()), sink, concurrency = 1, verifyMd5 = true)
+        assertEquals(1, snap.done)
+        assertEquals(0, snap.failed)
+        assertEquals(listOf("a.pdf"), sink.finalized)
+        assertEquals(5L, snap.bytesDone)
+    }
+
+    @Test
+    fun verifyMd5_mismatchFailsDeletesPartRollsBackBytes_andNeverFinalizes() {
+        val dir = tempDir()
+        val sink = FakeSink(dir)
+        // 内容 "hello" 的 MD5 是 5d414...，这里故意写全 0 让它对不上
+        val t = DownloadTask(matchWithMd5("1", "a.pdf", 5, "00000000000000000000000000000000"), "群_1/文档", "a.pdf")
+        val backend = FakeBackend("hello".toByteArray(), sources = 1)
+        val snap = DownloadQueue.run(listOf(t), backend, sink, concurrency = 1, verifyMd5 = true)
+        assertEquals(0, snap.done)
+        assertEquals(1, snap.failed)
+        assertTrue(sink.finalized.isEmpty())
+        assertTrue(snap.errors.any { it.contains("MD5 不一致") })
+        assertEquals(listOf(DownloadFailure("1", "a.pdf", snap.failures[0].message)), snap.failures)
+        // 校验失败后残片已删除、bytesDone 回滚到 0
+        assertFalse(File(dir, "a.pdf.part").exists())
+        assertEquals(0L, snap.bytesDone)
+        assertEquals(1, backend.fetchCalls)
+    }
+
+    @Test
+    fun verifyMd5_blankMd5OrVerifyOff_skipsCheck() {
+        val dir = tempDir()
+        val sink = FakeSink(dir)
+        val noMd5 = DownloadTask(matchWithMd5("1", "a.pdf", 5, ""), "群_1/文档", "a.pdf")
+        val r1 = DownloadQueue.run(listOf(noMd5), FakeBackend("hello".toByteArray()), sink, concurrency = 1, verifyMd5 = true)
+        assertEquals(1, r1.done)
+        assertEquals(0, r1.failed)
+
+        val wrongMd5 = DownloadTask(matchWithMd5("2", "b.pdf", 5, "00000000000000000000000000000000"), "群_1/文档", "b.pdf")
+        val r2 = DownloadQueue.run(listOf(wrongMd5), FakeBackend("hello".toByteArray()), sink, concurrency = 1, verifyMd5 = false)
+        assertEquals(1, r2.done)
+        assertEquals(0, r2.failed)
+    }
+
+    @Test
+    fun verifyMd5_firstSourceCorrupt_retriesNextSourceAndSucceeds() {
+        val dir = tempDir()
+        val sink = FakeSink(dir)
+        val okMd5 = "5d41402abc4b2a76b9719d911017c592"
+        val t = DownloadTask(matchWithMd5("1", "a.pdf", 5, okMd5), "群_1/文档", "a.pdf")
+        val backend = object : DownloadBackend {
+            var fetchCalls = 0
+            override fun resolve(task: DownloadTask): ResolveResult = ResolveResult.Ok(
+                DownloadInfo(retCode = 0, downloadIp = "1.1.1.1", downloadDns = "dns.example", downloadUrlHex = "x", cookieHex = ""),
+            )
+            override fun fetch(
+                source: DownloadSource, part: File, expectedSize: Long, task: DownloadTask,
+                isCancelled: () -> Boolean, onBytes: (Long) -> Unit,
+            ): FetchResult {
+                fetchCalls++
+                // 第一个源给坏内容，第二个源给正确内容；每次都必须从空文件开始写（残片被删）
+                val body = if (fetchCalls == 1) "hello".toByteArray().also { it[0] = 'X'.code.toByte() } else "hello".toByteArray()
+                part.appendBytes(body)
+                onBytes(body.size.toLong())
+                return FetchResult.Ok
+            }
+        }
+        val snap = DownloadQueue.run(listOf(t), backend, sink, concurrency = 1, verifyMd5 = true)
+        assertEquals(2, backend.fetchCalls)
+        assertEquals(1, snap.done)
+        assertEquals(0, snap.failed)
+        assertEquals(listOf("a.pdf"), sink.finalized)
+        // 第一次尝试的字节被回滚，最终只计第二次的 5 字节
+        assertEquals(5L, snap.bytesDone)
+        assertEquals("hello", File(dir, "a.pdf").readText())
+    }
 }

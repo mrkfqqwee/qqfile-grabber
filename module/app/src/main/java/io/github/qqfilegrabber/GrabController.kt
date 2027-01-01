@@ -19,8 +19,10 @@ import io.github.qqfilegrabber.core.ManifestCsv
 import io.github.qqfilegrabber.core.ManifestRow
 import io.github.qqfilegrabber.core.MatchEntry
 import io.github.qqfilegrabber.core.ScanConfig
+import io.github.qqfilegrabber.core.ScanDelta
 import io.github.qqfilegrabber.core.SortMode
 import io.github.qqfilegrabber.core.SpaceGuard
+import io.github.qqfilegrabber.core.SummaryCsv
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -107,6 +109,19 @@ object GrabController {
     @Volatile
     private var lastFailedIds: Set<String> = emptySet()
 
+    /** v1.3.4：上一次成功扫描的命中（用于「较上次扫描」对比；只存在内存里，QQ 重启后重新累计）。 */
+    @Volatile
+    private var previousScanMatches: List<MatchEntry>? = null
+
+    /** v1.3.4：本次扫描对比上一次成功扫描的新增 / 消失 / 大小变化；没有上一次扫描时为 null。 */
+    @Volatile
+    var scanDelta: ScanDelta? = null
+        private set
+
+    /** v1.3.4：上一次扫描的目标群列表，「直接抓取上次扫描结果」按群构造下载链接用。 */
+    @Volatile
+    private var lastScanTargets: List<GroupTarget> = emptyList()
+
     private val cancelFlag = AtomicBoolean(false)
     private val jobLock = Any()
     private var jobThread: Thread? = null
@@ -142,6 +157,8 @@ object GrabController {
             matches = emptyList()
             groupStats = emptyList()
             lastConfig = cfg
+            lastScanTargets = targets
+            scanDelta = null
             scan = ScanState(
                 state = "running",
                 groupCode = targets.first().code,
@@ -246,92 +263,18 @@ object GrabController {
                     GrabLog.i("只抓新文件：已下载过的 $removed 个已剔除，剩 ${effective.size} 个")
                 }
             }
+            // v1.3.4：扫描对比（只和上一次成功完成的扫描比；取消 / 出错的不更新基准）
+            if (scan.state == "done") {
+                val prev = previousScanMatches
+                scanDelta = if (prev != null) ScanDelta.compare(prev, effective) else null
+                previousScanMatches = effective
+            }
             if (!grab) {
                 state = "done"
                 return
             }
 
-            // ---- 开始下载 ----
-            // v1.2.1：Context / 保存目录挪到真正要下载时再拿——只扫描（没勾「只抓新文件」）不再要求宿主 Context，
-            // 也不会在只扫描时顺手去 Download 里建目录、写探测文件（恢复 v1.1.1 的只读扫描行为）
-            val ctx = HostEnv.appContext ?: throw IllegalStateException("宿主 Context 未就绪")
-            val rawSink = AndroidFileSink(ctx)
-            // 强制重新下载（v1.1.0）：下载队列看到的是「本地没有」，已下载过的也会重新下一遍；
-            // 写清单/查状态仍然用真正的 rawSink
-            val sink: FileSink = if (cfg.forceRedownload) ForceRedownloadSink(rawSink) else rawSink
-            // 下载计划（v1.0.8）：去重（可选）→ 排序 → 数量/体积上限
-            var planned = effective
-            if (cfg.dedupe) planned = JobPlanner.dedupe(planned)
-            planned = JobPlanner.sort(planned, cfg.sortMode)
-            val builtTasks = buildTasks(cfg, planned)
-            // v1.0.9：已下载过（队列里会直接跳过）的文件不占体积预算，避免把真正要下的文件挤掉
-            val tasks = JobPlanner.applyBudget(builtTasks, cfg.maxTotalBytes) { sink.exists(it) }
-            if (planned.size != effective.size || tasks.size != builtTasks.size) {
-                GrabLog.i("下载计划：命中 ${effective.size} 个 → 去重后 ${planned.size} 个 → 预算/上限后 ${tasks.size} 个（顺序：${SortMode.labelOf(cfg.sortMode)}，目录：${DirLayout.labelOf(cfg.dirLayout)}）")
-            }
-            if (cfg.forceRedownload) GrabLog.i("强制重新下载已开启：已下载过的文件也会重新下一遍")
-            lastTasks = tasks
-            lastGrabConfig = cfg
-            lastFailedIds = emptySet()
-            // v1.2.1：空间检查只算真正要写盘的任务——本地已有、队列里会直接跳过的任务不占新空间。
-            // 之前把跳过的也算进去，已经下过大半再重抓时会被误判「存储空间不足」直接中止。
-            val needBytes = JobPlanner.downloadBytes(tasks) { sink.exists(it) }
-            // 进度条用的总字节仍是全部任务：队列把跳过的任务字节也记进 bytesDone，进度才能走到 100%
-            val progressBytes = tasks.sumOf { it.match.size.coerceAtLeast(0) }
-            // 下载前剩余空间检查（v1.2.0）：可用空间 < 要下的总量 + 32MB 余量就中止，不把手机存储写满
-            val availBytes = runCatching {
-                val probe = when (rawSink.mode) {
-                    AndroidFileSink.Mode.MEDIASTORE -> ctx.cacheDir.absolutePath
-                    AndroidFileSink.Mode.APP_EXTERNAL -> (ctx.getExternalFilesDir(null) ?: ctx.filesDir).absolutePath
-                    AndroidFileSink.Mode.DIRECT -> runCatching { HostEnv.saveRoot().absolutePath }.getOrNull() ?: ctx.filesDir.absolutePath
-                }
-                android.os.StatFs(probe).availableBytes
-            }.getOrNull()
-            val spaceErr = if (availBytes != null) SpaceGuard.check(availBytes, needBytes) else null
-            if (spaceErr != null) {
-                lastError = spaceErr
-                GrabLog.w("下载中止：$spaceErr")
-                download = DlState(
-                    state = "error",
-                    total = tasks.size,
-                    bytesTotal = needBytes,
-                    saveRoot = rawSink.rootDisplay,
-                    mode = rawSink.mode.label,
-                )
-                state = "error"
-                return
-            }
-            download = DlState(
-                state = "running",
-                total = tasks.size,
-                bytesTotal = progressBytes,
-                saveRoot = rawSink.rootDisplay,
-                mode = rawSink.mode.label,
-            )
-            state = "downloading"
-            GrabLog.i("开始下载 ${tasks.size} 个文件 → ${rawSink.rootDisplay}（${rawSink.mode.label}）")
-            if (cfg.autoRetry > 0) GrabLog.i("失败自动重试：最多 ${cfg.autoRetry.coerceIn(0, 3)} 轮")
-            if (cfg.speedLimitKbps > 0) GrabLog.i("下载限速：${cfg.speedLimitKbps} KB/s")
-
-            val backend = QqDownloadBackend(api, cfg.groupCode, cfg.speedLimitKbps.coerceAtLeast(0).toLong() * 1024L)
-            val snapshot = runDownloads(tasks, sink, backend, cfg)
-            lastFailedIds = snapshot.failures.mapTo(HashSet()) { it.fileId }
-            val cancelled = cancelFlag.get()
-            download = download.copy(
-                state = if (cancelled) "cancelled" else "done",
-                done = snapshot.done,
-                failed = snapshot.failed,
-                skipped = snapshot.skipped,
-                bytesDone = snapshot.bytesDone,
-                current = emptyList(),
-                errors = snapshot.errors,
-            )
-            state = if (cancelled) "cancelled" else "done"
-
-            // 写下载清单 CSV（UTF-8 BOM）：每个群写到自己群目录下的一份
-            writeDownloadManifest(rawSink, tasks, snapshot.failures, cancelled, cfg, "清单", "下载清单已写入")
-            autoExportFailuresIfNeeded(rawSink, snapshot.errors, snapshot.failed, cancelled, cfg)
-            GrabLog.i("下载结束：完成 ${snapshot.done}，跳过 ${snapshot.skipped}，失败 ${snapshot.failed}")
+            downloadMatches(cfg, effective)
         } catch (t: Throwable) {
             lastError = "${t.javaClass.simpleName}: ${t.message}"
             GrabLog.w("任务异常：$lastError")
@@ -340,6 +283,144 @@ object GrabController {
             if (state == "downloading") download = download.copy(state = "error", current = emptyList())
             state = "error"
         }
+    }
+
+    /**
+     * 直接抓取上一次扫描成功的命中列表（v1.3.4）：不重新扫群目录，省掉第二次全量扫描；
+     * 下载计划 / 去重 / 排序 / 预算 / 空间检查等完全复用上次扫描时的配置。
+     * 只在上次扫描 state=done 且命中非空时可用；已有任务在跑 / 没有扫描结果时抛 [IllegalStateException]。
+     * @return 这次准备下载的命中个数
+     */
+    fun startGrabFromLastScan(): Int {
+        synchronized(jobLock) {
+            if (isBusy()) throw IllegalStateException("已有任务在运行，请先停止或等待结束")
+            val cfg = lastConfig
+            val snapMatches = matches
+            val snapScan = scan
+            if (cfg == null || snapMatches.isEmpty() || snapScan.state != "done") {
+                throw IllegalStateException("还没有可用的扫描结果，请先点「扫描匹配文件」")
+            }
+            val targets = lastScanTargets.ifEmpty { listOf(GroupTarget(cfg.groupCode, cfg.groupName)) }
+            cancelFlag.set(false)
+            jobId = System.currentTimeMillis()
+            lastError = ""
+            download = DlState(
+                state = "running",
+                total = snapMatches.size,
+                bytesTotal = snapMatches.sumOf { it.size.coerceAtLeast(0) },
+                saveRoot = currentRootDisplay(),
+            )
+            state = "downloading"
+            GrabLog.i("直接抓取上次扫描结果：${snapMatches.size} 个命中，跳过重新扫描（上次扫描群数 ${targets.size}）")
+            val th = Thread({ runGrabFromLastScan(cfg, snapMatches) }, "qqgrab-grab-last")
+            th.isDaemon = true
+            jobThread = th
+            th.start()
+            return snapMatches.size
+        }
+    }
+
+    private fun runGrabFromLastScan(cfg: ScanConfig, effective: List<MatchEntry>) {
+        try {
+            downloadMatches(cfg, effective)
+        } catch (t: Throwable) {
+            lastError = "${t.javaClass.simpleName}: ${t.message}"
+            GrabLog.w("直接抓取上次扫描结果异常：$lastError")
+            download = download.copy(state = "error", current = emptyList())
+            state = "error"
+        }
+    }
+
+    /**
+     * 下载阶段（v1.3.4 从 runJob 抽出）：按 [effective] 的命中列表做去重 → 排序 → 预算 → 空间检查 → 下载 → 写清单。
+     * 调用前 state 应为 scanning（新任务）或 downloading（复用上次扫描结果）；出错由调用方的 catch 收尾。
+     */
+    private fun downloadMatches(cfg: ScanConfig, effective: List<MatchEntry>) {
+        // ---- 开始下载 ----
+        val cl = HostEnv.classLoader ?: throw IllegalStateException("宿主 ClassLoader 未就绪")
+        val pb = Pb(cl)
+        val api = GroupFileApi(pb, OidbClient(pb))
+        // v1.2.1：Context / 保存目录挪到真正要下载时再拿——只扫描（没勾「只抓新文件」）不再要求宿主 Context，
+        // 也不会在只扫描时顺手去 Download 里建目录、写探测文件（恢复 v1.1.1 的只读扫描行为）
+        val ctx = HostEnv.appContext ?: throw IllegalStateException("宿主 Context 未就绪")
+        val rawSink = AndroidFileSink(ctx)
+        // 强制重新下载（v1.1.0）：下载队列看到的是「本地没有」，已下载过的也会重新下一遍；
+        // 写清单/查状态仍然用真正的 rawSink
+        val sink: FileSink = if (cfg.forceRedownload) ForceRedownloadSink(rawSink) else rawSink
+        // 下载计划（v1.0.8）：去重（可选）→ 排序 → 数量/体积上限
+        var planned = effective
+        if (cfg.dedupe) planned = JobPlanner.dedupe(planned, cfg.dedupeKeep)
+        planned = JobPlanner.sort(planned, cfg.sortMode)
+        val builtTasks = buildTasks(cfg, planned)
+        // v1.0.9：已下载过（队列里会直接跳过）的文件不占体积预算，避免把真正要下的文件挤掉
+        val tasks = JobPlanner.applyBudget(builtTasks, cfg.maxTotalBytes) { sink.exists(it) }
+        if (planned.size != effective.size || tasks.size != builtTasks.size) {
+            GrabLog.i("下载计划：命中 ${effective.size} 个 → 去重后 ${planned.size} 个 → 预算/上限后 ${tasks.size} 个（顺序：${SortMode.labelOf(cfg.sortMode)}，目录：${DirLayout.labelOf(cfg.dirLayout)}${if (cfg.dirLayout == DirLayout.TEMPLATE.key && cfg.dirTemplate.isNotBlank()) "（模板 ${cfg.dirTemplate}）" else ""}）")
+        }
+        if (cfg.forceRedownload) GrabLog.i("强制重新下载已开启：已下载过的文件也会重新下一遍")
+        lastTasks = tasks
+        lastGrabConfig = cfg
+        lastFailedIds = emptySet()
+        // v1.2.1：空间检查只算真正要写盘的任务——本地已有、队列里会直接跳过的任务不占新空间。
+        // 之前把跳过的也算进去，已经下过大半再重抓时会被误判「存储空间不足」直接中止。
+        val needBytes = JobPlanner.downloadBytes(tasks) { sink.exists(it) }
+        // 进度条用的总字节仍是全部任务：队列把跳过的任务字节也记进 bytesDone，进度才能走到 100%
+        val progressBytes = tasks.sumOf { it.match.size.coerceAtLeast(0) }
+        // 下载前剩余空间检查（v1.2.0）：可用空间 < 要下的总量 + 32MB 余量就中止，不把手机存储写满
+        val availBytes = runCatching {
+            val probe = when (rawSink.mode) {
+                AndroidFileSink.Mode.MEDIASTORE -> ctx.cacheDir.absolutePath
+                AndroidFileSink.Mode.APP_EXTERNAL -> (ctx.getExternalFilesDir(null) ?: ctx.filesDir).absolutePath
+                AndroidFileSink.Mode.DIRECT -> runCatching { HostEnv.saveRoot().absolutePath }.getOrNull() ?: ctx.filesDir.absolutePath
+            }
+            android.os.StatFs(probe).availableBytes
+        }.getOrNull()
+        val spaceErr = if (availBytes != null) SpaceGuard.check(availBytes, needBytes) else null
+        if (spaceErr != null) {
+            lastError = spaceErr
+            GrabLog.w("下载中止：$spaceErr")
+            download = DlState(
+                state = "error",
+                total = tasks.size,
+                bytesTotal = needBytes,
+                saveRoot = rawSink.rootDisplay,
+                mode = rawSink.mode.label,
+            )
+            state = "error"
+            return
+        }
+        download = DlState(
+            state = "running",
+            total = tasks.size,
+            bytesTotal = progressBytes,
+            saveRoot = rawSink.rootDisplay,
+            mode = rawSink.mode.label,
+        )
+        state = "downloading"
+        GrabLog.i("开始下载 ${tasks.size} 个文件 → ${rawSink.rootDisplay}（${rawSink.mode.label}）")
+        if (cfg.autoRetry > 0) GrabLog.i("失败自动重试：最多 ${cfg.autoRetry.coerceIn(0, 3)} 轮")
+        if (cfg.speedLimitKbps > 0) GrabLog.i("下载限速：${cfg.speedLimitKbps} KB/s")
+        if (cfg.verifyMd5) GrabLog.i("MD5 校验已开启：群文件条目带 MD5 的下载完成后自动核对")
+
+        val backend = QqDownloadBackend(api, cfg.groupCode, cfg.speedLimitKbps.coerceAtLeast(0).toLong() * 1024L)
+        val snapshot = runDownloads(tasks, sink, backend, cfg)
+        lastFailedIds = snapshot.failures.mapTo(HashSet()) { it.fileId }
+        val cancelled = cancelFlag.get()
+        download = download.copy(
+            state = if (cancelled) "cancelled" else "done",
+            done = snapshot.done,
+            failed = snapshot.failed,
+            skipped = snapshot.skipped,
+            bytesDone = snapshot.bytesDone,
+            current = emptyList(),
+            errors = snapshot.errors,
+        )
+        state = if (cancelled) "cancelled" else "done"
+
+        // 写下载清单 CSV（UTF-8 BOM）：每个群写到自己群目录下的一份
+        writeDownloadManifest(rawSink, tasks, snapshot.failures, cancelled, cfg, "清单", "下载清单已写入")
+        autoExportFailuresIfNeeded(rawSink, snapshot.errors, snapshot.failed, cancelled, cfg)
+        GrabLog.i("下载结束：完成 ${snapshot.done}，跳过 ${snapshot.skipped}，失败 ${snapshot.failed}")
     }
 
     /**
@@ -379,6 +460,7 @@ object GrabController {
                         errors = s.errors,
                     )
                 },
+                verifyMd5 = cfg.verifyMd5,
             )
             // v1.3.3：用 mergeRound 合并，保留最后一轮的 failures（之前手动 new DownloadSnapshot 漏了它）
             last = DownloadQueue.mergeRound(base, snap)
@@ -474,7 +556,7 @@ object GrabController {
             // 每条命中只信自己的群名：多群里某个群没查到名字时用「群」，不能借用第一个群的名字
             val gName = m.groupName.ifBlank { "群" }
             // v1.1.0：目录结构可选（按类型 / 按上传者 / 按年月 / 不分目录）
-            val relDir = Formats.relativeDir(gName, gCode, m.category, layout, m.uploader, m.uploadTimeSec, m.name, m.size)
+            val relDir = Formats.relativeDir(gName, gCode, m.category, layout, m.uploader, m.uploadTimeSec, m.name, m.size, cfg.dirTemplate)
             // v1.3.2：保存文件名前缀（支持 {群名} 占位）；非法字符/长度统一交给 fileName 清洗
             val rawName = Formats.prefixedFileName(cfg.filePrefix, gName, m.name)
             // v1.3.3：重名加 (2)/(3) 前先按 120 字上限截断基名，避免长文件名/带前缀文件名撑破上限
@@ -505,6 +587,21 @@ object GrabController {
             }
             out
         }.getOrDefault(emptyList())
+    }
+
+    /**
+     * 导出合并总清单（v1.3.4）：把当前所有群的命中合成一份 CSV 写到保存根目录 总清单_时间.csv，
+     * 多出「群号 / 群名」两列；没有命中或写盘失败返回 null。
+     */
+    fun exportSummary(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            sink.writeText("总清单_$ts.csv", SummaryCsv.toCsv(list))
+        }.getOrNull()
     }
 
     /**

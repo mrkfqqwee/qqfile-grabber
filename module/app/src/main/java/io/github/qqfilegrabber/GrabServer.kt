@@ -2,7 +2,10 @@ package io.github.qqfilegrabber
 
 import io.github.qqfilegrabber.core.DirLayout
 import io.github.qqfilegrabber.core.FileCategory
+import io.github.qqfilegrabber.core.Formats
+import io.github.qqfilegrabber.core.DedupeKeep
 import io.github.qqfilegrabber.core.GroupTarget
+import io.github.qqfilegrabber.core.NameMatchMode
 import io.github.qqfilegrabber.core.ScanConfig
 import io.github.qqfilegrabber.core.ScanEngine
 import io.github.qqfilegrabber.core.ScanStats
@@ -24,7 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.3.3"
+    const val VERSION = "1.3.5"
 
     private val started = AtomicBoolean(false)
 
@@ -98,6 +101,12 @@ object GrabServer {
         "resolveGroup" -> resolveGroup(req)
         "scan" -> startJob(req, grab = false)
         "grab" -> startJob(req, grab = true)
+        "grabLast" -> try {
+            val n = GrabController.startGrabFromLastScan()
+            JSONObject().put("ok", true).put("count", n)
+        } catch (t: Throwable) {
+            err(t.message ?: t.javaClass.simpleName)
+        }
         "stop" -> JSONObject().put("ok", true).put("stopping", GrabController.stop())
         "status" -> status()
         "matches" -> matches(req)
@@ -112,6 +121,11 @@ object GrabServer {
             } else {
                 JSONObject().put("ok", false).put("error", "没有可导出的扫描结果")
             }
+        }
+        "exportSummary" -> {
+            val path = GrabController.exportSummary()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的扫描结果，或写不进保存目录")
         }
         "clearLedger" -> JSONObject().put("ok", true).put("cleared", GrabController.clearLedger())
         "retryFailed" -> try {
@@ -269,6 +283,15 @@ object GrabServer {
             // ---- v1.3.2 新增 ----
             autoExportFailures = c.optBoolean("autoExportFailures", false),
             filePrefix = c.optString("filePrefix", ""),
+            // ---- v1.3.4 新增 ----
+            dirTemplate = c.optString("dirTemplate", "").trim().take(200),
+            perGroupLimit = c.optInt("perGroupLimit", 0).coerceIn(0, 1_000_000),
+            verifyMd5 = c.optBoolean("verifyMd5", false),
+            keywordMode = NameMatchMode.fromKey(c.optString("keywordMode", NameMatchMode.CONTAINS.key)).key,
+            dedupeKeep = DedupeKeep.fromKey(c.optString("dedupeKeep", DedupeKeep.FIRST.key)).key,
+            // v1.3.5 修复：整串合法才保留；之前先 take(10)，"2026-09-01xyz" 会被截成合法日期误当过滤条件
+            afterDate = Formats.strictDateOrEmpty(c.optString("afterDate", "")),
+            beforeDate = Formats.strictDateOrEmpty(c.optString("beforeDate", "")),
         )
     }
 
@@ -312,6 +335,20 @@ object GrabServer {
         sj.put("currentFolder", s.currentFolder)
         sj.put("elapsedMs", s.elapsedMs)
         sj.put("errors", JSONArray(s.errors.takeLast(10)))
+        // v1.3.4：较上次成功扫描的新增 / 消失 / 大小变化
+        val delta = GrabController.scanDelta
+        if (delta != null) {
+            sj.put(
+                "delta",
+                JSONObject()
+                    .put("available", true)
+                    .put("added", delta.added.size)
+                    .put("removed", delta.removed.size)
+                    .put("changed", delta.changed.size),
+            )
+        } else {
+            sj.put("delta", JSONObject().put("available", false))
+        }
         val byType = JSONObject()
         for ((cat, pair) in ScanEngine.statsByCategory(GrabController.matches)) {
             byType.put(

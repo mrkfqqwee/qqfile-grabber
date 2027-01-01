@@ -40,6 +40,13 @@ import java.util.Locale
  * @param maxScanSeconds 单个群扫描最长秒数（v1.3.0，0 = 不限）：到点后停止扫描该群并记一条提示
  * @param autoExportFailures 下载有失败项时自动把失败清单 CSV 写到保存根目录（v1.3.2，默认关）
  * @param filePrefix 保存文件名前缀（v1.3.2，空 = 不加；支持 `{群名}` 占位）
+ * @param dirTemplate 自定义保存目录模板（v1.3.4；dirLayout = template 时生效，见 [Formats.relativeDirTemplate]）
+ * @param perGroupLimit 每个群最多保留前 N 个命中（v1.3.4，0 = 不限；和全局 maxResults 同时设置时两个上限都生效）
+ * @param verifyMd5 下载完成后校验 MD5（v1.3.4）：群文件条目带 MD5 时，下载到 .part 后核对，不一致删掉残片换下一个源/记失败
+ * @param keywordMode 自定义名称 / 排除词的匹配方式（v1.3.4，见 [NameMatchMode]；wildcard 开启时按通配符）
+ * @param dedupeKeep 去重保留策略（v1.3.4，见 [DedupeKeep]；dedupe = true 时生效）
+ * @param afterDate 只抓该日期（YYYY-MM-DD）当天及以后上传的（v1.3.4，空 = 不限；格式不对按不限制）
+ * @param beforeDate 只抓该日期（YYYY-MM-DD）当天及以前上传的（v1.3.4，空 = 不限；格式不对按不限制）
  */
 data class ScanConfig(
     val groupCode: Long = 0,
@@ -80,7 +87,19 @@ data class ScanConfig(
     // ---- v1.3.2 新增 ----
     val autoExportFailures: Boolean = false,
     val filePrefix: String = "",
+    // ---- v1.3.4 新增 ----
+    val dirTemplate: String = "",
+    val perGroupLimit: Int = 0,
+    val verifyMd5: Boolean = false,
+    val keywordMode: String = NameMatchMode.CONTAINS.key,
+    val dedupeKeep: String = DedupeKeep.FIRST.key,
+    val afterDate: String = "",
+    val beforeDate: String = "",
 ) {
+    private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
+    private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
+    private val beforeDateEndSec: Long? by lazy { Formats.dateEndSec(beforeDate) }
+
     /** 跳过目录关键词拆分后的词列表（小写）。 */
     fun pruneTokens(): List<String> = splitTokens(pruneKeywords)
 
@@ -96,9 +115,21 @@ data class ScanConfig(
         return tk.any { p.contains(it) }
     }
 
-    /** 单个关键词是否命中（v1.1.0：wildcard 开启时支持 * / ? 通配符）。 */
-    private fun tokenHit(nameLower: String, token: String): Boolean =
-        if (wildcard) Wildcard.matches(nameLower, token) else nameLower.contains(token)
+    /**
+     * 单个关键词是否命中：wildcard 开启时支持 * / ? 通配符（v1.1.0）；
+     * 否则按 keywordMode 走 包含 / 开头 / 结尾 / 完全相等（v1.3.4），对自定义名称和排除词都生效。
+     */
+    private fun tokenHit(nameLower: String, token: String): Boolean {
+        if (wildcard) return Wildcard.matches(nameLower, token)
+        return when (matchMode) {
+            NameMatchMode.CONTAINS -> nameLower.contains(token)
+            NameMatchMode.PREFIX -> nameLower.startsWith(token)
+            // 结尾：整个文件名以它结尾，或去掉扩展名后的文件名以它结尾（如「答案」能命中「数学答案.pdf」）
+            NameMatchMode.SUFFIX -> nameLower.endsWith(token) ||
+                nameLower.substringBeforeLast('.', nameLower).endsWith(token)
+            NameMatchMode.EXACT -> nameLower == token
+        }
+    }
 
     /** 自定义名称关键词拆分后的词列表（小写，已去空白/去重）。 */
     fun keywordTokens(): List<String> = splitTokens(keyword)
@@ -177,6 +208,13 @@ data class ScanConfig(
         if (olderThanDays > 0 && entry.uploadTimeSec > 0) {
             val cutoff = nowSec - olderThanDays.toLong() * 86400L
             if (entry.uploadTimeSec >= cutoff) return false
+        }
+        // 5d) 上传日期区间（v1.3.4）：含起止当天；日期格式不对或留空 = 不限制；上传时间缺失时不过滤
+        if (entry.uploadTimeSec > 0) {
+            val a = afterDateStartSec
+            if (a != null && entry.uploadTimeSec < a) return false
+            val b = beforeDateEndSec
+            if (b != null && entry.uploadTimeSec > b) return false
         }
         return true
     }

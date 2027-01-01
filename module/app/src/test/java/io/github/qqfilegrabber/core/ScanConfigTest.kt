@@ -496,4 +496,69 @@ class ScanConfigTest {
         assertTrue(on.autoExportFailures)
         assertEquals("{群名}_", on.filePrefix)
     }
+
+    // ---------- v1.3.4：名称匹配方式 / 上传日期区间 / 新字段默认值 ----------
+
+    @Test
+    fun keywordMode_prefixSuffixExact_onKeywordAndExclude() {
+        val prefix = ScanConfig(keyword = "第", keywordMode = NameMatchMode.PREFIX.key)
+        assertTrue(prefix.matches(entry("第一课.pdf"), now))
+        assertFalse(prefix.matches(entry("我的第一课.pdf"), now))
+        assertEquals("开头", NameMatchMode.labelOf("prefix"))
+
+        val suffix = ScanConfig(keyword = "答案", keywordMode = NameMatchMode.SUFFIX.key)
+        assertTrue(suffix.matches(entry("数学答案.pdf"), now))
+        assertFalse(suffix.matches(entry("答案在开头.pdf"), now))
+        // 排除词同样按 suffix 匹配：只有以「旧版」结尾的才被排除
+        val exSuffix = ScanConfig(keywordMode = NameMatchMode.SUFFIX.key, excludeKeyword = "旧版")
+        assertFalse(exSuffix.matches(entry("资料旧版"), now))
+        assertTrue(exSuffix.matches(entry("旧版资料.pdf"), now))
+        assertFalse(exSuffix.matches(entry("旧版资料旧版.pdf"), now))
+
+        val exact = ScanConfig(keyword = "README", keywordMode = "exact")
+        assertTrue(exact.matches(entry("README"), now))
+        assertFalse(exact.matches(entry("README2"), now))
+        assertFalse(exact.matches(entry("my README"), now))
+
+        // 不认识的 key 退回 includes（contains）老行为
+        val bogus = ScanConfig(keyword = "readme", keywordMode = "bogus")
+        assertTrue(bogus.matches(entry("my README.pdf"), now))
+        // 通配符优先于匹配方式：exact + wildcard 下 a* 仍能命中 abc
+        val wc = ScanConfig(keyword = "a*", keywordMode = NameMatchMode.EXACT.key, wildcard = true)
+        assertTrue(wc.matches(entry("abc.pdf"), now))
+        assertFalse(wc.matches(entry("zabc.pdf"), now))
+        assertEquals(NameMatchMode.CONTAINS, NameMatchMode.fromKey(null))
+        // v1.3.5：JSON 里带首尾空格的 key 也能认
+        assertEquals(NameMatchMode.PREFIX, NameMatchMode.fromKey(" prefix "))
+        assertTrue(NameMatchMode.KEYS.containsAll(listOf("contains", "prefix", "suffix", "exact")))
+    }
+
+    @Test
+    fun dateRange_inclusiveBounds_andInvalidDatesIgnored() {
+        val start = Formats.dateStartSec("2026-09-01")!!
+        val end = Formats.dateEndSec("2026-09-01")!!
+        val cfg = ScanConfig(afterDate = "2026-09-01", beforeDate = "2026-09-01")
+        assertTrue(cfg.matches(entry("a.pdf", uploadTimeSec = start), now))
+        assertTrue(cfg.matches(entry("a.pdf", uploadTimeSec = end), now))
+        assertFalse(cfg.matches(entry("a.pdf", uploadTimeSec = start - 1), now))
+        assertFalse(cfg.matches(entry("a.pdf", uploadTimeSec = end + 1), now))
+        // 只填开始 / 只填结束
+        assertTrue(ScanConfig(afterDate = "2026-09-01").matches(entry("a.pdf", uploadTimeSec = end + 3600), now))
+        assertFalse(ScanConfig(beforeDate = "2026-08-31").matches(entry("a.pdf", uploadTimeSec = start), now))
+        // 格式不对按不限制处理；上传时间缺失（0）也不滤掉
+        assertTrue(ScanConfig(afterDate = "2026-99-99", beforeDate = "bad").matches(entry("a.pdf", uploadTimeSec = 123), now))
+        assertTrue(ScanConfig(afterDate = "2026-09-01", beforeDate = "2026-09-01").matches(entry("a.pdf", uploadTimeSec = 0), now))
+    }
+
+    @Test
+    fun v134Fields_defaultValues() {
+        val cfg = ScanConfig()
+        assertEquals("", cfg.dirTemplate)
+        assertEquals(0, cfg.perGroupLimit)
+        assertFalse(cfg.verifyMd5)
+        assertEquals(NameMatchMode.CONTAINS.key, cfg.keywordMode)
+        assertEquals(DedupeKeep.FIRST.key, cfg.dedupeKeep)
+        assertEquals("", cfg.afterDate)
+        assertEquals("", cfg.beforeDate)
+    }
 }
