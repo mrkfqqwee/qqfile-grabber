@@ -14,6 +14,7 @@ import io.github.qqfilegrabber.core.DuplicateCsv
 import io.github.qqfilegrabber.core.ExtStatsCsv
 import io.github.qqfilegrabber.core.FolderStatsCsv
 import io.github.qqfilegrabber.core.FileSink
+import io.github.qqfilegrabber.core.FilterReport
 import io.github.qqfilegrabber.core.ForceRedownloadSink
 import io.github.qqfilegrabber.core.Formats
 import io.github.qqfilegrabber.core.GroupBatch
@@ -855,6 +856,23 @@ object GrabController {
             val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val path = sink.writeText("已下载清单_$ts.csv", DoneCsv.buildRows(doneRows))
             if (path != null) GrabLog.i("已下载清单已导出：$path（${doneRows.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出当前筛选条件报告 TXT（v1.7.5）：按本次扫描/抓取实际使用的 [lastConfig] 生成可读文本，
+     * 写到 保存根目录/筛选条件_时间.txt；没扫过（还没有 lastConfig）或写盘失败返回 null。
+     * 不依赖当前命中数量，0 条命中也能导出（方便核对为什么没搜到）。
+     */
+    fun exportFilterReport(): String? {
+        val cfg = lastConfig ?: return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val path = sink.writeText("筛选条件_$ts.txt", FilterReport.build(cfg))
+            if (path != null) GrabLog.i("筛选条件报告已导出：$path")
             path
         }.getOrNull()
     }

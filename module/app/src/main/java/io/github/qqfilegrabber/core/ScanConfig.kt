@@ -222,6 +222,15 @@ data class ScanConfig(
     val keywordCaseSensitive: Boolean = false,
     /** 排除词全部命中才排除：true = 排除词 AND，false = 任意一个命中就排除。 */
     val excludeKeywordAll: Boolean = false,
+    // ---- v1.7.5 新增 ----
+    /** 只抓 0 字节空文件（和 skipEmpty 互斥：界面二选一；同时开则没有任何文件能命中）。 */
+    val onlyEmpty: Boolean = false,
+    /** 排除隐藏文件：文件名（去首尾空白）以 . 开头就跳过。 */
+    val skipHidden: Boolean = false,
+    /** 只抓文件名主体（去掉扩展名后）以数字开头的文件（NFKC 开启时全角数字先归一）。 */
+    val nameStartsWithDigit: Boolean = false,
+    /** 路径关键词与上传者关键词是否要求「全部词都命中」才保留（true = AND，false = 任意命中）。 */
+    val pathUploaderAll: Boolean = false,
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
@@ -406,6 +415,9 @@ data class ScanConfig(
 
         // 1b) 跳过 0 字节空文件（v1.2.0）
         if (skipEmpty && entry.size <= 0L) return false
+        // v1.7.5：只抓 0 字节空文件；排除隐藏文件（文件名以 . 开头）
+        if (onlyEmpty && entry.size != 0L) return false
+        if (skipHidden && entry.name.trim().startsWith(".")) return false
         // 1c) 只抓热门文件 / 跳过已失效文件（v1.4.0）；最多下载次数上限（v1.4.2）
         if (minDownloadTimes > 0 && entry.downloadTimes < minDownloadTimes) return false
         if (maxDownloadTimes > 0 && entry.downloadTimes > maxDownloadTimes) return false
@@ -415,6 +427,11 @@ data class ScanConfig(
         // v1.4.7：文件名内容筛选统一用 norm 后的 lower（NFKC 开启时全角点/全角数字/上标数字都归一），
         // 数字按去掉扩展名后的名字主体判断——mp3 / mp4 / 7z 扩展名里的数字不算文件名的数字
         if (nameHasDigit && baseNameWithoutExt(lower).none { it.isDigit() }) return false
+        // v1.7.5：只抓文件名主体以数字开头的（忽略主体开头空白；空主体不算）
+        if (nameStartsWithDigit) {
+            val head = baseNameWithoutExt(lower).trimStart()
+            if (head.isEmpty() || !head[0].isDigit()) return false
+        }
         if (nameHasCjk && !containsCjk(lower)) return false
         // v1.4.6：文件名内容筛选扩展（只抓含英文字母 / 排除含中文 / 排除含数字）
         if (nameHasLetter && !containsLatinLetter(baseNameWithoutExt(lower))) return false
@@ -511,7 +528,9 @@ data class ScanConfig(
         val pk = tokensOf(pathKeyword)
         if (pk.isNotEmpty()) {
             val p = norm(folderPath)
-            if (p.isEmpty() || pk.none { p.contains(it) }) return false
+            if (p.isEmpty()) return false
+            val hit = if (pathUploaderAll) pk.all { p.contains(it) } else pk.any { p.contains(it) }
+            if (!hit) return false
         }
 
         // 5b) 排除路径：所在文件夹路径包含任意一个词 → 排除（根目录 "" 不会命中）
@@ -525,7 +544,8 @@ data class ScanConfig(
         val uk = tokensOf(uploaderKeyword)
         if (uk.isNotEmpty()) {
             val u = norm(entry.uploader)
-            if (uk.none { u.contains(it) }) return false
+            val hit = if (pathUploaderAll) uk.all { u.contains(it) } else uk.any { u.contains(it) }
+            if (!hit) return false
         }
 
         // 6b) 排除上传者：上传人名字包含任意一个词 → 排除

@@ -14,7 +14,7 @@ class PreviewSortTest {
 
     @Test
     fun options_andKeyFallback() {
-        assertEquals(13, PreviewSort.OPTIONS.size) // v1.7.3 新增按扩展名/按文件夹/按群聊
+        assertEquals(14, PreviewSort.OPTIONS.size) // v1.7.5 新增名字短→长
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey(null).key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("").key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("bogus").key)
@@ -200,7 +200,7 @@ class PreviewSortTest {
 
     @Test
     fun v173_optionsAndSortByExtensionFolderGroup_withTieBreakers() {
-        assertEquals(13, PreviewSort.OPTIONS.size)
+        assertEquals(14, PreviewSort.OPTIONS.size)
         assertEquals(PreviewSort.EXT_ASC, PreviewSort.fromKey(" EXT_ASC ").key)
         assertEquals("按扩展名", PreviewSort.fromKey("ext_asc").label)
         assertEquals(PreviewSort.PATH_ASC, PreviewSort.fromKey("PATH_ASC").key)
@@ -269,4 +269,39 @@ class PreviewSortTest {
         )
     }
 
+    // ---------- v1.7.5：名字短→长 ----------
+
+    @Test
+    fun v175_nameLenAsc_byCodePointsWithTieBreakers() {
+        assertEquals(PreviewSort.NAME_LEN_ASC, PreviewSort.fromKey(" NAME_LEN_ASC ").key)
+        assertEquals("名字短→长", PreviewSort.fromKey("name_len_asc").label)
+
+        fun e(id: String, name: String, size: Long = 10) = MatchEntry(
+            fileId = id, name = name, folderPath = "", category = FileCategory.OTHER,
+            size = size, busId = 102,
+        )
+        val list = listOf(
+            e("1", "很长很长的名字.pdf"),
+            e("2", "a.pdf"),
+            e("3", "abcd.pdf"),
+            e("4", "abc.pdf", size = 99),
+            e("5", "abc.pdf", size = 5),
+            e("6", "  abc.pdf"), // trim 后 7 个字，和 abc.pdf 同长
+            e("7", "😀😀.pdf"), // 两个 emoji 各算 1 个码点 → 6 个字
+        )
+        // 码点长度升序：a.pdf(5) < abc.pdf(7) < abc.pdf(7) < "  abc.pdf"(trim 后 7) < 😀😀.pdf(6? 见下) ...
+        // 直接按长度断言更直观：验证首尾和同长排序规则
+        val sorted = PreviewSort.sort(list, PreviewSort.NAME_LEN_ASC)
+        assertEquals("a.pdf", sorted.first().name)
+        assertEquals("很长很长的名字.pdf", sorted.last().name)
+        // 同长度按名字忽略大小写，再按大小升序
+        val sameLen = listOf(e("x", "bbb.pdf", 9), e("y", "AAA.pdf", 3), e("z", "AAA.pdf", 1))
+        assertEquals(listOf("AAA.pdf", "AAA.pdf", "bbb.pdf"), PreviewSort.sort(sameLen, PreviewSort.NAME_LEN_ASC).map { it.name })
+        assertEquals(listOf(1L, 3L, 9L), PreviewSort.sort(sameLen, PreviewSort.NAME_LEN_ASC).map { it.size })
+        // emoji 按码点算 1 个字：😀😀.pdf 是 6 个码点，和 5 个码点的 a.pdf 比排后面，但排在更长的中文名前面
+        val emoji = e("emo", "😀😀.pdf")
+        val order = PreviewSort.sort(list + emoji, PreviewSort.NAME_LEN_ASC).map { it.fileId }
+        assertTrue(order.indexOf("2") < order.indexOf("emo"))
+        assertTrue(order.indexOf("emo") < order.indexOf("1"))
+    }
 }

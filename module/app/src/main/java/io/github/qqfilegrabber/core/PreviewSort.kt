@@ -5,7 +5,8 @@ import java.util.Locale
 
 /**
  * 命中预览排序（v1.5.0；v1.6.0 新增自然顺序；v1.7.0 新增按上传者 / 下载最多；
- * v1.7.1 新增旧到新 / 冷门优先；v1.7.3 新增按扩展名 / 按文件夹 / 按群聊）：
+ * v1.7.1 新增旧到新 / 冷门优先；v1.7.3 新增按扩展名 / 按文件夹 / 按群聊；
+ * v1.7.5 新增名字短→长）：
  * 只改「命中文件预览」列表的展示顺序，不改扫描结果和下载顺序。
  * 空 / 不认识的 key 一律按默认（扫描原顺序）。
  */
@@ -23,6 +24,7 @@ object PreviewSort {
     const val EXT_ASC = "ext_asc"
     const val PATH_ASC = "path_asc"
     const val GROUP_ASC = "group_asc"
+    const val NAME_LEN_ASC = "name_len_asc"
 
     data class Option(val key: String, val label: String)
 
@@ -42,6 +44,8 @@ object PreviewSort {
         Option(EXT_ASC, "按扩展名"),
         Option(PATH_ASC, "按文件夹"),
         Option(GROUP_ASC, "按群聊"),
+        // v1.7.5
+        Option(NAME_LEN_ASC, "名字短→长"),
     )
 
     fun fromKey(raw: String?): Option {
@@ -124,6 +128,15 @@ object PreviewSort {
             GROUP_ASC -> matches.sortedWith(
                 compareBy<MatchEntry> { it.groupName.trim().lowercase(Locale.ROOT).ifEmpty { "\uFFFF" } }
                     .thenBy { it.groupCode }
+                    .thenBy { it.name.lowercase(Locale.ROOT) }
+                    .thenBy { it.size },
+            )
+            // v1.7.5：名字短→长（按文件名的码点数升序，去首尾空白；同长度按名字忽略大小写、再按大小）
+            NAME_LEN_ASC -> matches.sortedWith(
+                compareBy<MatchEntry> {
+                    val n = it.name.trim()
+                    n.codePointCount(0, n.length)
+                }
                     .thenBy { it.name.lowercase(Locale.ROOT) }
                     .thenBy { it.size },
             )

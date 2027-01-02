@@ -8,7 +8,7 @@ import java.util.Locale
 /** 小工具：大小/时间格式化、路径片段清洗。全部是纯 Kotlin，单元测试直接覆盖。 */
 object Formats {
     private val ILLEGAL = Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]")
-    private val TEMPLATE_TOKEN = Regex("\\{(群名|群号|分类|类型|扩展名|上传者|年月|日期|年|月|日|时|大小档|星期|下载次数|MD5前8|md5前8)\\}")
+    private val TEMPLATE_TOKEN = Regex("\\{(群名|群号|分类|类型|扩展名|上传者|年月|日期|年|月|日|时|季度|大小档|星期|下载次数|MD5前8|md5前8)\\}")
 
     /**
      * v1.4.9 修复：按长度截断时不要从中间劈开 emoji 等代理对（UTF-16 两个 char），
@@ -146,6 +146,11 @@ object Formats {
                 val ext = FileClassifier.extensionOf(effName).lowercase(Locale.ROOT).ifEmpty { "无后缀" }
                 "$group/${pathSegment(ext, "无后缀")}/${monthOf(uploadTimeSec)}"
             }
+            // v1.7.5：按类型 + 扩展名（<类型>/<扩展名小写或 无后缀>；NFKC 时全角点/全角字母先归一）
+            DirLayout.TYPE_EXT -> {
+                val ext = FileClassifier.extensionOf(effName).lowercase(Locale.ROOT).ifEmpty { "无后缀" }
+                "$group/${pathSegment(category.label, "其他")}/${pathSegment(ext, "无后缀")}"
+            }
             DirLayout.FLAT -> group
             DirLayout.TEMPLATE -> relativeDirTemplate(
                 groupName, groupCode, category, uploader, uploadTimeSec, effName, sizeBytes, dirTemplate,
@@ -196,6 +201,7 @@ object Formats {
                 "月" -> pathSegment(monthNumOf(uploadTimeSec), "未知时间")
                 "日" -> pathSegment(dayOf(uploadTimeSec), "未知时间")
                 "时" -> pathSegment(hourOf(uploadTimeSec), "未知时间")
+                "季度" -> pathSegment(quarterOf(uploadTimeSec), "未知时间")
                 "大小档" -> pathSegment(sizeBucket(sizeBytes), "其他")
                 "星期" -> pathSegment(weekdayOf(uploadTimeSec), "未知时间")
                 "下载次数" -> downloadTimes.coerceAtLeast(0).toString()
@@ -267,7 +273,7 @@ object Formats {
     }
 
     /** v1.4.0 保存文件名模板不认识的原样保留；v1.4.9 起匹配这 12 个占位符；v1.5.0 起再新增 {星期} {下载次数} {MD5前8}。 */
-    private val NAME_TEMPLATE_TOKEN = Regex("\\{(原名|基名|扩展名|群名|群号|上传者|日期|年|月|日|时|序号|分类|类型|年月|大小档|星期|下载次数|MD5前8|md5前8)\\}")
+    private val NAME_TEMPLATE_TOKEN = Regex("\\{(原名|基名|扩展名|群名|群号|上传者|日期|年|月|日|时|季度|序号|分类|类型|年月|大小档|星期|下载次数|MD5前8|md5前8)\\}")
 
     /**
      * 保存文件名模板（v1.4.0）：按模板给保存的文件重新起名，一次正则替换（占位符替换出来的文字不会被二次展开）。
@@ -315,6 +321,7 @@ object Formats {
             "月" to monthNumOf(uploadTimeSec),
             "日" to dayOf(uploadTimeSec),
             "时" to hourOf(uploadTimeSec),
+            "季度" to quarterOf(uploadTimeSec),
             "序号" to index.coerceAtLeast(1).toString(),
             "分类" to (category?.label ?: "其他"),
             "类型" to (category?.label ?: "其他"),
@@ -343,6 +350,15 @@ object Formats {
     fun monthNumOf(uploadTimeSec: Long): String {
         val d = dateOf(uploadTimeSec)
         return if (d == "未知时间") d else d.substring(5, 7)
+    }
+
+    /** v1.7.5：上传时间 → 季度 Q1~Q4（按本地时区上传月份，和 {月} 同一口径）；缺失/失败返回「未知时间」。 */
+    fun quarterOf(uploadTimeSec: Long): String {
+        val m = monthOf(uploadTimeSec)
+        if (m == "未知时间" || m.length < 7) return "未知时间"
+        val month = m.substring(5, 7).toIntOrNull() ?: return "未知时间"
+        if (month !in 1..12) return "未知时间"
+        return "Q${(month - 1) / 3 + 1}"
     }
 
     /** v1.7.3：上传时间 → 两位日期（01~31）；缺失/失败返回「未知时间」。 */

@@ -1,0 +1,127 @@
+package io.github.qqfilegrabber.core
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FilterReportTest {
+
+    @Test
+    fun defaultConfig_saysNoExtraFilters_andListsScope() {
+        val txt = FilterReport.build(ScanConfig(groupCode = 1057540028L, groupName = "学习群"))
+        assertTrue(txt.contains("QQ群文件抓取器 · 筛选条件报告"))
+        assertTrue(txt.contains("目标：群号 1057540028（学习群）"))
+        assertTrue(txt.contains("递归子文件夹：是"))
+        assertTrue(txt.contains("文件类型：全部类型"))
+        assertTrue(txt.contains("没有附加筛选条件"))
+        assertTrue(txt.contains("v1.7.5"))
+        // 默认设置里不该误报条件
+        assertFalse(txt.contains("已启用筛选条件"))
+        assertFalse(txt.contains("下载与保存设置"))
+    }
+
+    @Test
+    fun activeFilters_areListedWithModeAndValues() {
+        val cfg = ScanConfig(
+            groupCode = 123456L,
+            types = setOf(FileCategory.DOC, FileCategory.IMAGE),
+            customExts = setOf("pdf", "_v2"),
+            noExt = true,
+            excludeExts = setOf("png"),
+            keyword = "讲义 笔记",
+            keywordAll = true,
+            wildcard = true,
+            keywordCaseSensitive = true,
+            keywordBaseNameOnly = true,
+            excludeKeyword = "草稿 备份",
+            excludeKeywordAll = true,
+            pathKeyword = "资料 2024",
+            uploaderKeyword = "张三 老师",
+            pathUploaderAll = true,
+            excludePathKeyword = "旧版",
+            excludeUploaderKeyword = "机器人",
+            skipHidden = true,
+            onlyEmpty = true,
+            nameStartsWithDigit = true,
+            nameHasDigit = true,
+            minSizeBytes = 1024L,
+            maxDownloadTimes = 5,
+            minDownloadTimes = 1,
+            excludeMinNameLen = 3,
+            excludeMaxNameLen = 20,
+            uploadHourStart = 8,
+            uploadHourEnd = 22,
+            uploadWeekdays = "1-5",
+            excludeAfterDate = "2026-01-01",
+            excludeBeforeDate = "2026-12-31",
+            pruneKeywords = "广告 临时",
+            duplicatesOnly = true,
+            duplicatesByMd5 = true,
+            maxResults = 100,
+            perGroupLimit = 20,
+            sortMode = "size_desc",
+            dedupe = true,
+            dedupeKeep = DedupeKeep.LARGEST.key,
+            nfkc = true,
+            dirLayout = DirLayout.TYPE_EXT.key,
+            fileNameTemplate = "{季度}_{原名}",
+            wifiOnly = true,
+            autoRetry = 2,
+        )
+        val txt = FilterReport.build(cfg)
+        assertTrue(txt.contains("文件类型：文档、图片"))
+        assertTrue(txt.contains("自定义后缀：pdf, _v2"))
+        assertTrue(txt.contains("空白后缀（无扩展名）：是"))
+        assertTrue(txt.contains("排除后缀：png"))
+        assertTrue(txt.contains("自定义名称关键词：讲义 笔记（匹配方式：包含；全部词都命中；通配符 * / ?：开；区分大小写；只匹配去掉扩展名的名字主体）"))
+        assertTrue(txt.contains("排除词：草稿 备份（全部排除词都命中才排除"))
+        assertTrue(txt.contains("路径关键词：资料 2024（全部词都命中）"))
+        assertTrue(txt.contains("上传者关键词：张三 老师（全部词都命中）"))
+        assertTrue(txt.contains("排除路径关键词：旧版"))
+        assertTrue(txt.contains("排除上传者关键词：机器人"))
+        assertTrue(txt.contains("排除隐藏文件：是"))
+        assertTrue(txt.contains("只抓 0 字节空文件：是"))
+        assertTrue(txt.contains("只抓文件名主体以数字开头：是"))
+        assertTrue(txt.contains("最小体积：1024 字节"))
+        assertTrue(txt.contains("最少下载次数：1"))
+        assertTrue(txt.contains("最多下载次数：5"))
+        assertTrue(txt.contains("排除文件名长度：>= 3 且 <= 20 字的文件"))
+        assertTrue(txt.contains("上传时段（北京时间）：08:00 ~ 22:00"))
+        assertTrue(txt.contains("上传星期：1-5"))
+        assertTrue(txt.contains("排除上传日期起：2026-01-01"))
+        assertTrue(txt.contains("只抓重复文件：是（按 MD5 归组）"))
+        assertTrue(txt.contains("最多抓取文件数：100"))
+        assertTrue(txt.contains("每群最多抓取：20"))
+        assertTrue(txt.contains("下载顺序：大到小"))
+        assertTrue(txt.contains("去重：开（保留策略：留最大的）"))
+        assertTrue(txt.contains("全半角归一化（NFKC）：开"))
+        assertTrue(txt.contains("保存目录结构：按类型+扩展名"))
+        assertTrue(txt.contains("保存文件名模板：{季度}_{原名}"))
+        assertTrue(txt.contains("仅 Wi-Fi 时下载：是"))
+        assertTrue(txt.contains("失败自动重试轮数：2"))
+        // 没开的开关不列入
+        assertFalse(txt.contains("只抓文件名含中文"))
+        assertFalse(txt.contains("强制重新下载"))
+    }
+
+    @Test
+    fun singleTokenKeyword_ignoresAllAndSingleTokenPathAny() {
+        val txt = FilterReport.build(
+            ScanConfig(
+                groupCode = 987654L,
+                types = emptySet(),
+                keyword = "讲义",
+                pathKeyword = "资料",
+                uploaderKeyword = "张三",
+                pathUploaderAll = false,
+            ),
+        )
+        assertTrue(txt.contains("文件类型：不限（不按文件类型过滤）"))
+        assertTrue(txt.contains("任意一个词命中"))
+        assertTrue(txt.contains("路径关键词：资料（任意一个词命中）"))
+        assertTrue(txt.contains("上传者关键词：张三（任意一个词命中）"))
+        // 没有关键词时单独勾「全部命中」不应被算成一条筛选条件
+        val noKw = FilterReport.build(ScanConfig(pathUploaderAll = true, types = emptySet()))
+        assertTrue(noKw.contains("没有附加筛选条件"))
+    }
+}

@@ -257,6 +257,11 @@ class MainActivity : Activity() {
     private lateinit var cbStrictExtMatch: CheckBox
     private lateinit var cbKeywordCaseSensitive: CheckBox
     private lateinit var cbExcludeKeywordAll: CheckBox
+    // ---- v1.7.5 新增控件 ----
+    private lateinit var cbOnlyEmpty: CheckBox
+    private lateinit var cbSkipHidden: CheckBox
+    private lateinit var cbNameStartsWithDigit: CheckBox
+    private lateinit var cbPathUploaderAll: CheckBox
     private var previewLimit: Int = PreviewLimit.DEFAULT
     private val previewLimitButtons = LinkedHashMap<Int, Button>()
     private lateinit var filePrefixFavRow: LinearLayout
@@ -432,6 +437,20 @@ class MainActivity : Activity() {
             btnGroupSort.text = groupSortButtonText()
             applyGroupFilter()
             toast("群列表排序已设为：${next.label}")
+        }
+        // v1.7.5：复制当前已勾选的群号（逗号分隔，可直接粘贴回上面的群号输入框）
+        val rowGroupCopy = row(c1)
+        val btnCopyGroupCodes = button(rowGroupCopy, "复制已选群号", primary = false)
+        btnCopyGroupCodes.setOnClickListener {
+            val text = GroupInput.formatCodes(groupChecked)
+            if (text.isEmpty()) {
+                toast("还没有勾选群：先在上面列表勾一个或多个群，或手动输入群号添加")
+                return@setOnClickListener
+            }
+            getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
+                ClipData.newPlainText("已选群号", text),
+            )
+            toast("已复制 ${text.split(',').size} 个群号，可直接粘贴到群号输入框")
         }
 
         groupScroll = ScrollView(this).apply {
@@ -825,6 +844,14 @@ class MainActivity : Activity() {
         // v1.6.0：排除路径正则（路径命中就排除）
         etExcludePathRegex = edit(c3, "排除路径正则：所在文件夹完整路径匹配这个正则就不要（忽略大小写，空 = 不排除；如 旧版|备份）", InputType.TYPE_CLASS_TEXT)
         etUploader = edit(c3, "上传者关键词：只抓上传人名字包含这些词的（空 = 不限）", InputType.TYPE_CLASS_TEXT)
+        // v1.7.5：路径 / 上传者关键词多词全部命中（默认任意一个命中即可）
+        cbPathUploaderAll = CheckBox(this).apply {
+            text = "路径 / 上传者关键词：多个词全部命中才保留（不勾 = 任意一个词命中即可；同时作用于上面的路径关键词和上传者关键词）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbPathUploaderAll)
         // v1.4.0：常用上传者（和常用关键词一样的用法，作用于上面的上传者框）
         c3.addView(TextView(this).apply {
             text = "常用上传者（点一下直接填进上面的上传者框；长按某个删除；最多 ${UploaderFavorites.MAX_COUNT} 个）"
@@ -1092,6 +1119,22 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c3.addView(cbSkipEmpty)
+        // v1.7.5：只抓 0 字节空文件（和上面的「跳过 0 字节空文件」互斥）
+        cbOnlyEmpty = CheckBox(this).apply {
+            text = "只抓 0 字节空文件（群里那种 0 字节占位空文件才要；和上面「跳过 0 字节空文件」互斥）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbOnlyEmpty)
+        cbSkipEmpty.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbOnlyEmpty.isChecked) cbOnlyEmpty.isChecked = false
+        }
+        cbOnlyEmpty.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbSkipEmpty.isChecked) cbSkipEmpty.isChecked = false
+        }
         // v1.4.0：只抓热门文件（下载次数 >= N）+ v1.4.2：最多下载次数上限（<= N）
         val rowHot = row(c3)
         etMinDownloadTimes = edit(rowHot, "只抓下载次数 ≥ N 的热门文件（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
@@ -1128,6 +1171,14 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c3.addView(cbSkipDead)
+        // v1.7.5：排除隐藏文件（文件名以 . 开头）
+        cbSkipHidden = CheckBox(this).apply {
+            text = "排除隐藏文件（文件名以 . 开头的不要，如 .gitignore、.nomedia；文件夹里的其他文件不受影响）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbSkipHidden)
         cbOnlyNew = CheckBox(this).apply {
             text = "只抓还没下载过的新文件（预览/统计/下载都只算本地还没有的；勾「强制重新下载」时不生效）"
             textSize = 13.5f
@@ -1181,6 +1232,14 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c3.addView(cbNameHasDigit)
+        // v1.7.5：只抓文件名主体以数字开头的（去掉扩展名后；忽略主体开头空白）
+        cbNameStartsWithDigit = CheckBox(this).apply {
+            text = "只抓文件名主体以数字开头的（去掉扩展名后看第一个字符，如 01_讲义.pdf、2027 期末.docx；「第1课」这种数字在中间的不算；和「排除文件名含数字」互斥）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbNameStartsWithDigit)
         cbNameHasCjk = CheckBox(this).apply {
             text = "只抓文件名含中文的（文件名里没有汉字的不要，过滤纯英文/数字命名资料）"
             textSize = 13.5f
@@ -1225,7 +1284,15 @@ class MainActivity : Activity() {
         }
         cbExcludeNameDigit.setOnCheckedChangeListener { _, checked ->
             if (applyingDraft) return@setOnCheckedChangeListener
-            if (checked && cbNameHasDigit.isChecked) cbNameHasDigit.isChecked = false
+            if (checked) {
+                if (cbNameHasDigit.isChecked) cbNameHasDigit.isChecked = false
+                if (cbNameStartsWithDigit.isChecked) cbNameStartsWithDigit.isChecked = false
+            }
+        }
+        // v1.7.5：只抓文件名主体以数字开头，同样和「排除文件名含数字」互斥
+        cbNameStartsWithDigit.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbExcludeNameDigit.isChecked) cbExcludeNameDigit.isChecked = false
         }
         cbNameHasCjk.setOnCheckedChangeListener { _, checked ->
             if (applyingDraft) return@setOnCheckedChangeListener
@@ -1345,7 +1412,7 @@ class MainActivity : Activity() {
         rebuildFavPrefixChips()
         // v1.4.0：保存文件名模板（支持占位符，一次替换不二次展开）
         c4.addView(TextView(this).apply {
-            text = "保存文件名模板（可选：给保存的每个文件重新起名；支持 {原名} {基名} {扩展名} {群名} {群号} {上传者} {日期} {年} {月} {日} {时} {序号} {分类} {年月} {大小档} {星期} {下载次数} {MD5前8}（{月}/{日}/{时} 两位补零，{时} 北京时间）；模板里没写 {原名} / {扩展名} 时自动补原扩展名；如 {日期}_{上传者}_{原名} 或 {年月}_{分类}_{序号}_{基名}；留空 = 用原文件名；上面的文件名前缀会加在模板结果最前面）"
+            text = "保存文件名模板（可选：给保存的每个文件重新起名；支持 {原名} {基名} {扩展名} {群名} {群号} {上传者} {日期} {年} {月} {日} {时} {季度} {序号} {分类} {年月} {大小档} {星期} {下载次数} {MD5前8}（{月}/{日}/{时} 两位补零，{时} 北京时间，{季度} = Q1~Q4）；模板里没写 {原名} / {扩展名} 时自动补原扩展名；如 {日期}_{上传者}_{原名} 或 {年月}_{分类}_{序号}_{基名}；留空 = 用原文件名；上面的文件名前缀会加在模板结果最前面）"
             textSize = 12f
             setTextColor(getColor(R.color.text_secondary))
             setPadding(0, dp(4), 0, dp(2))
@@ -1397,7 +1464,7 @@ class MainActivity : Activity() {
         }
         // v1.3.4：自定义目录模板（保存目录结构选「自定义目录」时生效）
         c4.addView(TextView(this).apply {
-            text = "自定义目录模板（上面选「自定义目录」时生效）：用 / 分多级，支持 {群名} {群号} {分类} {扩展名} {上传者} {年月} {日期} {年} {月} {日} {时} {大小档} {星期} {下载次数} {MD5前8}（{月}/{日}/{时} 两位补零，{时} 北京时间）；例如 {分类}/{年月} 或 资料/{上传者}；留空 = 按类型分目录"
+            text = "自定义目录模板（上面选「自定义目录」时生效）：用 / 分多级，支持 {群名} {群号} {分类} {扩展名} {上传者} {年月} {日期} {年} {月} {日} {时} {季度} {大小档} {星期} {下载次数} {MD5前8}（{月}/{日}/{时} 两位补零，{时} 北京时间，{季度} = Q1~Q4）；例如 {分类}/{年月} 或 资料/{上传者}；留空 = 按类型分目录"
             textSize = 12f
             setTextColor(getColor(R.color.text_secondary))
             setPadding(0, dp(4), 0, dp(2))
@@ -1664,11 +1731,15 @@ class MainActivity : Activity() {
         val rowTools14 = row(c4)
         val btnExportDoneCsv = button(rowTools14, "导出已下载清单 CSV", primary = false)
         btnExportDoneCsv.setOnClickListener { exportDoneCsv() }
+        // v1.7.5：导出当前筛选条件报告 TXT（0 条命中也能导出，方便核对为什么没搜到）
+        val rowTools15 = row(c4)
+        val btnExportFilterReport = button(rowTools15, "导出筛选条件报告 TXT", primary = false)
+        btnExportFilterReport.setOnClickListener { exportFilterReport() }
 
         // ---- 5. 命中预览 ----
         val c5 = card(root, "5. 命中文件预览（条数可选 100/200/500/1000）")
         // v1.4.9：预览关键词筛选（文件名 / 文件夹 / 上传者 / 群名 / 群号，多词空格分隔需全部命中）
-        etPreviewQuery = edit(c5, "预览搜索：文件名 / 文件夹 / 上传者 / 群名（多词空格分隔，空 = 全部）", InputType.TYPE_CLASS_TEXT)
+        etPreviewQuery = edit(c5, "预览搜索：文件名 / 文件夹 / 上传者 / 群名（多词空格分隔全部命中；前面加 - 表示排除，如 pdf -答案；空 = 全部）", InputType.TYPE_CLASS_TEXT)
         etPreviewQuery.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -1996,6 +2067,11 @@ class MainActivity : Activity() {
             strictExtMatch = cbStrictExtMatch.isChecked,
             keywordCaseSensitive = cbKeywordCaseSensitive.isChecked,
             excludeKeywordAll = cbExcludeKeywordAll.isChecked,
+            // v1.7.5 新字段
+            onlyEmpty = cbOnlyEmpty.isChecked,
+            skipHidden = cbSkipHidden.isChecked,
+            nameStartsWithDigit = cbNameStartsWithDigit.isChecked,
+            pathUploaderAll = cbPathUploaderAll.isChecked,
         )
     }
 
@@ -2127,6 +2203,11 @@ class MainActivity : Activity() {
         cbStrictExtMatch.isChecked = d.strictExtMatch
         cbKeywordCaseSensitive.isChecked = d.keywordCaseSensitive
         cbExcludeKeywordAll.isChecked = d.excludeKeywordAll
+        // v1.7.5 新字段
+        cbOnlyEmpty.isChecked = d.onlyEmpty
+        cbSkipHidden.isChecked = d.skipHidden
+        cbNameStartsWithDigit.isChecked = d.nameStartsWithDigit
+        cbPathUploaderAll.isChecked = d.pathUploaderAll
         } finally {
             applyingDraft = false
         }
@@ -2135,10 +2216,13 @@ class MainActivity : Activity() {
         if (cbNoExt.isChecked && cbExcludeNoExt.isChecked) cbNoExt.isChecked = false
         if (cbNameHasCjk.isChecked && cbExcludeNameCjk.isChecked) cbNameHasCjk.isChecked = false
         if (cbNameHasDigit.isChecked && cbExcludeNameDigit.isChecked) cbNameHasDigit.isChecked = false
+        if (cbNameStartsWithDigit.isChecked && cbExcludeNameDigit.isChecked) cbNameStartsWithDigit.isChecked = false
         if (cbNameHasLetter.isChecked && cbExcludeNameLetter.isChecked) cbNameHasLetter.isChecked = false
         if (cbDuplicatesByMd5.isChecked && !cbDuplicatesOnly.isChecked) cbDuplicatesOnly.isChecked = true
         // v1.6.0：跳过时间未知 / 只抓时间未知互斥（老预设两者同时为 true 时优先跳过未知）
         if (cbSkipUnknownTime.isChecked && cbOnlyUnknownTime.isChecked) cbOnlyUnknownTime.isChecked = false
+        // v1.7.5：跳过空文件 / 只抓空文件互斥（老草稿同时为 true 时优先跳过空文件）
+        if (cbSkipEmpty.isChecked && cbOnlyEmpty.isChecked) cbOnlyEmpty.isChecked = false
         refreshSortButtons()
         refreshDirLayoutButtons()
         refreshConcurrencyButtons()
@@ -4101,7 +4185,8 @@ class MainActivity : Activity() {
             excludeAfterRaw.isNotEmpty() || excludeBeforeRaw.isNotEmpty() ||
             excludeHourStart >= 0 || excludeHourEnd >= 0 ||
             excludeMinNameLen > 0 || excludeMaxNameLen > 0 ||
-            cbSkipEmpty.isChecked || cbSkipDead.isChecked || cbExcludeNoExt.isChecked ||
+            cbSkipEmpty.isChecked || cbOnlyEmpty.isChecked || cbSkipDead.isChecked || cbSkipHidden.isChecked || cbExcludeNoExt.isChecked ||
+            cbNameStartsWithDigit.isChecked ||
             cbOnlyNew.isChecked || cbOnlyAdded.isChecked ||
             cbDuplicatesOnly.isChecked || cbDuplicatesByMd5.isChecked || cbRequireMd5.isChecked ||
             cbNameHasDigit.isChecked || cbNameHasCjk.isChecked || cbNameHasLetter.isChecked ||
@@ -4236,6 +4321,11 @@ class MainActivity : Activity() {
             put("strictExtMatch", cbStrictExtMatch.isChecked)
             put("keywordCaseSensitive", cbKeywordCaseSensitive.isChecked)
             put("excludeKeywordAll", cbExcludeKeywordAll.isChecked)
+            // v1.7.5 新增
+            put("onlyEmpty", cbOnlyEmpty.isChecked)
+            put("skipHidden", cbSkipHidden.isChecked)
+            put("nameStartsWithDigit", cbNameStartsWithDigit.isChecked)
+            put("pathUploaderAll", cbPathUploaderAll.isChecked)
         }
     }
 
@@ -4374,6 +4464,14 @@ class MainActivity : Activity() {
     private fun exportDoneCsv() {
         asyncCall(JSONObject().put("cmd", "exportDoneCsv"), 8000) { r ->
             if (r != null && r.optBoolean("ok")) toast("已下载清单已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.5：导出当前筛选条件报告 TXT（按本次扫描实际使用的条件生成，0 条命中也能导）。 */
+    private fun exportFilterReport() {
+        asyncCall(JSONObject().put("cmd", "exportFilterReport"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("筛选条件报告已导出：${r.optString("path")}")
             else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }

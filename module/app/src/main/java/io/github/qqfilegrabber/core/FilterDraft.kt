@@ -117,6 +117,11 @@ data class FilterDraft(
     val strictExtMatch: Boolean = false,
     val keywordCaseSensitive: Boolean = false,
     val excludeKeywordAll: Boolean = false,
+    // ---- v1.7.5 新增 ----
+    val onlyEmpty: Boolean = false,
+    val skipHidden: Boolean = false,
+    val nameStartsWithDigit: Boolean = false,
+    val pathUploaderAll: Boolean = false,
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -219,6 +224,11 @@ data class FilterDraft(
         append("strictExtMatch=").append(strictExtMatch).append('\n')
         append("keywordCaseSensitive=").append(keywordCaseSensitive).append('\n')
         append("excludeKeywordAll=").append(excludeKeywordAll).append('\n')
+        // v1.7.5
+        append("onlyEmpty=").append(onlyEmpty).append('\n')
+        append("skipHidden=").append(skipHidden).append('\n')
+        append("nameStartsWithDigit=").append(nameStartsWithDigit).append('\n')
+        append("pathUploaderAll=").append(pathUploaderAll).append('\n')
     }
 
     companion object {
@@ -332,6 +342,10 @@ data class FilterDraft(
                     "strictExtMatch" -> d.copy(strictExtMatch = v.toBoolean())
                     "keywordCaseSensitive" -> d.copy(keywordCaseSensitive = v.toBoolean())
                     "excludeKeywordAll" -> d.copy(excludeKeywordAll = v.toBoolean())
+                    "onlyEmpty" -> d.copy(onlyEmpty = v.toBoolean())
+                    "skipHidden" -> d.copy(skipHidden = v.toBoolean())
+                    "nameStartsWithDigit" -> d.copy(nameStartsWithDigit = v.toBoolean())
+                    "pathUploaderAll" -> d.copy(pathUploaderAll = v.toBoolean())
                     else -> d
                 }
             }

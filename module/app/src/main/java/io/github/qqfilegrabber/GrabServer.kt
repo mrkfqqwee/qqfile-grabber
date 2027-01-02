@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.7.4"
+    const val VERSION = "1.7.5"
 
     private val started = AtomicBoolean(false)
 
@@ -185,6 +185,12 @@ object GrabServer {
             val path = GrabController.exportDoneCsv()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("没有已下载的命中文件，或写不进保存目录")
+        }
+        // v1.7.5：导出当前筛选条件报告 TXT（0 条命中也能导出，方便核对为什么没搜到）
+        "exportFilterReport" -> {
+            val path = GrabController.exportFilterReport()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("还没有扫描/抓取记录（先扫描一次），或写不进保存目录")
         }
         "exportFolderStats" -> {
             val path = GrabController.exportFolderStatsCsv()
@@ -474,6 +480,11 @@ object GrabServer {
             strictExtMatch = c.optBoolean("strictExtMatch", false),
             keywordCaseSensitive = c.optBoolean("keywordCaseSensitive", false),
             excludeKeywordAll = c.optBoolean("excludeKeywordAll", false),
+            // ---- v1.7.5 新增 ----
+            onlyEmpty = c.optBoolean("onlyEmpty", false),
+            skipHidden = c.optBoolean("skipHidden", false),
+            nameStartsWithDigit = c.optBoolean("nameStartsWithDigit", false),
+            pathUploaderAll = c.optBoolean("pathUploaderAll", false),
         )
     }
 

@@ -603,5 +603,33 @@ class FilterDraftTest {
         assertTrue(bad.excludeKeywordAll)
     }
 
+// ---------- v1.7.5 新增 4 个字段 ----------
 
+    @Test
+    fun v175Fields_roundTrip_and_oldDraftDefaults() {
+        val d = FilterDraft(
+            onlyEmpty = true,
+            skipHidden = true,
+            nameStartsWithDigit = true,
+            pathUploaderAll = true,
+        )
+        val back = FilterDraft.decode(d.encode())
+        assertEquals(d, back)
+        assertTrue(back.onlyEmpty)
+        assertTrue(back.skipHidden)
+        assertTrue(back.nameStartsWithDigit)
+        assertTrue(back.pathUploaderAll)
+        // 老草稿没有 v1.7.5 的 key 时四个开关都回 false
+        val old = FilterDraft.decode("types=doc\nexcludeKeywordAll=true\n")
+        assertFalse(old.onlyEmpty)
+        assertFalse(old.skipHidden)
+        assertFalse(old.nameStartsWithDigit)
+        assertFalse(old.pathUploaderAll)
+        // 非 true 的布尔值按 false
+        val bad = FilterDraft.decode("onlyEmpty=1\nskipHidden=yes\nnameStartsWithDigit=true\npathUploaderAll=yes\n")
+        assertFalse(bad.onlyEmpty)
+        assertFalse(bad.skipHidden)
+        assertTrue(bad.nameStartsWithDigit)
+        assertFalse(bad.pathUploaderAll)
+    }
 }

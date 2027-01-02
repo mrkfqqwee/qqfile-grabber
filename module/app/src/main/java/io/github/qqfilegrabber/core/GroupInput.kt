@@ -8,6 +8,16 @@ package io.github.qqfilegrabber.core
 object GroupInput {
     const val MAX_BATCH = 200
 
+    /** v1.7.5：把已选群号格式化成一行（默认英文逗号分隔，去重保序、只保留 5~12 位合法群号、最多 MAX_BATCH 个）；可直接粘回「输入群号」框。 */
+    fun formatCodes(codes: Collection<Long>, separator: String = ","): String {
+        val out = LinkedHashSet<Long>()
+        for (c in codes) {
+            if (c in 10000L..999999999999L) out.add(c)
+            if (out.size >= MAX_BATCH) break
+        }
+        return out.joinToString(separator)
+    }
+
     fun parseCodes(raw: String?): List<Long> {
         if (raw.isNullOrBlank()) return emptyList()
         val out = LinkedHashSet<Long>()

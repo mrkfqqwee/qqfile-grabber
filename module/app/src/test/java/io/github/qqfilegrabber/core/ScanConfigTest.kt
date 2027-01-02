@@ -1468,4 +1468,76 @@ class ScanConfigTest {
         assertFalse(combo.matches(entry("期末报告_旧备份.pdf"), now))
         assertFalse(combo.matches(entry("期末报告.pdf").copy(name = "期末总结.pdf"), now))
     }
+
+// ---------- v1.7.5：只抓空文件 / 排除隐藏文件 / 主体数字开头 / 路径上传者全部命中 ----------
+
+    @Test
+    fun v175_onlyEmpty_andSkipHidden() {
+        val only = ScanConfig(onlyEmpty = true)
+        assertTrue(only.matches(entry("empty.txt", size = 0), now))
+        assertFalse(only.matches(entry("tiny.txt", size = 1), now))
+        assertFalse(only.matches(entry("big.txt", size = 100), now))
+        // 和「跳过空文件」同时开（老草稿/手改）没有任何文件能命中；只勾 skipEmpty 正常跳过空文件
+        assertFalse(ScanConfig(onlyEmpty = true, skipEmpty = true).matches(entry("empty.txt", size = 0), now))
+        assertFalse(ScanConfig(skipEmpty = true).matches(entry("empty.txt", size = 0), now))
+        assertTrue(ScanConfig(skipEmpty = true).matches(entry("a.pdf", size = 1), now))
+
+        val hidden = ScanConfig(skipHidden = true)
+        assertFalse(hidden.matches(entry(".gitignore"), now))
+        assertFalse(hidden.matches(entry(".nomedia"), now))
+        assertFalse(hidden.matches(entry(" .hidden.pdf"), now))
+        assertTrue(hidden.matches(entry("a.pdf"), now))
+        assertTrue(hidden.matches(entry("资料/.隐藏/a.pdf"), now)) // 只看文件名，文件夹名不影响
+        assertTrue(ScanConfig(skipHidden = false).matches(entry(".gitignore"), now))
+    }
+
+    @Test
+    fun v175_nameStartsWithDigit_usesBaseBody_andNFKC() {
+        val start = ScanConfig(nameStartsWithDigit = true)
+        assertTrue(start.matches(entry("01_讲义.pdf"), now))
+        assertTrue(start.matches(entry("2027 期末.docx"), now))
+        assertTrue(start.matches(entry("１_笔记.pdf"), now)) // 全角数字也算数字
+        assertTrue(start.matches(entry("  2 课.pdf"), now)) // 主体开头空白忽略
+        assertTrue(start.matches(entry("3.mp3"), now)) // 数字在主体，不是扩展名
+        assertFalse(start.matches(entry("第1课.pdf"), now)) // 数字在中间不算
+        assertFalse(start.matches(entry("讲义2027.pdf"), now))
+        assertFalse(start.matches(entry("mp3"), now)) // 没有数字
+        assertFalse(start.matches(entry("第3课.mp3"), now)) // 扩展名 mp3 里的数字不算
+        // 和排除文件名含数字同时开（老草稿）会被排除；单独排除含数字照旧
+        assertFalse(ScanConfig(nameStartsWithDigit = true, excludeNameDigit = true).matches(entry("01.pdf"), now))
+        assertFalse(ScanConfig(excludeNameDigit = true).matches(entry("01.pdf"), now))
+        assertTrue(ScanConfig(excludeNameDigit = true).matches(entry("课程.pdf"), now))
+    }
+
+    @Test
+    fun v175_pathUploaderAll_requiresAllTokens_forPathAndUploaderOnly() {
+        val pathAll = ScanConfig(pathKeyword = "资料 2024", pathUploaderAll = true)
+        assertTrue(pathAll.matches(entry("a.pdf"), now, folderPath = "/资料/2024"))
+        assertFalse(pathAll.matches(entry("a.pdf"), now, folderPath = "/资料"))
+        assertFalse(pathAll.matches(entry("a.pdf"), now, folderPath = "/2024"))
+        assertFalse(pathAll.matches(entry("a.pdf"), now, folderPath = ""))
+        // 默认（关）还是任意一个词命中即可
+        val pathAny = ScanConfig(pathKeyword = "资料 2024")
+        assertTrue(pathAny.matches(entry("a.pdf"), now, folderPath = "/资料"))
+        assertTrue(pathAny.matches(entry("a.pdf"), now, folderPath = "/2024"))
+        assertFalse(pathAny.matches(entry("a.pdf"), now, folderPath = "/其他"))
+
+        val upAll = ScanConfig(uploaderKeyword = "张三 老师", pathUploaderAll = true)
+        assertTrue(upAll.matches(entry("a.pdf", uploader = "张三老师"), now))
+        assertTrue(upAll.matches(entry("a.pdf", uploader = "老师 张三"), now))
+        assertFalse(upAll.matches(entry("a.pdf", uploader = "张三"), now))
+        assertFalse(upAll.matches(entry("a.pdf", uploader = "老师"), now))
+        assertTrue(ScanConfig(uploaderKeyword = "张三 老师").matches(entry("a.pdf", uploader = "张三"), now))
+
+        // 路径和上传者同时设关键词时两边都要全部命中
+        val both = ScanConfig(pathKeyword = "资料 2024", uploaderKeyword = "张三 老师", pathUploaderAll = true)
+        assertTrue(both.matches(entry("a.pdf", uploader = "张三老师"), now, folderPath = "/资料/2024"))
+        assertFalse(both.matches(entry("a.pdf", uploader = "张三"), now, folderPath = "/资料/2024"))
+        assertFalse(both.matches(entry("a.pdf", uploader = "张三老师"), now, folderPath = "/资料/2025"))
+        // 只影响路径/上传者关键词，不改变自定义名称关键词的「任意命中」语义
+        val kwOnly = ScanConfig(keyword = "数学 英语", pathUploaderAll = true)
+        assertTrue(kwOnly.matches(entry("数学.pdf"), now))
+        assertTrue(kwOnly.matches(entry("英语.pdf"), now))
+        assertFalse(kwOnly.matches(entry("语文.pdf"), now))
+    }
 }

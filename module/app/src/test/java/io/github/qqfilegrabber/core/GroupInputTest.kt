@@ -48,4 +48,19 @@ class GroupInputTest {
         assertTrue(out.first() == 100001L)
         assertEquals(200, GroupInput.MAX_BATCH)
     }
+
+@Test
+    fun v175_formatCodes_roundTripsAndFiltersInvalid() {
+        // 去重保序、只保留 5~12 位合法群号，默认逗号分隔；粘回 parseCodes 能还原
+        val codes = listOf(1057540028L, 12345L, 1057540028L, 0L, 1234L, 1234567890123L, 654321L)
+        val text = GroupInput.formatCodes(codes)
+        assertEquals("1057540028,12345,654321", text)
+        assertEquals(listOf(1057540028L, 12345L, 654321L), GroupInput.parseCodes(text))
+        // 空集合返回空串；自定义分隔符也生效
+        assertEquals("", GroupInput.formatCodes(emptyList()))
+        assertEquals("1057540028 654321", GroupInput.formatCodes(listOf(1057540028L, 654321L), " "))
+        // 最多保留 MAX_BATCH 个
+        val many = (1..(GroupInput.MAX_BATCH + 10)).map { 100000L + it }
+        assertEquals(GroupInput.MAX_BATCH, GroupInput.formatCodes(many).split(',').size)
+    }
 }

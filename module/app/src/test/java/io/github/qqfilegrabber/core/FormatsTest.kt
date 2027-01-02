@@ -599,7 +599,7 @@ class FormatsTest {
         assertTrue(DirLayout.KEYS.contains("weekday"))
         assertEquals(DirLayout.WEEKDAY, DirLayout.fromKey("weekday"))
         assertEquals("按上传星期", DirLayout.labelOf("weekday"))
-        assertEquals(13, DirLayout.KEYS.size) // v1.7.3 新增按扩展名+年月
+        assertEquals(14, DirLayout.KEYS.size) // v1.7.5 新增按类型+扩展名
         // 1700000000 = 北京时间 2023-11-15 14:13:20，周三
         assertEquals("周三", Formats.weekdayOf(1700000000L))
         assertEquals(
@@ -656,7 +656,7 @@ class FormatsTest {
     @Test
     fun v173_dirLayout_extMonth_withNfkcAndUnknownTime() {
         assertTrue(DirLayout.KEYS.contains("ext_month"))
-        assertEquals(13, DirLayout.KEYS.size)
+        assertEquals(14, DirLayout.KEYS.size)
         assertEquals(DirLayout.EXT_MONTH, DirLayout.fromKey("ext_month"))
         assertEquals("按扩展名+年月", DirLayout.labelOf("ext_month"))
         val t = 1700000000L
@@ -729,6 +729,66 @@ class FormatsTest {
         assertEquals(
             "学习群_123456/${d.take(4)}/$d",
             Formats.relativeDirTemplate("学习群", 123456, FileCategory.DOC, uploadTimeSec = t9, template = "{年}/{日期}"),
+        )
+    }
+
+    // ---------- v1.7.5：目录结构「按类型+扩展名」 / 模板占位符 {季度} ----------
+
+    @Test
+    fun v175_dirLayout_typeExt_withNfkcAndQuarterPlaceholder() {
+        assertTrue(DirLayout.KEYS.contains("type_ext"))
+        assertEquals(DirLayout.TYPE_EXT, DirLayout.fromKey("type_ext"))
+        assertEquals("按类型+扩展名", DirLayout.labelOf("type_ext"))
+        assertEquals(14, DirLayout.KEYS.size)
+        fun epoch(y: Int, m: Int, d: Int) =
+            java.time.LocalDateTime.of(y, m, d, 10, 0).toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        // 四个季度 + 季度边界（3 月 31 日仍是 Q1，4 月 1 日进入 Q2）
+        assertEquals("Q1", Formats.quarterOf(epoch(2027, 1, 5)))
+        assertEquals("Q1", Formats.quarterOf(epoch(2027, 3, 31)))
+        assertEquals("Q2", Formats.quarterOf(epoch(2027, 4, 1)))
+        assertEquals("Q3", Formats.quarterOf(epoch(2027, 7, 1)))
+        val t = epoch(2027, 10, 20)
+        assertEquals("Q4", Formats.quarterOf(t))
+        assertEquals("未知时间", Formats.quarterOf(0L))
+
+        assertEquals(
+            "学习群_123456/文档/pdf",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.TYPE_EXT, fileName = "讲义.pdf"),
+        )
+        assertEquals(
+            "学习群_123456/文档/无后缀",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.TYPE_EXT, fileName = "README"),
+        )
+        // NFKC 开启时全角点/全角字母归到 pdf，关闭时归无后缀
+        assertEquals(
+            "学习群_123456/文档/pdf",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.TYPE_EXT, fileName = "报告．ＰＤＦ", nfkc = true),
+        )
+        assertEquals(
+            "学习群_123456/文档/无后缀",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.TYPE_EXT, fileName = "报告．ＰＤＦ"),
+        )
+        // {季度} 在目录模板和文件名模板里都生效；缺失为「未知时间」
+        assertEquals(
+            "学习群_123456/Q4/文档",
+            Formats.relativeDirTemplate("学习群", 123456, FileCategory.DOC, uploadTimeSec = t, template = "{季度}/{分类}"),
+        )
+        assertEquals(
+            "Q4_讲义.pdf",
+            Formats.fileNameFromTemplate("{季度}_{原名}", "讲义.pdf", uploadTimeSec = t),
+        )
+        assertEquals(
+            "学习群_123456/未知时间",
+            Formats.relativeDirTemplate("学习群", 123456, FileCategory.DOC, uploadTimeSec = 0L, template = "{季度}"),
+        )
+        assertEquals(
+            "未知时间_讲义.pdf",
+            Formats.fileNameFromTemplate("{季度}_{原名}", "讲义.pdf", uploadTimeSec = 0L),
+        )
+        // 全角大括号也认
+        assertEquals(
+            "学习群_123456/Q4",
+            Formats.relativeDirTemplate("学习群", 123456, FileCategory.DOC, uploadTimeSec = t, template = "｛季度｝"),
         )
     }
 }
