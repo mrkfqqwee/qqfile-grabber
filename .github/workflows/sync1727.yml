@@ -1,0 +1,47 @@
+name: sync1727
+on: push
+permissions:
+  contents: write
+jobs:
+  sync:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download v1.7.27 files
+        run: |
+          set -e
+          curl -fsSL --retry 3 --max-time 180 -o qfg1727.apk 'https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/6b6cea0db2704ed2980087f9a9031821.apk?lk3s=8e244e95&rcl=021798892669637fdbddc070002121aff1b000000000040d5bd78&rrcfp=cb23d0ed&x-expires=1799498426&x-signature=KtutIy6V8QbJ7GFnJ%2B8typkb6OU%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg1727-src.zip 'https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/b4e7d02780d14a1980be786de4fa2fa3.zip?lk3s=8e244e95&rcl=021798892669637fdbddc070002121aff1b000000000040d5bd78&rrcfp=cb23d0ed&x-expires=1799498426&x-signature=uyzZdZKETFpeMFoSlfE1PIOesCo%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg1727-manual.md 'https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/56a47e67d987415b870e9b1ee6027902.md?lk3s=8e244e95&rcl=021798892669637fdbddc070002121aff1b000000000040d5bd78&rrcfp=cb23d0ed&x-expires=1799498426&x-signature=v7YM%2FLLmGDppZ%2BFiR%2Fsat1HqYzE%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg1727-record.md 'https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/4b1ec7facfbb4d4ca489aa6894830abd.md?lk3s=8e244e95&rcl=021798892669637fdbddc070002121aff1b000000000040d5bd78&rrcfp=cb23d0ed&x-expires=1799498426&x-signature=B7oHX%2Bf14J4I1C5ct9Y7lT%2By7r0%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg1727-readme.md 'https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/93f04235d2ac49fbbd589d89915e6176.md?lk3s=8e244e95&rcl=021798892669637fdbddc070002121aff1b000000000040d5bd78&rrcfp=cb23d0ed&x-expires=1799498426&x-signature=6nYGaUN6rh1EldZJ3WZK85LSW18%3D'
+          sha256sum -c <<'SUMS'
+          8c04f1380ec3741c5ecfeac1cff722b93517eeb760ced07ebe9d9890a34fc239  qfg1727.apk
+          5ef1e2d46e911cfadd5f61898aaab36ed317510e1eb877420e308c60d0b3f68c  qfg1727-src.zip
+          a234f4b1786f365a33f0a0b40b93d409207eea20842991397bee788a38ed7d6e  qfg1727-manual.md
+          205d5563ab852b2d9e3c5c51e145e0679507544ebd43c60d611f0f07aeb1856d  qfg1727-record.md
+          f204924d4ee348f6429d664858c59ebe65b2328aa566bfa270035f2a6e9b2d19  qfg1727-readme.md
+          SUMS
+      - name: Update repo files
+        run: |
+          set -e
+          rm -rf /tmp/qfg_src && mkdir -p /tmp/qfg_src
+          unzip -q qfg1727-src.zip -d /tmp/qfg_src
+          rm -rf module
+          cp -r '/tmp/qfg_src/QQ群文件抓取器-v1.7.27/module' module
+          rm -rf module/local.properties module/keystore.properties module/keystore
+          mv qfg1727.apk 'QQ群文件抓取器-v1.7.27.apk'
+          mv qfg1727-src.zip 'QQ群文件抓取器-v1.7.27-source.zip'
+          mv qfg1727-manual.md '使用说明.md'
+          mv qfg1727-record.md '验证记录.md'
+          mv qfg1727-readme.md README.md
+          rm -f .github/workflows/sync1726.yml .github/workflows/sync1727.yml .github/trigger1725.txt .qfg_bin_test.bin
+      - name: Commit and push
+        run: |
+          set -e
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'Add 10 features for v1.7.27 (APK, source zip, docs, module)'
+          git push origin main
