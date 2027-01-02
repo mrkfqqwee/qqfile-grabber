@@ -810,4 +810,38 @@ class FilterDraftTest {
         assertFalse(bad.excludeNameContainsUploader)
     }
 
+    // ---------- v1.7.19 新增 5 个字段 ----------
+
+    @Test
+    fun v1719Fields_roundTrip_and_oldDraftDefaults() {
+        val d = FilterDraft(
+            nameContainsGroup = true,
+            excludeNameContainsGroup = false,
+            requireUploader = true,
+            minBaseNameLen = "3",
+            maxBaseNameLen = "12",
+        )
+        val back = FilterDraft.decode(d.encode())
+        assertEquals(d, back)
+        assertTrue(back.nameContainsGroup)
+        assertFalse(back.excludeNameContainsGroup)
+        assertTrue(back.requireUploader)
+        assertEquals("3", back.minBaseNameLen)
+        assertEquals("12", back.maxBaseNameLen)
+        // 老草稿没有这些 key → 默认不新增限制，其余字段照常恢复
+        val old = FilterDraft.decode("types=doc\nkeyword=讲义\n")
+        assertFalse(old.nameContainsGroup)
+        assertFalse(old.excludeNameContainsGroup)
+        assertFalse(old.requireUploader)
+        assertEquals("", old.minBaseNameLen)
+        assertEquals("", old.maxBaseNameLen)
+        assertEquals("讲义", old.keyword)
+        // 非法布尔按 false；数字文本原样保存由界面校验拦截
+        val bad = FilterDraft.decode("nameContainsGroup=yes\nexcludeNameContainsGroup=1\nrequireUploader=0\nminBaseNameLen=abc\n")
+        assertFalse(bad.nameContainsGroup)
+        assertFalse(bad.excludeNameContainsGroup)
+        assertFalse(bad.requireUploader)
+        assertEquals("abc", bad.minBaseNameLen)
+    }
+
 }

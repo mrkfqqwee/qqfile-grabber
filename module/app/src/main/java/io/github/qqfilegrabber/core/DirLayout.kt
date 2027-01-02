@@ -21,6 +21,7 @@ package io.github.qqfilegrabber.core
  * - [UPLOADER_EXT] 按上传者 + 扩展名两级目录（v1.7.14；<上传者>/<扩展名小写或 无后缀>，空上传者用「未知上传者」）
  * - [MONTH_EXT] 按年月 + 扩展名两级目录（v1.7.16；<yyyy-MM>/<扩展名小写或 无后缀>，时间缺失用「未知时间」）
  * - [SIZE_EXT] 按大小档 + 扩展名两级目录（v1.7.18；<大小档>/<扩展名小写或 无后缀>）
+ * - [YEAR_EXT] 按年份 + 扩展名两级目录（v1.7.19；<yyyy>/<扩展名小写或 无后缀>，时间缺失用「未知时间」）
  * - [FLAT] 不分目录，全部直接放在群目录下
  * - [TEMPLATE] 自定义目录模板（v1.3.4；见 Formats.relativeDirTemplate，支持 {群名} {分类} {扩展名} {上传者} {年月} {日期} {大小档} 等占位符）
  */
@@ -46,7 +47,9 @@ enum class DirLayout(val key: String, val label: String) {
     TEMPLATE("template", "自定义目录"),
     MONTH_EXT("month_ext", "按年月+扩展名"),
     // ---- v1.7.18 新增 ----
-    SIZE_EXT("size_ext", "按大小档+扩展名");
+    SIZE_EXT("size_ext", "按大小档+扩展名"),
+    // ---- v1.7.19 新增 ----
+    YEAR_EXT("year_ext", "按年份+扩展名");
 
     companion object {
         val KEYS: List<String> = values().map { it.key }

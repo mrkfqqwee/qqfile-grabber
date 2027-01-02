@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.7.18"
+    const val VERSION = "1.7.19"
 
     private val started = AtomicBoolean(false)
 
@@ -281,6 +281,17 @@ object GrabServer {
         // v1.7.18：按群聊 × 月份交叉统计 CSV
         "exportGroupMonth" -> {
             val path = GrabController.exportGroupMonthCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        // v1.7.19：按群聊 × 扩展名交叉统计 CSV / 按上传者 × 扩展名交叉统计 CSV
+        "exportGroupExt" -> {
+            val path = GrabController.exportGroupExtCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        "exportUploaderExt" -> {
+            val path = GrabController.exportUploaderExtCsv()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("没有可导出的命中文件，或写不进保存目录")
         }
@@ -570,6 +581,12 @@ object GrabServer {
             excludeExtMinHits = c.optInt("excludeExtMinHits", 0).coerceIn(0, 1000),
             nameContainsUploader = c.optBoolean("nameContainsUploader", false),
             excludeNameContainsUploader = c.optBoolean("excludeNameContainsUploader", false),
+            // ---- v1.7.19 新增 ----
+            nameContainsGroup = c.optBoolean("nameContainsGroup", false),
+            excludeNameContainsGroup = c.optBoolean("excludeNameContainsGroup", false),
+            requireUploader = c.optBoolean("requireUploader", false),
+            minBaseNameLen = c.optInt("minBaseNameLen", 0).coerceIn(0, 10_000),
+            maxBaseNameLen = c.optInt("maxBaseNameLen", 0).coerceIn(0, 10_000),
         )
     }
 

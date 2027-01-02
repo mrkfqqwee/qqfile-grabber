@@ -6,7 +6,7 @@ import java.util.Locale
 /**
  * 命中预览排序（v1.5.0；v1.6.0 新增自然顺序；v1.7.0 新增按上传者 / 下载最多；
  * v1.7.1 新增旧到新 / 冷门优先；v1.7.3 新增按扩展名 / 按文件夹 / 按群聊；
- * v1.7.5 新增名字短→长；v1.7.7 新增名字长→短 / 按类型；v1.7.18 新增按上传者→新到旧）：
+ * v1.7.5 新增名字短→长；v1.7.7 新增名字长→短 / 按类型；v1.7.18 新增按上传者→新到旧；v1.7.19 新增按扩展名→新到旧）：
  * 只改「命中文件预览」列表的展示顺序，不改扫描结果和下载顺序。
  * 空 / 不认识的 key 一律按默认（扫描原顺序）。
  */
@@ -36,6 +36,8 @@ object PreviewSort {
     const val GROUP_TIME_ASC = "group_time_asc"
     // v1.7.18
     const val UPLOADER_TIME_DESC = "uploader_time_desc"
+    // v1.7.19
+    const val EXT_TIME_DESC = "ext_time_desc"
 
     data class Option(val key: String, val label: String)
 
@@ -68,6 +70,8 @@ object PreviewSort {
         Option(GROUP_TIME_ASC, "按群聊→旧到新"),
         // v1.7.18
         Option(UPLOADER_TIME_DESC, "按上传者→新到旧"),
+        // v1.7.19
+        Option(EXT_TIME_DESC, "按扩展名→新到旧"),
     )
 
     fun fromKey(raw: String?): Option {
@@ -150,6 +154,17 @@ object PreviewSort {
                     val n = if (nfkc) Normalizer.normalize(it.name, Normalizer.Form.NFKC) else it.name
                     FileClassifier.extensionOf(n).lowercase(Locale.ROOT).ifEmpty { "\uFFFF" }
                 }
+                    .thenBy { it.name.lowercase(Locale.ROOT) }
+                    .thenBy { it.size },
+            )
+            // v1.7.19：按扩展名→新到旧（扩展名小写升序、无后缀最后；同扩展名内上传时间降序、未知时间最后；
+            // 同时间按名字忽略大小写、再按大小；NFKC 开关对扩展名和 EXT_ASC 同口径）
+            EXT_TIME_DESC -> matches.sortedWith(
+                compareBy<MatchEntry> {
+                    val n = if (nfkc) Normalizer.normalize(it.name, Normalizer.Form.NFKC) else it.name
+                    FileClassifier.extensionOf(n).lowercase(Locale.ROOT).ifEmpty { "\uFFFF" }
+                }
+                    .thenByDescending { if (it.uploadTimeSec <= 0L) Long.MIN_VALUE else it.uploadTimeSec }
                     .thenBy { it.name.lowercase(Locale.ROOT) }
                     .thenBy { it.size },
             )

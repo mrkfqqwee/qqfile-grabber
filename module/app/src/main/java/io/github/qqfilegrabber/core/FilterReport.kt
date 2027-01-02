@@ -52,7 +52,8 @@ object FilterReport {
         addIf(conds, cfg.excludeExts.isNotEmpty(), "排除后缀：" + cfg.excludeExts.joinToString(", "))
         addIf(conds, cfg.excludeNoExt, "排除空白后缀（只要带扩展名的文件）：是")
         addIf(conds, cfg.strictExtMatch && (cfg.customExts.isNotEmpty() || cfg.excludeExts.isNotEmpty()), "后缀严格模式：是（只按扩展名完全相等匹配）")
-        addIf(conds, cfg.extAll && cfg.customExts.isNotEmpty(), "自定义后缀全部命中：是（列出的每个后缀都要各自命中；严格模式 + 多个不同后缀会一个都抓不到）")
+        // v1.7.19 修复：extMinHits > 0 时核心层按「至少命中 N 个」优先，不再同时报告「全部命中」
+        addIf(conds, cfg.extAll && cfg.extMinHits <= 0 && cfg.customExts.isNotEmpty(), "自定义后缀全部命中：是（列出的每个后缀都要各自命中；严格模式 + 多个不同后缀会一个都抓不到）")
         addIf(conds, cfg.extMinHits > 0 && cfg.customExts.isNotEmpty(), "自定义后缀至少命中 ${cfg.extMinHits} 个：是（按去重后缀词条计数，优先于「全部命中 / 任意一个」）")
         addIf(conds, cfg.excludeExtMinHits > 0 && cfg.excludeExts.isNotEmpty(), "排除后缀至少命中 ${cfg.excludeExtMinHits} 个才排除：是（按去重排除后缀词条计数，优先于任意一个命中就排除）")
 
@@ -92,8 +93,12 @@ object FilterReport {
         addIf(conds, cfg.excludeUploaderKeyword.isNotBlank(), "排除上传者关键词：${cfg.excludeUploaderKeyword.trim()}")
         addIf(conds, cfg.uploaderRegex.isNotBlank(), "上传者正则：${cfg.uploaderRegex.trim()}")
         addIf(conds, cfg.excludeUploaderRegex.isNotBlank(), "排除上传者正则：${cfg.excludeUploaderRegex.trim()}")
+        addIf(conds, cfg.requireUploader, "只抓带上传者名字的文件：是（上传者为空/纯空白跳过）")
         addIf(conds, cfg.nameContainsUploader, "只抓文件名包含上传者名字：是（文件名含扩展名，忽略大小写；上传者为空时不命中）")
         addIf(conds, cfg.excludeNameContainsUploader, "排除文件名包含上传者名字：是（文件名含扩展名，忽略大小写；上传者为空时不排除）")
+        // v1.7.19：文件名包含群名（只抓 / 排除）
+        addIf(conds, cfg.nameContainsGroup, "只抓文件名包含群名：是（文件名含扩展名，忽略大小写；群名为空时不命中）")
+        addIf(conds, cfg.excludeNameContainsGroup, "排除文件名包含群名：是（文件名含扩展名，忽略大小写；群名为空时不排除）")
 
         addIf(conds, cfg.skipHidden, "排除隐藏文件：是（文件名以 . 开头的不要）")
         addIf(conds, cfg.skipEmpty, "跳过 0 字节空文件：是")
@@ -139,6 +144,11 @@ object FilterReport {
         addIf(conds, cfg.maxDownloadTimes > 0, "最多下载次数：${cfg.maxDownloadTimes}")
         addIf(conds, cfg.minNameLen > 0, "文件名最短长度：${cfg.minNameLen} 字")
         addIf(conds, cfg.maxNameLen > 0, "文件名最长长度：${cfg.maxNameLen} 字")
+        if (cfg.minBaseNameLen > 0 || cfg.maxBaseNameLen > 0) {
+            val a = if (cfg.minBaseNameLen > 0) ">= ${cfg.minBaseNameLen}" else ""
+            val b = if (cfg.maxBaseNameLen > 0) "<= ${cfg.maxBaseNameLen}" else ""
+            conds.add("文件名主体长度（不含扩展名）：" + listOf(a, b).filter { it.isNotEmpty() }.joinToString(" 且 ") + " 字")
+        }
         if (cfg.excludeMinNameLen > 0 || cfg.excludeMaxNameLen > 0) {
             val a = if (cfg.excludeMinNameLen > 0) ">= ${cfg.excludeMinNameLen}" else ""
             val b = if (cfg.excludeMaxNameLen > 0) "<= ${cfg.excludeMaxNameLen}" else ""

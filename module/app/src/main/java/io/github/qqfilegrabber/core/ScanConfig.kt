@@ -108,6 +108,11 @@ import java.util.TimeZone
  * @param nameEndsWithDigit 只抓文件名主体以数字结尾的（v1.7.7）：去掉扩展名并去掉尾部空白后最后一个字符是数字；和 excludeNameDigit 互斥
  * @param excludeMinSizeBytes 排除大小区间下限（v1.7.7，0 = 不限；按字节含边界）
  * @param excludeMaxSizeBytes 排除大小区间上限（v1.7.7，0 = 不限；只填一边时另一边不限；落在区间内即排除）
+ * @param nameContainsGroup 只抓文件名（含扩展名，忽略大小写；NFKC 跟随开关）包含所在群名的文件（v1.7.19）；群名为空时不命中
+ * @param excludeNameContainsGroup 排除文件名（含扩展名，忽略大小写；NFKC 跟随开关）包含所在群名的文件（v1.7.19）；群名为空时不排除
+ * @param requireUploader 只抓带上传者名字的文件（v1.7.19）：上传者为空/纯空白时跳过
+ * @param minBaseNameLen 文件名主体（去掉扩展名后）最短长度（v1.7.19，按码点；0 = 不限）
+ * @param maxBaseNameLen 文件名主体（去掉扩展名后）最长长度（v1.7.19，按码点；0 = 不限）
  */
 data class ScanConfig(
     val groupCode: Long = 0,
@@ -293,6 +298,17 @@ data class ScanConfig(
     val nameContainsUploader: Boolean = false,
     /** 排除文件名（含扩展名，忽略大小写；NFKC 跟随开关）包含上传者名字（trim 后）的文件；上传者名字为空时不排除。 */
     val excludeNameContainsUploader: Boolean = false,
+    // ---- v1.7.19 新增 ----
+    /** 只抓文件名（含扩展名，忽略大小写；NFKC 跟随开关）包含所在群名（trim 后）的文件；群名为空时不命中。 */
+    val nameContainsGroup: Boolean = false,
+    /** 排除文件名（含扩展名，忽略大小写；NFKC 跟随开关）包含所在群名（trim 后）的文件；群名为空时不排除。 */
+    val excludeNameContainsGroup: Boolean = false,
+    /** 只抓带上传者名字的文件：上传者为空/纯空白时跳过。 */
+    val requireUploader: Boolean = false,
+    /** 文件名主体（去掉扩展名后）最短长度（按码点，0 = 不限）。 */
+    val minBaseNameLen: Int = 0,
+    /** 文件名主体（去掉扩展名后）最长长度（按码点，0 = 不限）。 */
+    val maxBaseNameLen: Int = 0,
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
@@ -624,6 +640,13 @@ data class ScanConfig(
             val leMax = excludeMaxNameLen <= 0 || len <= excludeMaxNameLen
             if (geMin && leMax) return false
         }
+        // v1.7.19：文件名主体（去掉扩展名后）长度范围（按码点，首尾空白先去掉；0 = 不限）
+        if (minBaseNameLen > 0 || maxBaseNameLen > 0) {
+            val base = baseNameWithoutExt(lower).trim()
+            val len = base.codePointCount(0, base.length)
+            if (minBaseNameLen > 0 && len < minBaseNameLen) return false
+            if (maxBaseNameLen > 0 && len > maxBaseNameLen) return false
+        }
 
         // 2) 类型：大类勾选 ∪ 自定义后缀 ∪ 空白后缀；三者都没填 = 不限类型（只靠名称/大小/时间过滤）
         val noTypeFilter = types.isEmpty() && customExts.isEmpty() && !noExt
@@ -697,6 +720,8 @@ data class ScanConfig(
         }
 
         // 6) 上传者关键词：上传人名字包含任意一个词
+        // v1.7.19：只抓带上传者名字的文件（上传者为空/纯空白跳过）
+        if (requireUploader && entry.uploader.isBlank()) return false
         val uk = tokensOf(uploaderKeyword)
         if (uk.isNotEmpty()) {
             val u = norm(entry.uploader)
@@ -731,6 +756,14 @@ data class ScanConfig(
             val hitName = up.isNotEmpty() && lower.contains(up)
             if (nameContainsUploader && !hitName) return false
             if (excludeNameContainsUploader && hitName) return false
+        }
+        // 6f) v1.7.19：文件名包含群名（只抓 / 排除）。群名先 trim；空群名不参与匹配：
+        // 只抓模式下空群名不命中；排除模式下空群名不排除。两侧都勾时必然无命中（界面互斥）。
+        if (nameContainsGroup || excludeNameContainsGroup) {
+            val gn = norm(groupName.trim())
+            val hitGroup = gn.isNotEmpty() && lower.contains(gn)
+            if (nameContainsGroup && !hitGroup) return false
+            if (excludeNameContainsGroup && hitGroup) return false
         }
 
         if (minSizeBytes > 0 && entry.size < minSizeBytes) return false

@@ -14,7 +14,7 @@ class PreviewSortTest {
 
     @Test
     fun options_andKeyFallback() {
-        assertEquals(20, PreviewSort.OPTIONS.size) // v1.7.18 新增按上传者→新到旧
+        assertEquals(21, PreviewSort.OPTIONS.size) // v1.7.18 新增按上传者→新到旧
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey(null).key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("").key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("bogus").key)
@@ -200,7 +200,7 @@ class PreviewSortTest {
 
     @Test
     fun v173_optionsAndSortByExtensionFolderGroup_withTieBreakers() {
-        assertEquals(20, PreviewSort.OPTIONS.size)
+        assertEquals(21, PreviewSort.OPTIONS.size)
         assertEquals(PreviewSort.EXT_ASC, PreviewSort.fromKey(" EXT_ASC ").key)
         assertEquals("按扩展名", PreviewSort.fromKey("ext_asc").label)
         assertEquals(PreviewSort.PATH_ASC, PreviewSort.fromKey("PATH_ASC").key)
@@ -464,6 +464,39 @@ class PreviewSortTest {
         // 不改原列表；空列表安全
         assertEquals("bob_old", list.first().fileId)
         assertTrue(PreviewSort.sort(emptyList(), PreviewSort.UPLOADER_TIME_DESC).isEmpty())
+    }
+
+    // ---------- v1.7.19：按扩展名→新到旧 ----------
+
+    @Test
+    fun v1719_extTimeDesc_extAscThenNewestFirst_unknownAndNoExtLast() {
+        fun me(id: String, name: String, t: Long, size: Long = 10) = m(name, size, t).copy(fileId = id)
+        val list = listOf(
+            me("zip_old", "pack.ZIP", 100),
+            me("apk_new", "app.apk", 300),
+            me("pdf_unknown", "note.pdf", 0),
+            me("pdf_300", "b.pdf", 300),
+            me("pdf_100_b", "b.pdf", 100),
+            me("pdf_100_A", "A.pdf", 100),
+            me("pdf_100_A_small", "A.pdf", 100, 50),
+            me("none_new", "README", 999),
+        )
+        // 扩展名忽略大小写升序（apk < pdf < zip，无后缀最后）；同扩展名内上传时间降序（未知时间最后）；
+        // 同时间按名字忽略大小写，同名的再按大小升序
+        assertEquals(
+            listOf(
+                "apk_new", "pdf_300", "pdf_100_A", "pdf_100_A_small", "pdf_100_b",
+                "pdf_unknown", "zip_old", "none_new",
+            ),
+            PreviewSort.sort(list, PreviewSort.EXT_TIME_DESC).map { it.fileId },
+        )
+        // 注意：这个测试的 m(name, size, t) 构造里同名 A.pdf 的 size 10 / 50 按大小升序 → A.pdf(10) 在 A.pdf(50) 前
+        assertEquals(PreviewSort.EXT_TIME_DESC, PreviewSort.fromKey(" EXT_TIME_DESC ").key)
+        assertEquals("按扩展名→新到旧", PreviewSort.fromKey("ext_time_desc").label)
+        assertEquals(21, PreviewSort.OPTIONS.size)
+        // 不改原列表；空列表安全
+        assertEquals("zip_old", list.first().fileId)
+        assertTrue(PreviewSort.sort(emptyList(), PreviewSort.EXT_TIME_DESC).isEmpty())
     }
 
 }

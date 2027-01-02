@@ -153,6 +153,12 @@ data class FilterDraft(
     val excludeExtMinHits: String = "",
     val nameContainsUploader: Boolean = false,
     val excludeNameContainsUploader: Boolean = false,
+    // ---- v1.7.19 新增 ----
+    val nameContainsGroup: Boolean = false,
+    val excludeNameContainsGroup: Boolean = false,
+    val requireUploader: Boolean = false,
+    val minBaseNameLen: String = "",
+    val maxBaseNameLen: String = "",
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -291,6 +297,12 @@ data class FilterDraft(
         append("excludeExtMinHits=").append(sanitize(excludeExtMinHits)).append('\n')
         append("nameContainsUploader=").append(nameContainsUploader).append('\n')
         append("excludeNameContainsUploader=").append(excludeNameContainsUploader).append('\n')
+        // v1.7.19
+        append("nameContainsGroup=").append(nameContainsGroup).append('\n')
+        append("excludeNameContainsGroup=").append(excludeNameContainsGroup).append('\n')
+        append("requireUploader=").append(requireUploader).append('\n')
+        append("minBaseNameLen=").append(sanitize(minBaseNameLen)).append('\n')
+        append("maxBaseNameLen=").append(sanitize(maxBaseNameLen)).append('\n')
     }
 
     companion object {
@@ -433,6 +445,11 @@ data class FilterDraft(
                     "excludeExtMinHits" -> d.copy(excludeExtMinHits = v)
                     "nameContainsUploader" -> d.copy(nameContainsUploader = v.toBoolean())
                     "excludeNameContainsUploader" -> d.copy(excludeNameContainsUploader = v.toBoolean())
+                    "nameContainsGroup" -> d.copy(nameContainsGroup = v.toBoolean())
+                    "excludeNameContainsGroup" -> d.copy(excludeNameContainsGroup = v.toBoolean())
+                    "requireUploader" -> d.copy(requireUploader = v.toBoolean())
+                    "minBaseNameLen" -> d.copy(minBaseNameLen = v)
+                    "maxBaseNameLen" -> d.copy(maxBaseNameLen = v)
                     else -> d
                 }
             }

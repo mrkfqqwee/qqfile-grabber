@@ -331,4 +331,48 @@ class FilterReportTest {
         assertFalse(only.contains("排除文件名包含上传者名字"))
     }
 
+    // ---------- v1.7.19：文件名包含群名 / 只抓带上传者 / 文件名主体长度 ----------
+
+    @Test
+    fun v1719_newConditionLinesListed_and_extAllHiddenWhenMinHitsWins() {
+        val txt = FilterReport.build(
+            ScanConfig(
+                groupName = "学习群",
+                nameContainsGroup = true,
+                excludeNameContainsGroup = true,
+                requireUploader = true,
+                minBaseNameLen = 2,
+                maxBaseNameLen = 8,
+            ),
+            version = "1.7.19",
+        )
+        assertTrue(txt.contains("只抓带上传者名字的文件：是"))
+        assertTrue(txt.contains("只抓文件名包含群名：是"))
+        assertTrue(txt.contains("排除文件名包含群名：是"))
+        assertTrue(txt.contains("文件名主体长度（不含扩展名）：>= 2 且 <= 8 字"))
+        assertTrue(txt.contains("v1.7.19"))
+        // 只填一边
+        val oneSide = FilterReport.build(ScanConfig(minBaseNameLen = 3), version = "1.7.19")
+        assertTrue(oneSide.contains("文件名主体长度（不含扩展名）：>= 3 字"))
+        assertFalse(oneSide.contains("<= "))
+        // 默认不误报
+        val plain = FilterReport.build(ScanConfig(), version = "1.7.19")
+        assertFalse(plain.contains("只抓带上传者名字"))
+        assertFalse(plain.contains("文件名包含群名"))
+        assertFalse(plain.contains("文件名主体长度"))
+        // v1.7.19 修复：至少命中 N 个优先于 extAll 时，不再同时写「自定义后缀全部命中」
+        val both = FilterReport.build(
+            ScanConfig(customExts = setOf("pdf", "zip"), extAll = true, extMinHits = 1),
+            version = "1.7.19",
+        )
+        assertTrue(both.contains("自定义后缀至少命中 1 个"))
+        assertFalse(both.contains("自定义后缀全部命中"))
+        // 没填阈值时仍照旧报告「全部命中」
+        val all = FilterReport.build(
+            ScanConfig(customExts = setOf("pdf", "zip"), extAll = true),
+            version = "1.7.19",
+        )
+        assertTrue(all.contains("自定义后缀全部命中：是"))
+    }
+
 }

@@ -21,6 +21,7 @@ import io.github.qqfilegrabber.core.ForceRedownloadSink
 import io.github.qqfilegrabber.core.Formats
 import io.github.qqfilegrabber.core.GroupBatch
 import io.github.qqfilegrabber.core.GroupCategoryCsv
+import io.github.qqfilegrabber.core.GroupExtCsv
 import io.github.qqfilegrabber.core.GroupMonthCsv
 import io.github.qqfilegrabber.core.GroupStat
 import io.github.qqfilegrabber.core.GroupStatsCsv
@@ -51,6 +52,7 @@ import io.github.qqfilegrabber.core.SpaceGuard
 import io.github.qqfilegrabber.core.SummaryCsv
 import io.github.qqfilegrabber.core.UndoneCsv
 import io.github.qqfilegrabber.core.UploaderCategoryCsv
+import io.github.qqfilegrabber.core.UploaderExtCsv
 import io.github.qqfilegrabber.core.UploaderStatsCsv
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -1122,6 +1124,44 @@ object GrabController {
             val rows = GroupMonthCsv.rows(list)
             val path = sink.writeText("群聊月份交叉统计_$ts.csv", GroupMonthCsv.build(list))
             if (path != null) GrabLog.i("群聊×月份交叉统计已导出：$path（${rows.size} 行 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按群聊 × 扩展名交叉统计 CSV（v1.7.19）：每个群里每种扩展名的文件数、总大小、群内占比写到
+     * 保存根目录/群聊扩展名交叉统计_时间.csv；没有命中或写盘失败返回 null。
+     */
+    fun exportGroupExtCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val nfkc = lastConfig?.nfkc == true
+            val rows = GroupExtCsv.rows(list, nfkc)
+            val path = sink.writeText("群聊扩展名交叉统计_$ts.csv", GroupExtCsv.build(list, nfkc))
+            if (path != null) GrabLog.i("群聊×扩展名交叉统计已导出：$path（${rows.size} 行 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按上传者 × 扩展名交叉统计 CSV（v1.7.19）：每位上传者各扩展名的文件数、总大小、上传者内占比写到
+     * 保存根目录/上传者扩展名交叉统计_时间.csv；没有命中或写盘失败返回 null。
+     */
+    fun exportUploaderExtCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val nfkc = lastConfig?.nfkc == true
+            val rows = UploaderExtCsv.rows(list, nfkc)
+            val path = sink.writeText("上传者扩展名交叉统计_$ts.csv", UploaderExtCsv.build(list, nfkc))
+            if (path != null) GrabLog.i("上传者×扩展名交叉统计已导出：$path（${rows.size} 行 / ${list.size} 个文件）")
             path
         }.getOrNull()
     }

@@ -1991,4 +1991,72 @@ class ScanConfigTest {
         assertFalse(ScanConfig().excludeNameContainsUploader)
     }
 
+    // ---------- v1.7.19：文件名包含群名 / 只抓带上传者 / 文件名主体长度 ----------
+
+    @Test
+    fun v1719_nameContainsGroup_caseTrimNfkcAndBlankGroup() {
+        val inc = ScanConfig(types = emptySet(), groupName = "学习群", nameContainsGroup = true)
+        assertTrue(inc.matches(entry("学习群_资料.pdf"), now))
+        assertTrue(ScanConfig(types = emptySet(), groupName = " 学习群 ", nameContainsGroup = true).matches(entry("2026_学习群_资料.pdf"), now))
+        assertFalse(inc.matches(entry("普通资料.pdf"), now))
+        // 空群名：只抓不命中、排除不排除
+        assertFalse(ScanConfig(types = emptySet(), groupName = "", nameContainsGroup = true).matches(entry("学习群.pdf"), now))
+        assertTrue(ScanConfig(types = emptySet(), groupName = "   ", excludeNameContainsGroup = true).matches(entry("学习群.pdf"), now))
+        // 忽略大小写；NFKC 开关控制全角字母归一
+        assertTrue(ScanConfig(types = emptySet(), groupName = "Study Group", nameContainsGroup = true).matches(entry("study group_notes.PDF"), now))
+        assertTrue(ScanConfig(types = emptySet(), groupName = "ＡＢＣ群", nameContainsGroup = true, nfkc = true).matches(entry("abc群_资料.pdf"), now))
+        assertFalse(ScanConfig(types = emptySet(), groupName = "ＡＢＣ群", nameContainsGroup = true, nfkc = false).matches(entry("abc群_资料.pdf"), now))
+
+        val exc = ScanConfig(types = emptySet(), groupName = "学习群", excludeNameContainsGroup = true)
+        assertFalse(exc.matches(entry("学习群_资料.pdf"), now))
+        assertTrue(exc.matches(entry("普通资料.pdf"), now))
+        // 两侧同时开：含群名的被排除，不含的又过不了只抓 → 全部不命中
+        val both = ScanConfig(types = emptySet(), groupName = "学习群", nameContainsGroup = true, excludeNameContainsGroup = true)
+        assertFalse(both.matches(entry("学习群_资料.pdf"), now))
+        assertFalse(both.matches(entry("普通资料.pdf"), now))
+        // 默认都关
+        assertFalse(ScanConfig().nameContainsGroup)
+        assertFalse(ScanConfig().excludeNameContainsGroup)
+    }
+
+    @Test
+    fun v1719_requireUploader_skipsBlankAndWhitespaceUploader() {
+        val cfg = ScanConfig(types = emptySet(), requireUploader = true)
+        assertTrue(cfg.matches(entry("a.pdf", uploader = "张三"), now))
+        assertFalse(cfg.matches(entry("b.pdf", uploader = ""), now))
+        assertFalse(cfg.matches(entry("c.pdf", uploader = "   "), now))
+        // 和上传者关键词叠加：空上传者同样过不了
+        assertFalse(ScanConfig(types = emptySet(), uploaderKeyword = "张三", requireUploader = true).matches(entry("a.pdf", uploader = ""), now))
+        // 默认关：空上传者仍可命中
+        assertTrue(ScanConfig(types = emptySet()).matches(entry("a.pdf", uploader = ""), now))
+        assertFalse(ScanConfig().requireUploader)
+    }
+
+    @Test
+    fun v1719_baseNameLen_ignoresExtension_trimAndCodePoints() {
+        val five = ScanConfig(types = emptySet(), minBaseNameLen = 5, maxBaseNameLen = 5)
+        assertTrue(five.matches(entry("12345.pdf"), now)) // 主体 12345 = 5，完整文件名 9
+        assertFalse(five.matches(entry("1234.pdf"), now))
+        assertFalse(five.matches(entry("123456.pdf"), now))
+        assertTrue(five.matches(entry("😀😀😀😀😀.txt"), now)) // emoji 每个算 1 个字
+        assertTrue(five.matches(entry(" abcde .pdf"), now)) // 主体首尾空白先去掉 = abcde
+        // 和完整文件名长度是两个独立条件：12345.pdf 完整 9、主体 5
+        assertTrue(ScanConfig(types = emptySet(), minNameLen = 9, maxNameLen = 9).matches(entry("12345.pdf"), now))
+        assertFalse(ScanConfig(types = emptySet(), minNameLen = 5, maxNameLen = 5).matches(entry("12345.pdf"), now))
+        // NFKC 开启时全角点先归一，扩展名不纳入主体长度
+        val nfkcCfg = ScanConfig(types = emptySet(), minBaseNameLen = 2, maxBaseNameLen = 2, nfkc = true)
+        assertTrue(nfkcCfg.matches(entry("讲义．ＰＤＦ"), now))
+        assertFalse(ScanConfig(types = emptySet(), minBaseNameLen = 2, maxBaseNameLen = 2).matches(entry("讲义．ＰＤＦ"), now))
+        // 无扩展名：主体就是整个文件名
+        assertTrue(ScanConfig(types = emptySet(), minBaseNameLen = 6, maxBaseNameLen = 6).matches(entry("README"), now))
+        // 只填下限 / 只填上限
+        assertTrue(ScanConfig(types = emptySet(), minBaseNameLen = 6).matches(entry("1234567.pdf"), now))
+        assertFalse(ScanConfig(types = emptySet(), minBaseNameLen = 6).matches(entry("12345.pdf"), now))
+        assertTrue(ScanConfig(types = emptySet(), maxBaseNameLen = 1).matches(entry("a.pdf"), now))
+        assertFalse(ScanConfig(types = emptySet(), maxBaseNameLen = 1).matches(entry("ab.pdf"), now))
+        // 默认不限
+        assertEquals(0, ScanConfig().minBaseNameLen)
+        assertEquals(0, ScanConfig().maxBaseNameLen)
+    }
+
 }

@@ -362,4 +362,39 @@ class PreviewFilterTest {
         assertSame(files, PreviewFilter.filter(files, "len:10-5"))
     }
 
+    // ---------- v1.7.19：预览搜索新增 md5 / 文件ID / 基名 ----------
+
+    @Test
+    fun v1719_md5FileIdAndBaseFields_orExcludeWildcardAndBlankMd5() {
+        val files = listOf(
+            m("id-a1", "数学讲义.pdf", "/资料", "张三", "学习群", 111L).copy(md5 = "ABC123DEF456"),
+            m("id-b2", "英语答案.docx", "/资料/英语", "李四", "学习群", 111L).copy(md5 = "def456abc999"),
+            m("raw-3", "README", "/资料", "张三", "学习群", 111L).copy(md5 = ""),
+        )
+        // md5：包含匹配、忽略大小写，可只写前缀/片段，支持 | 或条件；空 MD5 不命中（包括 * 通配符）
+        assertEquals(listOf("id-a1"), PreviewFilter.filter(files, "md5:abc123").map { it.fileId })
+        assertEquals(listOf("id-a1", "id-b2"), PreviewFilter.filter(files, "md5:abc|def").map { it.fileId })
+        assertEquals(listOf("id-b2"), PreviewFilter.filter(files, "MD5:456ABC").map { it.fileId })
+        assertEquals(listOf("id-a1"), PreviewFilter.filter(files, "哈希:ABC123DEF456").map { it.fileId })
+        assertEquals(listOf("id-a1", "id-b2"), PreviewFilter.filter(files, "md5:*").map { it.fileId })
+        assertEquals(listOf("id-b2", "raw-3"), PreviewFilter.filter(files, "-md5:abc123").map { it.fileId })
+        assertSame(files, PreviewFilter.filter(files, "md5:"))
+        // 文件 ID：包含匹配、忽略大小写，支持 | 或条件、通配符和排除
+        assertEquals(listOf("id-a1"), PreviewFilter.filter(files, "id:id-a1").map { it.fileId })
+        assertEquals(listOf("id-a1", "id-b2"), PreviewFilter.filter(files, "id:id-*").map { it.fileId })
+        assertEquals(listOf("id-a1"), PreviewFilter.filter(files, "fileid:ID-A1").map { it.fileId })
+        assertEquals(listOf("id-b2"), PreviewFilter.filter(files, "file_id:b2").map { it.fileId })
+        assertEquals(listOf("raw-3"), PreviewFilter.filter(files, "文件ID:RAW").map { it.fileId })
+        assertEquals(listOf("id-b2", "raw-3"), PreviewFilter.filter(files, "-id:id-a1").map { it.fileId })
+        // 基名：只搜去掉扩展名后的名字主体（不会因为 .pdf 扩展名命中）
+        assertTrue(PreviewFilter.filter(files, "base:pdf").isEmpty())
+        assertEquals(listOf("id-a1"), PreviewFilter.filter(files, "name:pdf").map { it.fileId })
+        assertEquals(listOf("id-a1"), PreviewFilter.filter(files, "base:数学").map { it.fileId })
+        assertEquals(listOf("id-a1", "id-b2"), PreviewFilter.filter(files, "基名:数学|英语").map { it.fileId })
+        assertEquals(listOf("id-a1"), PreviewFilter.filter(files, "basename:数学*").map { it.fileId })
+        assertEquals(listOf("id-b2"), PreviewFilter.filter(files, "base_name:*答案").map { it.fileId })
+        assertEquals(listOf("raw-3"), PreviewFilter.filter(files, "文件名主体:README").map { it.fileId })
+        assertEquals(listOf("id-b2", "raw-3"), PreviewFilter.filter(files, "-base:数学").map { it.fileId })
+    }
+
 }

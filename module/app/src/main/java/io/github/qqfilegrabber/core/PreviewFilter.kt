@@ -17,6 +17,9 @@ import java.util.Locale
  *   `dl:>=100` / `下载:` / `下载次数:` 按下载次数比较（同样支持比较符和区间，如 `dl:10-100`、`dl:<5`、`dl:0`）；
  *   v1.7.18：`len:>=4` / `len:4-10` / `文件名长度:` / `名称长度:` 按文件名长度（trim 后码点数，emoji 算 1 个字）比较，支持比较符和区间；
  *   `depth:0` / `depth:>=2` / `depth:1-3` / `深度:` / `文件夹深度:` / `目录深度:` 按所在文件夹深度（根目录 0）比较，支持比较符和区间；
+ *   v1.7.19：`md5:abc123` / `哈希:` 只搜 MD5（包含匹配、忽略大小写，可只写前缀；空 MD5 不命中）；
+ *   `id:123` / `fileid:` / `文件id:` 只搜文件 ID；`base:讲义` / `基名:` / `文件名主体:` 只搜去掉扩展名后的文件名主体；
+ *   这三个字段同样支持 `|` 或条件、`*` / `?` 通配符和 `-` 排除；
  *   `time:7d` / `日期:` / `时间:` / `上传时间:` 按上传时间筛：`7d` / `24h` = 最近 N 天/小时，`unknown` = 时间未知，
  *     `>2026-01-01` / `>=` / `<` / `<=` / `=2026-01-01`（整天）或区间 `2026-01-01..2026-12-31`（含起止当天）；
  *   `re:^第\\d+课` / `正则:` 文件名正则（忽略大小写；语法不对按忽略这个词处理，不会把列表清空）。
@@ -27,7 +30,7 @@ import java.util.Locale
  * - 无法识别的 `xxx:yyy` 仍按普通词走全字段匹配。
  */
 object PreviewFilter {
-    private enum class Field { ANY, NAME, EXT, PATH, UPLOADER, GROUP, TYPE, SIZE, DOWNLOADS, NAME_LEN, FOLDER_DEPTH, TIME, REGEX }
+    private enum class Field { ANY, NAME, BASE, EXT, PATH, UPLOADER, GROUP, TYPE, SIZE, DOWNLOADS, NAME_LEN, FOLDER_DEPTH, TIME, REGEX, MD5, FILE_ID }
 
     private data class NumCmp(
         val min: Long? = null,
@@ -260,6 +263,9 @@ object PreviewFilter {
             "depth", "folderdepth", "folder_depth", "深度", "文件夹深度", "目录深度" -> Field.FOLDER_DEPTH
             "time", "date", "日期", "时间", "上传时间" -> Field.TIME
             "re", "regex", "正则" -> Field.REGEX
+            "md5", "md5哈希", "哈希" -> Field.MD5
+            "id", "fileid", "file_id", "文件id" -> Field.FILE_ID
+            "base", "basename", "base_name", "基名", "文件名主体" -> Field.BASE
             else -> Field.ANY
         }
         if (field == Field.ANY) {
@@ -284,7 +290,7 @@ object PreviewFilter {
                 val alts = typeAlts(value)
                 if (alts.isEmpty()) null else Term(Rule.Text(Field.TYPE, alts))
             }
-            Field.NAME, Field.PATH, Field.UPLOADER, Field.GROUP -> {
+            Field.NAME, Field.BASE, Field.PATH, Field.UPLOADER, Field.GROUP, Field.MD5, Field.FILE_ID -> {
                 val alts = textAlts(value)
                 if (alts.isEmpty()) null else Term(Rule.Text(field, alts))
             }
@@ -332,6 +338,18 @@ object PreviewFilter {
             Field.NAME -> {
                 val n = m.name.lowercase(Locale.ROOT)
                 rule.alts.any { matchText(n, it) }
+            }
+            Field.BASE -> {
+                val b = ScanConfig.baseNameWithoutExt(m.name).lowercase(Locale.ROOT)
+                rule.alts.any { matchText(b, it) }
+            }
+            Field.MD5 -> {
+                val h = m.md5.trim().lowercase(Locale.ROOT)
+                h.isNotEmpty() && rule.alts.any { matchText(h, it) }
+            }
+            Field.FILE_ID -> {
+                val id = m.fileId.trim().lowercase(Locale.ROOT)
+                rule.alts.any { matchText(id, it) }
             }
             Field.EXT -> {
                 val ext = FileClassifier.extensionOf(m.name).lowercase(Locale.ROOT)
