@@ -1,0 +1,49 @@
+name: upload177
+on:
+  push:
+    paths:
+      - '.github/workflows/upload177.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download v1.7.7 files
+        run: |
+          set -e
+          curl -fsSL --retry 3 --max-time 180 -o qfg177.apk 'https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/6cb2f362afcf4a3f859e1783a18364fe.apk?lk3s=8e244e95&rcl=02179886917211726050340cd516900047100000000003344a753&rrcfp=cb23d0ed&x-expires=1799474913&x-signature=oTU1HvGZs1FmxJE19rmdkkSx5kA%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg177-src.zip 'https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/84acbebac9ba4abfada7410d3c0ede3d.zip?lk3s=8e244e95&rcl=02179886917211726050340cd516900047100000000003344a753&rrcfp=cb23d0ed&x-expires=1799474913&x-signature=%2FUl4dZ%2BIFmaVkyBIQGUOqg3C718%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg177-manual.md 'https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/6db95133671e430b8d9154f4cb273b64.md?lk3s=8e244e95&rcl=02179886917211726050340cd516900047100000000003344a753&rrcfp=cb23d0ed&x-expires=1799474913&x-signature=aga1TBRT6H%2B0ev3R8OShmOay%2FOA%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg177-record.md 'https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/f1c3c36436924b708d38db91c9758ebf.md?lk3s=8e244e95&rcl=02179886917211726050340cd516900047100000000003344a753&rrcfp=cb23d0ed&x-expires=1799474913&x-signature=oCYIG%2Bx3p4e1UNweEOaGx202IJw%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg177-readme.md 'https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/4d57a9556deb458e80a03352ed37828d.md?lk3s=8e244e95&rcl=02179886917211726050340cd516900047100000000003344a753&rrcfp=cb23d0ed&x-expires=1799474913&x-signature=Mno4QhPflAkW29R6iHdLmoeyPTE%3D'
+          sha256sum -c <<'SUMS'
+          50a7103b3b237bb449885395b8c7194898c005d19432bbe6dc5ff82af5da109a  qfg177.apk
+          9d6ff890225a6c9620752b1d6378cb82bd29d923796f2476dfce36d5256b7a8d  qfg177-src.zip
+          1796fff4336e68874d8732418d5a2719d981229a3bceeaac06e6866935f0fb84  qfg177-manual.md
+          273579a7ad81791273394b8fc9568581147797d0e82f1528f7adf64ba707d278  qfg177-record.md
+          c0d5f42e917ffbb073adfcd082026c2139cc33ae2642cacb1bbdde2d03214fbd  qfg177-readme.md
+          SUMS
+      - name: Update repo files
+        run: |
+          set -e
+          rm -rf /tmp/qfg_src && mkdir -p /tmp/qfg_src
+          unzip -q qfg177-src.zip -d /tmp/qfg_src
+          rm -rf module
+          cp -r '/tmp/qfg_src/QQ群文件抓取器-v1.7.7/module' module
+          rm -rf module/local.properties module/keystore.properties module/keystore
+          mv qfg177.apk 'QQ群文件抓取器-v1.7.7.apk'
+          mv qfg177-src.zip 'QQ群文件抓取器-v1.7.7-source.zip'
+          mv qfg177-manual.md '使用说明.md'
+          mv qfg177-record.md '验证记录.md'
+          mv qfg177-readme.md README.md
+          rm -f .github/workflows/upload177.yml
+      - name: Commit and push
+        run: |
+          set -e
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'Sync v1.7.7 (APK, source zip, docs, module)'
+          git push origin main
