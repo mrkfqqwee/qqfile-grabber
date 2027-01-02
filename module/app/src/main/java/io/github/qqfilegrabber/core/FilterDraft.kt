@@ -87,6 +87,9 @@ data class FilterDraft(
     val uploadHourEnd: String = "",
     val minFolderDepth: String = "",
     val maxFolderDepth: String = "",
+    // ---- v1.4.9 新增 ----
+    val excludeNameRegex: String = "",
+    val uploadWeekdays: String = "",
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -160,6 +163,8 @@ data class FilterDraft(
         append("uploadHourEnd=").append(sanitize(uploadHourEnd)).append('\n')
         append("minFolderDepth=").append(sanitize(minFolderDepth)).append('\n')
         append("maxFolderDepth=").append(sanitize(maxFolderDepth)).append('\n')
+        append("excludeNameRegex=").append(sanitize(excludeNameRegex)).append('\n')
+        append("uploadWeekdays=").append(sanitize(uploadWeekdays)).append('\n')
     }
 
     companion object {
@@ -249,6 +254,8 @@ data class FilterDraft(
                     "uploadHourEnd" -> d.copy(uploadHourEnd = v)
                     "minFolderDepth" -> d.copy(minFolderDepth = v)
                     "maxFolderDepth" -> d.copy(maxFolderDepth = v)
+                    "excludeNameRegex" -> d.copy(excludeNameRegex = v)
+                    "uploadWeekdays" -> d.copy(uploadWeekdays = v)
                     else -> d
                 }
             }

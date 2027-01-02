@@ -967,4 +967,83 @@ class ScanConfigTest {
         // 默认 0/0 = 不限
         assertTrue(ScanConfig().matches(entry("a.pdf"), now, "/资料/子目录"))
     }
+
+    // ---------- v1.4.9 bug 修复 ----------
+
+    @Test
+    fun v149_nameRegex_supportsInlineCaseSensitiveFlag_andBlankMeansNoFilter() {
+        // 默认忽略大小写照旧
+        val ci = ScanConfig(nameRegex = "pdf$")
+        assertTrue(ci.matches(entry("report.PDF"), now))
+        // 显式 (?-i:...) 区分大小写：对保留原始大小写的文件名匹配（之前先把文件名转小写，永远命中不了）
+        val cs = ScanConfig(nameRegex = "(?-i:PDF)$")
+        assertTrue(cs.matches(entry("report.PDF"), now))
+        assertFalse(cs.matches(entry("report.pdf"), now))
+        // 纯空白正则 = 没填（之前把空白当正则，普通文件全不命中）
+        assertTrue(ScanConfig(nameRegex = "   ").matches(entry("任意文件.xyz"), now))
+    }
+
+    @Test
+    fun v149_nameRegex_veryLongPatternStillWorks() {
+        // 超过 200 字符的合法正则（v1.4.8 服务端 parseConfig 之前 .take(200) 会截成非法正则→静默 0 命中）
+        val longAlt = (1..60).joinToString("|") { "prefix_$it" }
+        assertTrue(longAlt.length > 200)
+        val cfg = ScanConfig(nameRegex = "^($longAlt)_.*\\.pdf$")
+        assertTrue(cfg.matches(entry("prefix_59_讲义.pdf"), now))
+        assertFalse(cfg.matches(entry("other_59_讲义.pdf"), now))
+        // 同一配置多次匹配都正常（编译结果缓存复用，不改变语义）
+        assertTrue(cfg.matches(entry("prefix_1_二.pdf"), now))
+        assertFalse(cfg.matches(entry("prefix_1_二.mp4"), now))
+    }
+
+    // ---------- v1.4.9 新增筛选 ----------
+
+    @Test
+    fun v149_excludeNameRegex_excludesCaseInsensitive_andInvalidIsIgnored() {
+        val cfg = ScanConfig(excludeNameRegex = "^临时|备份$")
+        assertFalse(cfg.matches(entry("临时_说明.pdf"), now))
+        assertFalse(cfg.matches(entry("重要备份"), now))
+        assertTrue(cfg.matches(entry("讲义.pdf"), now))
+        // 默认忽略大小写；显式 (?-i:...) 区分大小写
+        val cs = ScanConfig(excludeNameRegex = "(?-i:TEMP)")
+        assertFalse(cs.matches(entry("TEMP_1.pdf"), now))
+        assertTrue(cs.matches(entry("temp_1.pdf"), now))
+        // 非法 / 空白排除正则当作未填，不能把所有文件都排除
+        assertTrue(ScanConfig(excludeNameRegex = "(").matches(entry("任意.pdf"), now))
+        assertTrue(ScanConfig(excludeNameRegex = "   ").matches(entry("任意.pdf"), now))
+    }
+
+    @Test
+    fun v149_uploadWeekdays_parseAndFilterByBeijingWeekday() {
+        // 北京 2027-01-02 12:00 是周六（6），2027-01-03 是周日（7），2027-01-04 是周一（1）
+        fun ts(y: Int, mo: Int, d: Int, h: Int = 12): Long =
+            java.time.LocalDateTime.of(y, mo, d, h, 0).toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        val sat = ts(2027, 1, 2)
+        val sun = ts(2027, 1, 3)
+        val mon = ts(2027, 1, 4)
+        assertEquals(6, ScanConfig.beijingWeekday(sat))
+        assertEquals(7, ScanConfig.beijingWeekday(sun))
+        assertEquals(1, ScanConfig.beijingWeekday(mon))
+        // 北京时间跨日：UTC 2027-01-01 17:00 = 北京 2027-01-02 01:00（周六）
+        assertEquals(6, ScanConfig.beijingWeekday(ts(2027, 1, 2, 1)))
+
+        assertEquals(0, ScanConfig.parseWeekdayMask(""))
+        assertEquals(0, ScanConfig.parseWeekdayMask("abc,0,8,5-1,1--3"))
+        assertEquals(0b0010101, ScanConfig.parseWeekdayMask("1,3,5"))
+        assertEquals(0b0011111, ScanConfig.parseWeekdayMask("1-5"))
+        assertEquals(0b0011111, ScanConfig.parseWeekdayMask("周一~周五"))
+        assertEquals(0b1100000, ScanConfig.parseWeekdayMask("周六,周日"))
+        assertEquals(0b1111111, ScanConfig.parseWeekdayMask("星期天, 一 二 三 四 五 六"))
+        assertEquals(0b0000111, ScanConfig.parseWeekdayMask("１-３")) // 全角数字
+
+        val weekend = ScanConfig(uploadWeekdays = "6,7")
+        assertTrue(weekend.matches(entry("a.pdf", uploadTimeSec = sat), sat))
+        assertTrue(weekend.matches(entry("a.pdf", uploadTimeSec = sun), sat))
+        assertFalse(weekend.matches(entry("a.pdf", uploadTimeSec = mon), sat))
+        // 上传时间未知不过滤
+        assertTrue(weekend.matches(entry("a.pdf", uploadTimeSec = 0L), sat))
+        val monday = ScanConfig(uploadWeekdays = "周一")
+        assertFalse(monday.matches(entry("a.pdf", uploadTimeSec = sat), sat))
+        assertTrue(monday.matches(entry("a.pdf", uploadTimeSec = mon), sat))
+    }
 }

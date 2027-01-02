@@ -240,7 +240,9 @@ object JobPlanner {
             } else if (m.md5.isNotBlank()) {
                 "md5:" + m.md5.trim().lowercase(Locale.ROOT)
             } else {
-                "ns:" + m.name.lowercase(Locale.ROOT) + "|" + m.size
+                // v1.4.9 修复：无 MD5 按「文件名+大小」去重时也 trim 文件名，和按文件名去重 / 重复统计口径一致；
+                // 否则「 report.pdf」和「report.pdf 」这种只差首尾空格的同名同大小文件会被当成两个文件
+                "ns:" + m.name.trim().lowercase(Locale.ROOT) + "|" + m.size
             }
             val cur = best[key]
             if (cur == null) {

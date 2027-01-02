@@ -15,6 +15,7 @@ import io.github.qqfilegrabber.core.ForceRedownloadSink
 import io.github.qqfilegrabber.core.Formats
 import io.github.qqfilegrabber.core.GroupBatch
 import io.github.qqfilegrabber.core.GroupStat
+import io.github.qqfilegrabber.core.GroupStatsCsv
 import io.github.qqfilegrabber.core.GroupTarget
 import io.github.qqfilegrabber.core.HtmlReport
 import io.github.qqfilegrabber.core.JobPlanner
@@ -22,6 +23,7 @@ import io.github.qqfilegrabber.core.LogExport
 import io.github.qqfilegrabber.core.ManifestCsv
 import io.github.qqfilegrabber.core.ManifestRow
 import io.github.qqfilegrabber.core.MatchEntry
+import io.github.qqfilegrabber.core.MonthStatsCsv
 import io.github.qqfilegrabber.core.NameList
 import io.github.qqfilegrabber.core.PartCleaner
 import io.github.qqfilegrabber.core.ScanConfig
@@ -30,6 +32,7 @@ import io.github.qqfilegrabber.core.ScanStats
 import io.github.qqfilegrabber.core.SortMode
 import io.github.qqfilegrabber.core.SpaceGuard
 import io.github.qqfilegrabber.core.SummaryCsv
+import io.github.qqfilegrabber.core.UploaderStatsCsv
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -173,7 +176,9 @@ object GrabController {
                 groupsTotal = targets.size,
                 groupsDone = 0,
             )
-            download = DlState(state = "idle", saveRoot = currentRootDisplay())
+            // v1.4.9 修复：idle 不再提前构造 AndroidFileSink 取 saveRoot（只扫描时会在 Download 建目录写 .write_probe）；
+            // 真正开始下载时 downloadMatches 会重新写入 saveRoot/mode
+            download = DlState(state = "idle")
             state = "scanning"
             val th = Thread({ runJob(cfg, targets, grab) }, "qqgrab-job")
             th.isDaemon = true
@@ -725,9 +730,64 @@ object GrabController {
         return runCatching {
             val sink = AndroidFileSink(ctx)
             val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            val rows = ExtStatsCsv.rows(list)
-            val path = sink.writeText("扩展名统计_$ts.csv", ExtStatsCsv.build(list))
+            // v1.4.9 修复：和上次扫描的 NFKC 开关保持一致（否则全角点/全角后缀在统计表里被算成「无后缀」）
+            val nfkc = lastConfig?.nfkc == true
+            val rows = ExtStatsCsv.rows(list, nfkc)
+            val path = sink.writeText("扩展名统计_$ts.csv", ExtStatsCsv.build(list, nfkc))
             if (path != null) GrabLog.i("扩展名统计已导出：$path（${rows.size} 种扩展名 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出上传者统计 CSV（v1.4.9）：把当前命中按上传者汇总写到 保存根目录/上传者统计_时间.csv；
+     * 没有命中或写盘失败返回 null。
+     */
+    fun exportUploaderStatsCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = UploaderStatsCsv.rows(list)
+            val path = sink.writeText("上传者统计_$ts.csv", UploaderStatsCsv.build(list))
+            if (path != null) GrabLog.i("上传者统计已导出：$path（${rows.size} 位上传者 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出上传月份统计 CSV（v1.4.9）：把当前命中按上传年月汇总写到 保存根目录/上传月份统计_时间.csv；
+     * 没有命中或写盘失败返回 null。
+     */
+    fun exportMonthStatsCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = MonthStatsCsv.rows(list)
+            val path = sink.writeText("上传月份统计_$ts.csv", MonthStatsCsv.build(list))
+            if (path != null) GrabLog.i("上传月份统计已导出：$path（${rows.size} 个月份 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按群统计 CSV（v1.4.9）：把最近一次扫描/抓取时每个群的统计写到 保存根目录/按群统计_时间.csv；
+     * 还没有各群统计（没扫过或旧任务）或写盘失败返回 null。
+     */
+    fun exportGroupStatsCsv(): String? {
+        val stats = groupStats.toList()
+        if (stats.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val path = sink.writeText("按群统计_$ts.csv", GroupStatsCsv.build(stats))
+            if (path != null) GrabLog.i("按群统计已导出：$path（${stats.size} 个群）")
             path
         }.getOrNull()
     }
@@ -779,9 +839,11 @@ object GrabController {
             val gName = m.groupName.ifBlank { "群" }
             // v1.1.0：目录结构可选（按类型 / 按上传者 / 按年月 / 不分目录）
             val relDir = Formats.relativeDir(gName, gCode, m.category, layout, m.uploader, m.uploadTimeSec, m.name, m.size, cfg.dirTemplate)
-            // v1.4.0：保存文件名模板（支持 {原名} {基名} {扩展名} {群名} {群号} {上传者} {日期} {序号}），序号按下载计划顺序从 1 开始
+            // v1.4.0：保存文件名模板（支持 {原名} {基名} {扩展名} {群名} {群号} {上传者} {日期} {序号}；
+            // v1.4.9 新增 {分类} {年月} {大小档}），序号按下载计划顺序从 1 开始
             val templated = if (cfg.fileNameTemplate.isBlank()) m.name else Formats.fileNameFromTemplate(
                 cfg.fileNameTemplate, m.name, gName, gCode, m.uploader, m.uploadTimeSec, out.size + 1,
+                m.category, m.size,
             )
             // v1.3.2：保存文件名前缀（支持 {群名} 占位）；非法字符/长度统一交给 fileName 清洗
             val rawName = Formats.prefixedFileName(cfg.filePrefix, gName, templated)

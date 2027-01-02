@@ -448,4 +448,16 @@ class FilterDraftTest {
         assertEquals("a=b,c", eqBack.nameRegex)
         assertTrue(eqBack.keywordBaseNameOnly)
     }
+
+    @Test
+    fun v149_excludeNameRegexAndUploadWeekdays_roundTrip_andOldDraftDefaults() {
+        val d = FilterDraft(excludeNameRegex = "^临时|备份$", uploadWeekdays = "1,3,5")
+        val back = FilterDraft.decode(d.encode())
+        assertEquals("^临时|备份$", back.excludeNameRegex)
+        assertEquals("1,3,5", back.uploadWeekdays)
+        // 老草稿没有新 key 时回默认值（空 = 不限）
+        val old = FilterDraft.decode("types=doc\nnameRegex=^第[0-9]+课\n")
+        assertEquals("", old.excludeNameRegex)
+        assertEquals("", old.uploadWeekdays)
+    }
 }

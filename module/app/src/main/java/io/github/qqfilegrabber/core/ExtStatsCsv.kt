@@ -1,5 +1,6 @@
 package io.github.qqfilegrabber.core
 
+import java.text.Normalizer
 import java.util.Locale
 
 /**
@@ -21,12 +22,17 @@ object ExtStatsCsv {
         val percent: String,
     )
 
-    fun rows(matches: List<MatchEntry>): List<Row> {
+    /**
+     * @param nfkc v1.4.9：和上次扫描的「NFKC 归一化」开关保持一致。开启时先对文件名做 NFKC 再取扩展名，
+     *   否则「报告．ＰＤＦ」（全角点 + 全角字母）在扫描命中的类型里算 PDF，导出的统计表里却被算成「无后缀」。
+     */
+    fun rows(matches: List<MatchEntry>, nfkc: Boolean = false): List<Row> {
         if (matches.isEmpty()) return emptyList()
         class Acc(var count: Int = 0, var total: Long = 0L, var min: Long = Long.MAX_VALUE, var max: Long = Long.MIN_VALUE)
         val map = HashMap<String, Acc>()
         for (m in matches) {
-            val ext = FileClassifier.extensionOf(m.name).lowercase(Locale.ROOT).ifEmpty { ScanStats.NO_EXT_LABEL }
+            val name = if (nfkc) Normalizer.normalize(m.name, Normalizer.Form.NFKC) else m.name
+            val ext = FileClassifier.extensionOf(name).lowercase(Locale.ROOT).ifEmpty { ScanStats.NO_EXT_LABEL }
             val a = map.getOrPut(ext) { Acc() }
             val sz = m.size.coerceAtLeast(0L)
             a.count++
@@ -48,11 +54,11 @@ object ExtStatsCsv {
         }.sortedWith(compareByDescending<Row> { it.count }.thenBy { it.ext })
     }
 
-    fun build(matches: List<MatchEntry>): String {
+    fun build(matches: List<MatchEntry>, nfkc: Boolean = false): String {
         val sb = StringBuilder()
         sb.append('\uFEFF')
         sb.append(HEADER).append('\n')
-        for (r in rows(matches)) {
+        for (r in rows(matches, nfkc)) {
             sb.append(ManifestCsv.escape(r.ext)).append(',')
             sb.append(r.count).append(',')
             sb.append(r.totalBytes).append(',')

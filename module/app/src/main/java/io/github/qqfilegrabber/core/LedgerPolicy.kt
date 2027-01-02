@@ -1,5 +1,7 @@
 package io.github.qqfilegrabber.core
 
+import java.io.File
+
 /**
  * 「已下载自动跳过」的台账判定（v1.1.1 修复）。
  *
@@ -22,5 +24,18 @@ object LedgerPolicy {
         if (checkFile == null) return true
         if (recordedPath.isBlank()) return false
         return checkFile(recordedPath)
+    }
+
+    /**
+     * v1.4.9 新增：不构造 AndroidFileSink（不探测、不在 Download 建目录/写 .write_probe）的纯读判定。
+     * 台账里的路径分两种：
+     * - MediaStore 模式记的是相对路径（`Download/QQ群文件抓取器/...`，不以 / 开头）：只能信台账 → 记过就算已下载；
+     * - Download 直写 / 应用外部目录记的是绝对路径（以 / 开头）：和 [recordedPresent] 一样要确认文件真的还在。
+     * 预览标记「已下载」、扫描汇总的已下载/未下载数量都用这个口径，只读扫描不再碰保存目录。
+     */
+    fun recordedPresentReadOnly(recordedPath: String?): Boolean {
+        if (recordedPath.isNullOrBlank()) return false
+        if (!recordedPath.startsWith("/")) return true
+        return runCatching { File(recordedPath).isFile }.getOrDefault(false)
     }
 }

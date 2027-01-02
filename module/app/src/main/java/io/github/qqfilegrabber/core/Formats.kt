@@ -9,6 +9,18 @@ object Formats {
     private val ILLEGAL = Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]")
     private val TEMPLATE_TOKEN = Regex("\\{(群名|群号|分类|类型|扩展名|上传者|年月|日期|大小档)\\}")
 
+    /**
+     * v1.4.9 修复：按长度截断时不要从中间劈开 emoji 等代理对（UTF-16 两个 char），
+     * 否则会留下半个字符（落盘/MediaStore 显示成问号或乱码）。
+     */
+    private fun cutSafe(s: String, end: Int): String {
+        if (end <= 0 || s.isEmpty()) return ""
+        if (end >= s.length) return s
+        var e = end
+        if (Character.isHighSurrogate(s[e - 1]) && Character.isLowSurrogate(s[e])) e--
+        return s.substring(0, e)
+    }
+
     /** 人类可读大小：B / KB / MB / GB / TB（保留两位小数，整数不带小数）。 */
     fun size(bytes: Long): String {
         if (bytes < 0) return "0 B"
@@ -42,7 +54,7 @@ object Formats {
         s = ILLEGAL.replace(s, "_")
         s = s.trim('.', ' ')
         if (s.isEmpty() || s.all { it == '_' }) s = fallback
-        if (s.length > 80) s = s.substring(0, 80).trimEnd()
+        if (s.length > 80) s = cutSafe(s, 80).trimEnd()
         if (s.isEmpty()) s = fallback
         return s
     }
@@ -55,10 +67,10 @@ object Formats {
         if (s.length > 120) {
             val ext = FileClassifier.extensionOf(s)
             if (ext.isNotEmpty() && ext.length <= 12) {
-                val head = s.substring(0, 120 - ext.length - 1).trimEnd()
+                val head = cutSafe(s, 120 - ext.length - 1).trimEnd()
                 s = "$head.$ext"
             } else {
-                s = s.substring(0, 120).trimEnd()
+                s = cutSafe(s, 120).trimEnd()
             }
         }
         return s
@@ -160,7 +172,7 @@ object Formats {
             var seg = ILLEGAL.replace(raw.trim(), "_").trim('.', ' ')
             if (seg.isEmpty() || seg.all { it == '_' }) continue
             if (seg == "." || seg == "..") continue
-            if (seg.length > 80) seg = seg.substring(0, 80).trimEnd('.', ' ')
+            if (seg.length > 80) seg = cutSafe(seg, 80).trimEnd('.', ' ')
             if (seg.isEmpty() || seg.all { it == '_' }) continue
             segments.add(seg)
         }
@@ -198,7 +210,7 @@ object Formats {
         while (true) {
             val suffix = "($i)"
             val maxBase = (120 - suffix.length - extPart.length).coerceAtLeast(1)
-            val cut = if (base.length > maxBase) base.substring(0, maxBase).trimEnd('.', ' ') else base
+            val cut = if (base.length > maxBase) cutSafe(base, maxBase).trimEnd('.', ' ') else base
             val head = cut.ifEmpty { "file" }
             val candidate = head + suffix + extPart
             if (used.add(keyOf(candidate))) return candidate
@@ -218,14 +230,16 @@ object Formats {
         return if (resolved.isEmpty()) fileName else resolved + fileName
     }
 
-    /** v1.4.0 保存文件名模板不认识的原样保留；这里只匹配这 8 个占位符（全角大括号也认）。 */
-    private val NAME_TEMPLATE_TOKEN = Regex("\\{(原名|基名|扩展名|群名|群号|上传者|日期|序号)\\}")
+    /** v1.4.0 保存文件名模板不认识的原样保留；v1.4.9 起匹配这 12 个占位符（全角大括号也认）。 */
+    private val NAME_TEMPLATE_TOKEN = Regex("\\{(原名|基名|扩展名|群名|群号|上传者|日期|序号|分类|类型|年月|大小档)\\}")
 
     /**
      * 保存文件名模板（v1.4.0）：按模板给保存的文件重新起名，一次正则替换（占位符替换出来的文字不会被二次展开）。
      * 支持 {原名}（完整原名，含扩展名）、{基名}（去掉扩展名）、{扩展名}（小写、不含点）、{群名}、{群号}、
      * {上传者}（空 = 未知上传者）、{日期}（上传日期 yyyy-MM-dd；缺失 = 未知时间）、{序号}（从 1 开始）。
      * 模板里没写 {原名} 也没写 {扩展名} 时，自动在末尾补上原扩展名（避免下出来的文件没后缀打不开）。
+     * v1.4.9 新增 {分类}（{类型} 同义；不传按「其他」）、{年月}（上传月份 yyyy-MM，缺失 = 未知时间）、
+     * {大小档}（同目录结构的 小于1MB / 1-10MB / 10-100MB / 100MB以上）。
      * 模板为空 / 替换后为空 → 原样返回 [originalName]；非法字符与长度由调用方随后交给 [fileName] 清洗。
      */
     fun fileNameFromTemplate(
@@ -236,6 +250,8 @@ object Formats {
         uploader: String = "",
         uploadTimeSec: Long = 0L,
         index: Int = 1,
+        category: FileCategory? = null,
+        sizeBytes: Long = 0L,
     ): String {
         val tpl = template.trim().replace('｛', '{').replace('｝', '}')
         if (tpl.isEmpty()) return originalName
@@ -250,6 +266,10 @@ object Formats {
             "上传者" to uploader.trim().ifEmpty { "未知上传者" },
             "日期" to dateOf(uploadTimeSec),
             "序号" to index.coerceAtLeast(1).toString(),
+            "分类" to (category?.label ?: "其他"),
+            "类型" to (category?.label ?: "其他"),
+            "年月" to monthOf(uploadTimeSec),
+            "大小档" to sizeBucket(sizeBytes),
         )
         val resolved = NAME_TEMPLATE_TOKEN.replace(tpl) { m -> values[m.groupValues[1]] ?: m.value }
         if (resolved.isBlank()) return originalName

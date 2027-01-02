@@ -163,10 +163,25 @@ data class ScanConfig(
     val uploadHourEnd: Int = -1,
     val minFolderDepth: Int = 0,
     val maxFolderDepth: Int = 0,
+    // ---- v1.4.9 新增 ----
+    val excludeNameRegex: String = "",
+    val uploadWeekdays: String = "",
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
     private val beforeDateEndSec: Long? by lazy { Formats.dateEndSec(beforeDate) }
+    // v1.4.9 修复：正则只编译一次（之前每个文件都重新 Regex(...) 编译一次，大群扫描白白耗 CPU）；
+    // 语法不对编译成 null，matches 里按「不命中」处理，不抛异常。
+    private val nameRegexCompiled: Regex? by lazy {
+        if (nameRegex.isBlank()) null
+        else runCatching { Regex(nameRegex, RegexOption.IGNORE_CASE) }.getOrNull()
+    }
+    // v1.4.9：排除正则同样只编译一次；语法不对当作没填（不误排除任何文件）
+    private val excludeNameRegexCompiled: Regex? by lazy {
+        if (excludeNameRegex.isBlank()) null
+        else runCatching { Regex(excludeNameRegex, RegexOption.IGNORE_CASE) }.getOrNull()
+    }
+    private val uploadWeekdayMask: Int by lazy { parseWeekdayMask(uploadWeekdays) }
 
     /** 归一化（v1.4.0）：nfkc 开启时先全角转半角，再转小写；关闭时只转小写（行为和以前一致）。 */
     private fun norm(s: String): String {
@@ -245,7 +260,10 @@ data class ScanConfig(
      * [folderPath] 是该文件所在文件夹的路径（根目录传 ""），用于「路径关键词」过滤。
      */
     fun matches(entry: FileEntry, nowSec: Long, folderPath: String = ""): Boolean {
-        val lower = norm(entry.name)
+        // v1.4.9：保留原始大小写给正则匹配用（正则自带 IGNORE_CASE；这样 (?-i:...) 这类大小写开关才有效），
+        // 其余筛选仍然用全小写的 lower
+        val rawNorm = if (nfkc) Normalizer.normalize(entry.name, Normalizer.Form.NFKC) else entry.name
+        val lower = rawNorm.lowercase(Locale.ROOT)
         val ext = FileClassifier.extensionOf(lower)
         val category = FileClassifier.categoryOf(lower)
 
@@ -273,9 +291,15 @@ data class ScanConfig(
         if (skipRootFiles && folderPath.isBlank()) return false
         if (skipUnknownTime && entry.uploadTimeSec <= 0L) return false
         // v1.4.8：文件名正则（对完整文件名，忽略大小写；非法正则按不命中，界面会先拦下）
-        if (nameRegex.isNotEmpty()) {
-            val hit = runCatching { Regex(nameRegex, RegexOption.IGNORE_CASE).containsMatchIn(lower) }.getOrDefault(false)
-            if (!hit) return false
+        // v1.4.9：编译结果缓存到 nameRegexCompiled（只编译一次）；纯空白正则按没填处理；对保留大小写的文件名匹配
+        if (nameRegex.isNotBlank()) {
+            val re = nameRegexCompiled ?: return false
+            if (!re.containsMatchIn(rawNorm)) return false
+        }
+        // v1.4.9：排除文件名正则（忽略大小写，对保留全半角/大小写的文件名匹配；命中就排除；语法不对视为未填）
+        if (excludeNameRegex.isNotBlank()) {
+            val re = excludeNameRegexCompiled
+            if (re != null && re.containsMatchIn(rawNorm)) return false
         }
         // v1.4.8：所在文件夹深度范围（根目录 0，/资料 1，/资料/子目录 2；0 = 不限）
         if (minFolderDepth > 0 || maxFolderDepth > 0) {
@@ -366,6 +390,12 @@ data class ScanConfig(
         }
         // 5f) 上传时段（v1.4.8）：按北京时间小时判断；支持单独开始/结束与跨夜
         if (!inUploadHourRange(entry.uploadTimeSec)) return false
+        // 5g) 上传星期（v1.4.9）：按北京时间星期几过滤（周一=1 … 周日=7）；上传时间未知不过滤
+        val wdMask = uploadWeekdayMask
+        if (wdMask != 0 && entry.uploadTimeSec > 0L) {
+            val wd = beijingWeekday(entry.uploadTimeSec)
+            if ((wdMask and (1 shl (wd - 1))) == 0) return false
+        }
         return true
     }
 
@@ -410,6 +440,54 @@ data class ScanConfig(
             val t = folderPath.trim()
             if (t.isEmpty()) return 0
             return t.split('/', '\\').count { it.isNotBlank() }
+        }
+
+        /**
+         * 上传时间（秒）→ 北京时间星期几（v1.4.9）：周一=1，周二=2 … 周日=7。
+         * 中国不实行夏令时，固定 UTC+8；<=0 时没有意义（调用方先判 <=0 放行）。
+         */
+        fun beijingWeekday(uploadTimeSec: Long): Int {
+            val day = Math.floorDiv(uploadTimeSec + 8L * 3600L, 86400L)
+            val r = (day + 3L) % 7L // 1970-01-01（day=0）是周四，故 +3 后 0 对应周一
+            return ((if (r < 0L) r + 7L else r).toInt()) + 1
+        }
+
+        /**
+         * 解析上传星期输入（v1.4.9）→ 7 位掩码（bit0=周一 … bit6=周日）；空/无有效内容返回 0（= 不限）。
+         * 支持：1~7（周一=1 … 周日=7）、中文（周一/星期一/一/日/天 等）、逗号/顿号/空格分隔、区间 1-5 或 周一~周五。
+         * 全角数字/符号先做 NFKC 归一；非法片段忽略；不抛异常。
+         */
+        fun parseWeekdayMask(raw: String?): Int {
+            if (raw.isNullOrBlank()) return 0
+            val norm = Normalizer.normalize(raw, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
+            var mask = 0
+            for (tok in norm.split(' ', '\t', '\n', '\r', ',', '，', '、', ';', '；', '\u3000')) {
+                val t = tok.trim()
+                if (t.isEmpty()) continue
+                val parts = t.split(Regex("[-~—–至到]"))
+                if (parts.size == 2) {
+                    val a = weekdayOfToken(parts[0])
+                    val b = weekdayOfToken(parts[1])
+                    if (a != null && b != null && a <= b) {
+                        for (d in a..b) mask = mask or (1 shl (d - 1))
+                    }
+                } else if (parts.size == 1) {
+                    val d = weekdayOfToken(parts[0])
+                    if (d != null) mask = mask or (1 shl (d - 1))
+                }
+            }
+            return mask
+        }
+
+        private fun weekdayOfToken(raw: String): Int? {
+            var t = raw.trim().trim('(', ')', '[', ']', '（', '）')
+            t = t.removePrefix("星期").removePrefix("礼拜").removePrefix("周")
+            if (t == "日" || t == "天") return 7
+            val n = when (t) {
+                "一" -> 1; "二" -> 2; "三" -> 3; "四" -> 4; "五" -> 5; "六" -> 6; "七" -> 7
+                else -> t.toIntOrNull()
+            }
+            return if (n != null && n in 1..7) n else null
         }
 
         /** 文件名主体（v1.4.6）：去掉最后一个点后面的扩展名；没有点或点在开头时原样返回（已去首尾空白）。 */

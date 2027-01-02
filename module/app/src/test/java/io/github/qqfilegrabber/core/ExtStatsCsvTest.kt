@@ -74,4 +74,26 @@ class ExtStatsCsvTest {
         assertEquals("pdf,2,30,15,10,20,100.0%", lines[1])
         assertEquals(2, lines.size)
     }
+
+    @Test
+    fun v149_nfkcOption_normalizesFullwidthDotAndLettersForStats() {
+        val list = listOf(
+            m("1", "报告．ＰＤＦ", 100),
+            m("2", "b.pdf", 300),
+            m("3", "c.mp4", 50),
+        )
+        // 默认（NFKC 关闭）：全角点不算扩展名 → 归「无后缀」
+        val off = ExtStatsCsv.rows(list).associate { it.ext to it.count }
+        assertEquals(1, off[ScanStats.NO_EXT_LABEL])
+        assertEquals(1, off["pdf"])
+        // v1.4.9：开启 NFKC 后和扫描筛选口径一致，全角点/全角字母归一后归到 pdf
+        val on = ExtStatsCsv.rows(list, nfkc = true)
+        val pdf = on.first { it.ext == "pdf" }
+        assertEquals(2, pdf.count)
+        assertEquals(400L, pdf.totalBytes)
+        assertEquals(listOf("pdf", "mp4"), on.map { it.ext })
+        // CSV 输出也走同一个开关
+        val csv = ExtStatsCsv.build(list, nfkc = true)
+        assertTrue(csv.contains("pdf,2,400,200,100,300,66.7%"))
+    }
 }

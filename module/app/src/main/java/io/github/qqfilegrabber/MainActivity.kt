@@ -31,6 +31,7 @@ import android.widget.TextView
 import android.widget.Toast
 import io.github.qqfilegrabber.core.DedupeKeep
 import io.github.qqfilegrabber.core.DirLayout
+import io.github.qqfilegrabber.core.DirTemplateFavorites
 import io.github.qqfilegrabber.core.ExcludeExtFavorites
 import io.github.qqfilegrabber.core.ExcludeFavorites
 import io.github.qqfilegrabber.core.ExcludePathFavorites
@@ -39,6 +40,7 @@ import io.github.qqfilegrabber.core.ExtFavorites
 import io.github.qqfilegrabber.core.FailureCsv
 import io.github.qqfilegrabber.core.FavoriteGroups
 import io.github.qqfilegrabber.core.FileCategory
+import io.github.qqfilegrabber.core.FilePrefixFavorites
 import io.github.qqfilegrabber.core.FilterCodec
 import io.github.qqfilegrabber.core.FilterDraft
 import io.github.qqfilegrabber.core.FilterPreset
@@ -58,6 +60,7 @@ import io.github.qqfilegrabber.core.NameMatchMode
 import io.github.qqfilegrabber.core.PathFavorites
 import io.github.qqfilegrabber.core.PruneFavorites
 import io.github.qqfilegrabber.core.QuickFilters
+import io.github.qqfilegrabber.core.ScanConfig
 import io.github.qqfilegrabber.core.SortMode
 import io.github.qqfilegrabber.core.UploaderFavorites
 import org.json.JSONArray
@@ -210,6 +213,14 @@ class MainActivity : Activity() {
     private var favPrunes: MutableList<String> = ArrayList()
     private lateinit var fileNameTemplateFavRow: LinearLayout
     private var favFileNameTemplates: MutableList<String> = ArrayList()
+    // ---- v1.4.9 新增控件 ----
+    private lateinit var etExcludeNameRegex: EditText
+    private lateinit var etUploadWeekdays: EditText
+    private lateinit var etPreviewQuery: EditText
+    private lateinit var filePrefixFavRow: LinearLayout
+    private var favFilePrefixes: MutableList<String> = ArrayList()
+    private lateinit var dirTemplateFavRow: LinearLayout
+    private var favDirTemplates: MutableList<String> = ArrayList()
     private var keywordMode: String = NameMatchMode.CONTAINS.key
     private val keywordModeButtons = LinkedHashMap<String, Button>()
     private var dedupeKeep: String = DedupeKeep.FIRST.key
@@ -608,6 +619,8 @@ class MainActivity : Activity() {
         c3.addView(cbNfkc)
         // v1.4.8：文件名正则（进阶可选，对完整文件名忽略大小写匹配；不合法会被拦下）
         etNameRegex = edit(c3, "文件名正则（可选，对完整文件名忽略大小写匹配，如 ^第[0-9]+课.*\\.pdf$；空 = 不用）", InputType.TYPE_CLASS_TEXT)
+        // v1.4.9：排除文件名正则（和上面的文件名正则相反：命中就排除；不合法会被拦下）
+        etExcludeNameRegex = edit(c3, "排除文件名正则（可选，命中就排除，如 ^临时|备份$；空 = 不用）", InputType.TYPE_CLASS_TEXT)
         // 常用关键词：和搜索关键词同一个板块；点一下填进上面的搜索框，长按删除
         c3.addView(TextView(this).apply {
             text = "常用关键词（点一下直接填进上面的搜索框；长按某个词删除）"
@@ -831,6 +844,15 @@ class MainActivity : Activity() {
         etUploadHourEnd = edit(rowUploadHour, "到几点（0~23，跨夜可填 22 到 6，空 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
         c3.addView(TextView(this).apply {
             text = "上传时段按北京时间判断小时：只填「从」= 该小时到 23 点，只填「到」= 0 点到该小时；「从」大于「到」表示跨夜（如 22 到 6）；上传时间未知不过滤。"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(2), 0, dp(2))
+        })
+        // v1.4.9：上传星期（北京时间；多选/区间；空 = 不限）
+        val rowUploadWeekday = row(c3)
+        etUploadWeekdays = edit(rowUploadWeekday, "上传星期（北京时间：1=周一 … 7=周日，如 1,3,5 或 1-5 或 周一~周五；空 = 不限）", InputType.TYPE_CLASS_TEXT)
+        c3.addView(TextView(this).apply {
+            text = "上传星期按北京时间判断：1=周一、7=周日；支持 1,3,5 / 1-5 / 周一,周三 / 周一~周五（全角数字也认）；上传时间未知不过滤。"
             textSize = 12f
             setTextColor(getColor(R.color.text_secondary))
             setPadding(0, dp(2), 0, dp(2))
@@ -1101,9 +1123,31 @@ class MainActivity : Activity() {
             setPadding(0, dp(4), 0, dp(2))
         })
         etFilePrefix = edit(c4, "文件名前缀（空 = 不加；支持 {群名} 占位）", InputType.TYPE_CLASS_TEXT)
+        // v1.4.9：常用文件名前缀（作用于上面前缀框）
+        c4.addView(TextView(this).apply {
+            text = "常用文件名前缀（点一下直接填进上面的前缀框；长按某个删除；最多 ${FilePrefixFavorites.MAX_COUNT} 个）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        val rowPrefixFavOps = row(c4)
+        val btnSavePrefixFav = button(rowPrefixFavOps, "＋ 把前缀框里的内容存为常用前缀", primary = false)
+        btnSavePrefixFav.setOnClickListener { saveCurrentPrefixAsFav() }
+        val prefixFavScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        filePrefixFavRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        prefixFavScroll.addView(filePrefixFavRow)
+        c4.addView(prefixFavScroll)
+        loadFavPrefixes()
+        rebuildFavPrefixChips()
         // v1.4.0：保存文件名模板（支持占位符，一次替换不二次展开）
         c4.addView(TextView(this).apply {
-            text = "保存文件名模板（可选：给保存的每个文件重新起名；支持 {原名} {基名} {扩展名} {群名} {群号} {上传者} {日期} {序号}；模板里没写 {原名} / {扩展名} 时自动补原扩展名；如 {日期}_{上传者}_{原名} 或 {序号}_{基名}；留空 = 用原文件名；上面的文件名前缀会加在模板结果最前面）"
+            text = "保存文件名模板（可选：给保存的每个文件重新起名；支持 {原名} {基名} {扩展名} {群名} {群号} {上传者} {日期} {序号} {分类} {年月} {大小档}；模板里没写 {原名} / {扩展名} 时自动补原扩展名；如 {日期}_{上传者}_{原名} 或 {年月}_{分类}_{序号}_{基名}；留空 = 用原文件名；上面的文件名前缀会加在模板结果最前面）"
             textSize = 12f
             setTextColor(getColor(R.color.text_secondary))
             setPadding(0, dp(4), 0, dp(2))
@@ -1161,6 +1205,28 @@ class MainActivity : Activity() {
             setPadding(0, dp(4), 0, dp(2))
         })
         etDirTemplate = edit(c4, "自定义目录模板，如 {分类}/{年月}（空 = 按类型）", InputType.TYPE_CLASS_TEXT)
+        // v1.4.9：常用保存目录模板（作用于上面目录模板框）
+        c4.addView(TextView(this).apply {
+            text = "常用目录模板（点一下直接填进上面的目录模板框；长按某个删除；最多 ${DirTemplateFavorites.MAX_COUNT} 个）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        val rowDirFavOps = row(c4)
+        val btnSaveDirFav = button(rowDirFavOps, "＋ 把目录模板框里的内容存为常用目录", primary = false)
+        btnSaveDirFav.setOnClickListener { saveCurrentDirTemplateAsFav() }
+        val dirFavScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        dirTemplateFavRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        dirFavScroll.addView(dirTemplateFavRow)
+        c4.addView(dirFavScroll)
+        loadFavDirTemplates()
+        rebuildFavDirTemplateChips()
         c4.addView(TextView(this).apply {
             text = "下载顺序（先扫描再按这个顺序排下载任务；默认 = 扫描顺序）"
             textSize = 12f
@@ -1345,9 +1411,29 @@ class MainActivity : Activity() {
         btnExportDuplicates.setOnClickListener { exportDuplicates() }
         val btnExportExtStats = button(rowTools6, "导出扩展名统计 CSV", primary = false)
         btnExportExtStats.setOnClickListener { exportExtStats() }
+        // v1.4.9：导出上传者统计 CSV / 上传月份统计 CSV / 按群统计 CSV
+        val rowTools7 = row(c4)
+        val btnExportUploaderStats = button(rowTools7, "导出上传者统计 CSV", primary = false)
+        btnExportUploaderStats.setOnClickListener { exportUploaderStats() }
+        val btnExportMonthStats = button(rowTools7, "导出上传月份统计 CSV", primary = false)
+        btnExportMonthStats.setOnClickListener { exportMonthStats() }
+        val rowTools8 = row(c4)
+        val btnExportGroupStats = button(rowTools8, "导出按群统计 CSV（多群扫描结果）", primary = false)
+        btnExportGroupStats.setOnClickListener { exportGroupStats() }
 
         // ---- 5. 命中预览 ----
         val c5 = card(root, "5. 命中文件预览（最多 200 个）")
+        // v1.4.9：预览关键词筛选（文件名 / 文件夹 / 上传者 / 群名 / 群号，多词空格分隔需全部命中）
+        etPreviewQuery = edit(c5, "预览搜索：文件名 / 文件夹 / 上传者 / 群名（多词空格分隔，空 = 全部）", InputType.TYPE_CLASS_TEXT)
+        etPreviewQuery.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                if (!::tvPreview.isInitialized || !connected || previewBaseKey.isEmpty() || lastState == "scanning") return
+                val key = previewLoadKey(previewBaseKey, cbPreviewUndone.isChecked)
+                if (key != previewKey) loadPreview(key)
+            }
+        })
         // v1.3.2：预览只看还没下载的
         cbPreviewUndone = CheckBox(this).apply {
             text = "预览只看还没下载的（跳过本地已有的文件）"
@@ -1360,7 +1446,7 @@ class MainActivity : Activity() {
             // v1.3.3：下载进行中也能立刻切「只看还没下载」；用稳定的 baseKey 记住当前结果，
             // 下一次轮询不会因为临时 key 不同而重复请求；下载/重试结束由状态变化统一重拉
             if (::tvPreview.isInitialized && connected && previewBaseKey.isNotEmpty() && lastState != "scanning") {
-                val key = "$previewBaseKey:undone=$checked"
+                val key = previewLoadKey(previewBaseKey, checked)
                 if (key != previewKey) loadPreview(key)
             }
         }
@@ -1562,6 +1648,9 @@ class MainActivity : Activity() {
             uploadHourEnd = etUploadHourEnd.text.toString(),
             minFolderDepth = etMinFolderDepth.text.toString(),
             maxFolderDepth = etMaxFolderDepth.text.toString(),
+            // v1.4.9 新字段
+            excludeNameRegex = etExcludeNameRegex.text.toString(),
+            uploadWeekdays = etUploadWeekdays.text.toString(),
         )
     }
 
@@ -1663,6 +1752,9 @@ class MainActivity : Activity() {
         etUploadHourEnd.setText(d.uploadHourEnd)
         etMinFolderDepth.setText(d.minFolderDepth)
         etMaxFolderDepth.setText(d.maxFolderDepth)
+        // v1.4.9 新字段
+        etExcludeNameRegex.setText(d.excludeNameRegex)
+        etUploadWeekdays.setText(d.uploadWeekdays)
         } finally {
             applyingDraft = false
         }
@@ -2166,6 +2258,153 @@ class MainActivity : Activity() {
         rebuildFavTemplateChips()
         toast("已删除常用文件名模板：$tpl")
     }
+
+    // ---- 常用文件名前缀（v1.4.9：作用于「保存文件名前缀」输入框） ----
+
+    private fun loadFavPrefixes() {
+        val raw = getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE)
+            .getString(FilePrefixFavorites.PREFS_KEY, "")
+        favFilePrefixes = FilePrefixFavorites.parse(raw).toMutableList()
+    }
+
+    private fun persistFavPrefixes() {
+        getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(FilePrefixFavorites.PREFS_KEY, FilePrefixFavorites.serialize(favFilePrefixes))
+            .apply()
+    }
+
+    private fun rebuildFavPrefixChips() {
+        filePrefixFavRow.removeAllViews()
+        if (favFilePrefixes.isEmpty()) {
+            filePrefixFavRow.addView(TextView(this).apply {
+                text = "（还没有常用前缀：在上面前缀框填好，再点「＋ 把前缀框里的内容存为常用前缀」）"
+                textSize = 12f
+                setTextColor(getColor(R.color.text_secondary))
+                setPadding(0, dp(4), 0, dp(4))
+            })
+            return
+        }
+        for (p in favFilePrefixes) {
+            filePrefixFavRow.addView(makeFavChip(
+                p,
+                onClick = {
+                    etFilePrefix.setText(p)
+                    etFilePrefix.setSelection(etFilePrefix.text.length)
+                    toast("已填入前缀框：$p")
+                },
+                onLongClick = { deleteFavPrefix(p) },
+            ))
+        }
+    }
+
+    private fun saveCurrentPrefixAsFav() {
+        val prefix = etFilePrefix.text.toString().trim()
+        if (prefix.isEmpty()) {
+            toast("先在「保存文件名前缀」输入框里填好内容（如 2027_ 或 {群名}_），再点保存")
+            return
+        }
+        if (FilePrefixFavorites.contains(favFilePrefixes, prefix)) {
+            toast("已经在常用文件名前缀里了：$prefix")
+            return
+        }
+        val full = favFilePrefixes.size >= FilePrefixFavorites.MAX_COUNT
+        favFilePrefixes = FilePrefixFavorites.add(favFilePrefixes, prefix).toMutableList()
+        persistFavPrefixes()
+        rebuildFavPrefixChips()
+        toast(if (full) "已存为常用文件名前缀：$prefix（最多 ${FilePrefixFavorites.MAX_COUNT} 个，最旧的已挤掉）" else "已存为常用文件名前缀：$prefix")
+    }
+
+    private fun deleteFavPrefix(prefix: String) {
+        favFilePrefixes = FilePrefixFavorites.remove(favFilePrefixes, prefix).toMutableList()
+        persistFavPrefixes()
+        rebuildFavPrefixChips()
+        toast("已删除常用文件名前缀：$prefix")
+    }
+
+    // ---- 常用保存目录模板（v1.4.9：作用于「自定义目录模板」输入框） ----
+
+    private fun loadFavDirTemplates() {
+        val raw = getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE)
+            .getString(DirTemplateFavorites.PREFS_KEY, "")
+        favDirTemplates = DirTemplateFavorites.parse(raw).toMutableList()
+    }
+
+    private fun persistFavDirTemplates() {
+        getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(DirTemplateFavorites.PREFS_KEY, DirTemplateFavorites.serialize(favDirTemplates))
+            .apply()
+    }
+
+    private fun rebuildFavDirTemplateChips() {
+        dirTemplateFavRow.removeAllViews()
+        if (favDirTemplates.isEmpty()) {
+            dirTemplateFavRow.addView(TextView(this).apply {
+                text = "（还没有常用目录模板：在上面目录模板框填好，再点「＋ 把目录模板框里的内容存为常用目录」）"
+                textSize = 12f
+                setTextColor(getColor(R.color.text_secondary))
+                setPadding(0, dp(4), 0, dp(4))
+            })
+            return
+        }
+        for (tpl in favDirTemplates) {
+            dirTemplateFavRow.addView(makeFavChip(
+                tpl,
+                onClick = {
+                    etDirTemplate.setText(tpl)
+                    etDirTemplate.setSelection(etDirTemplate.text.length)
+                    toast("已填入目录模板框：$tpl")
+                },
+                onLongClick = { deleteFavDirTemplate(tpl) },
+            ))
+        }
+    }
+
+    private fun saveCurrentDirTemplateAsFav() {
+        val tpl = etDirTemplate.text.toString().trim()
+        if (tpl.isEmpty()) {
+            toast("先在「自定义目录模板」输入框里填好内容（如 {分类}/{年月}），再点保存")
+            return
+        }
+        if (DirTemplateFavorites.contains(favDirTemplates, tpl)) {
+            toast("已经在常用目录模板里了：$tpl")
+            return
+        }
+        val full = favDirTemplates.size >= DirTemplateFavorites.MAX_COUNT
+        favDirTemplates = DirTemplateFavorites.add(favDirTemplates, tpl).toMutableList()
+        persistFavDirTemplates()
+        rebuildFavDirTemplateChips()
+        toast(if (full) "已存为常用目录模板：$tpl（最多 ${DirTemplateFavorites.MAX_COUNT} 个，最旧的已挤掉）" else "已存为常用目录模板：$tpl")
+    }
+
+    private fun deleteFavDirTemplate(tpl: String) {
+        favDirTemplates = DirTemplateFavorites.remove(favDirTemplates, tpl).toMutableList()
+        persistFavDirTemplates()
+        rebuildFavDirTemplateChips()
+        toast("已删除常用目录模板：$tpl")
+    }
+
+    /** 收藏标签的统一样式（点一下填入，长按删除）。 */
+    private fun makeFavChip(textValue: String, onClick: () -> Unit, onLongClick: () -> Unit): TextView =
+        TextView(this).apply {
+            text = textValue
+            textSize = 13f
+            setTextColor(getColor(R.color.brand_primary))
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = dp(260)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(Color.parseColor("#E8F0FE"))
+                setStroke(dp(1), getColor(R.color.brand_primary))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { rightMargin = dp(6); topMargin = dp(4); bottomMargin = dp(4) }
+            setOnClickListener { onClick() }
+            setOnLongClickListener { onLongClick(); true }
+        }
 
     private fun copyFilterCode() {
         val code = FilterCodec.encode(currentFilterDraft())
@@ -3195,6 +3434,20 @@ class MainActivity : Activity() {
                 return null
             }
         }
+        // v1.4.9：排除文件名正则 / 上传星期 校验
+        val excludeNameRegexText = etExcludeNameRegex.text.toString().trim()
+        if (excludeNameRegexText.isNotEmpty()) {
+            val err = runCatching { Regex(excludeNameRegexText, RegexOption.IGNORE_CASE) }.exceptionOrNull()
+            if (err != null) {
+                toast("排除文件名正则写法不对：${err.message?.take(80) ?: "语法错误"}")
+                return null
+            }
+        }
+        val uploadWeekdaysRaw = etUploadWeekdays.text.toString().trim()
+        if (uploadWeekdaysRaw.isNotEmpty() && ScanConfig.parseWeekdayMask(uploadWeekdaysRaw) == 0) {
+            toast("上传星期写法不对：支持 1~7（周一=1 … 周日=7），可写 1,3,5 或 1-5 或 周一~周五（空 = 不限）")
+            return null
+        }
         val hourStartRaw = etUploadHourStart.text.toString().trim()
         var uploadHourStart = -1
         if (hourStartRaw.isNotEmpty()) {
@@ -3314,6 +3567,7 @@ class MainActivity : Activity() {
             (etOlderDays.text.toString().trim().toIntOrNull() ?: 0) > 0 ||
             afterDate.isNotEmpty() || beforeDate.isNotEmpty() ||
             nameRegexText.isNotEmpty() || uploadHourStart >= 0 || uploadHourEnd >= 0 ||
+            excludeNameRegexText.isNotEmpty() || uploadWeekdaysRaw.isNotEmpty() ||
             minFolderDepth > 0 || maxFolderDepth > 0 ||
             minDownloadTimes > 0 || maxDownloadTimes > 0 || recentHours > 0 ||
             minNameLen > 0 || maxNameLen > 0 ||
@@ -3422,6 +3676,9 @@ class MainActivity : Activity() {
             put("uploadHourEnd", uploadHourEnd)
             put("minFolderDepth", minFolderDepth)
             put("maxFolderDepth", maxFolderDepth)
+            // v1.4.9 新增
+            put("excludeNameRegex", excludeNameRegexText)
+            put("uploadWeekdays", uploadWeekdaysRaw)
         }
     }
 
@@ -3520,6 +3777,30 @@ class MainActivity : Activity() {
     private fun exportExtStats() {
         asyncCall(JSONObject().put("cmd", "exportExtStats"), 8000) { r ->
             if (r != null && r.optBoolean("ok")) toast("扩展名统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.4.9：导出上传者统计 CSV（按上传者汇总文件数/大小/占比）。 */
+    private fun exportUploaderStats() {
+        asyncCall(JSONObject().put("cmd", "exportUploaderStats"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("上传者统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.4.9：导出上传月份统计 CSV（按上传年月汇总文件数/大小/占比）。 */
+    private fun exportMonthStats() {
+        asyncCall(JSONObject().put("cmd", "exportMonthStats"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("上传月份统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.4.9：导出按群统计 CSV（多群扫描时每个群的目录/文件/命中/错误统计）。 */
+    private fun exportGroupStats() {
+        asyncCall(JSONObject().put("cmd", "exportGroupStats"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("按群统计已导出：${r.optString("path")}")
             else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }
@@ -3756,6 +4037,16 @@ class MainActivity : Activity() {
                     }
                     if (parts.isNotEmpty()) sb.append("\n上传者 Top：").append(parts.joinToString(" · "))
                 }
+                // v1.4.9：最大文件 Top（按大小从大到小，最多 5 个）
+                val topLargest = scan.optJSONArray("topLargest")
+                if (topLargest != null && topLargest.length() > 0) {
+                    val parts = ArrayList<String>()
+                    for (i in 0 until topLargest.length()) {
+                        val o = topLargest.optJSONObject(i) ?: continue
+                        parts.add("${o.optString("name")}（${Formats.size(o.optLong("size"))}）")
+                    }
+                    if (parts.isNotEmpty()) sb.append("\n最大文件 Top：").append(parts.joinToString(" · "))
+                }
                 // v1.4.6：重复文件统计（按文件名 / 按 MD5）+ 已下载/未下载数量
                 if (matched > 0) {
                     val dup = scan.optJSONObject("duplicates")
@@ -3779,7 +4070,7 @@ class MainActivity : Activity() {
                 tvScanSummary.text = sb.toString()
                 // v1.3.3：baseKey 带任务号防两次统计完全相同的任务不刷新；预览 key 再带「只看还没下载」维度
                 previewBaseKey = "$currentJobId:${scan.optString("groupCode")}:$groupsTotal:$matched:$matchedBytes:$folders:$files"
-                val key = "$previewBaseKey:undone=${cbPreviewUndone.isChecked}"
+                val key = previewLoadKey(previewBaseKey, cbPreviewUndone.isChecked)
                 if (key != previewKey) loadPreview(key)
                 if (overall == "done" && (matched == 0)) tvPreview.text = "（没有符合条件的文件）"
             }
@@ -3867,14 +4158,22 @@ class MainActivity : Activity() {
         }
     }
 
+    /** v1.4.9：预览刷新 key（任务结果 + 只看未下载 + 预览搜索词）。 */
+    private fun previewLoadKey(base: String, undone: Boolean): String {
+        val q = if (::etPreviewQuery.isInitialized) etPreviewQuery.text.toString().trim() else ""
+        return "$base:undone=$undone:q=$q"
+    }
+
     private fun loadPreview(key: String) {
         previewKey = key
         // v1.3.2：在主线程先取好「只看未下载」开关值，避免后台线程读写界面控件
         val onlyUndone = cbPreviewUndone.isChecked
+        // v1.4.9：预览关键词筛选（在主线程取好）
+        val query = if (::etPreviewQuery.isInitialized) etPreviewQuery.text.toString().trim() else ""
         ioExec {
             val r = ProtocolClient.call(
                 JSONObject().put("cmd", "matches").put("offset", 0).put("limit", 200)
-                    .put("onlyUndone", onlyUndone),
+                    .put("onlyUndone", onlyUndone).put("query", query),
                 5000,
             )
             main.post {
@@ -3888,7 +4187,12 @@ class MainActivity : Activity() {
                 val total = r.optInt("total")
                 val arr = r.optJSONArray("items")
                 if (arr == null || arr.length() == 0) {
-                    tvPreview.text = if (onlyUndone) "（没有未下载的命中文件）" else "（没有命中文件）"
+                    tvPreview.text = when {
+                        query.isNotEmpty() && onlyUndone -> "（没有符合当前搜索词且未下载的命中文件）"
+                        query.isNotEmpty() -> "（没有符合当前搜索词的命中文件）"
+                        onlyUndone -> "（没有未下载的命中文件）"
+                        else -> "（没有命中文件）"
+                    }
                     return@post
                 }
                 val sb = StringBuilder()

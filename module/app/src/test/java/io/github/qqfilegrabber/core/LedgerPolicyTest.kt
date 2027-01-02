@@ -3,6 +3,7 @@ package io.github.qqfilegrabber.core
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class LedgerPolicyTest {
 
@@ -27,5 +28,22 @@ class LedgerPolicyTest {
         assertFalse(LedgerPolicy.recordedPresent(path) { false })
         // 台账里路径是空的（异常老数据）→ 不跳过
         assertFalse(LedgerPolicy.recordedPresent("   ") { true })
+    }
+
+    @Test
+    fun v149_recordedPresentReadOnly_trustsRelativePath_andVerifiesAbsoluteFile() {
+        // MediaStore 相对路径：只能信台账 → 记过就算已下载
+        assertTrue(LedgerPolicy.recordedPresentReadOnly("Download/QQ群文件抓取器/学习群_1/文档/a.pdf"))
+        // 绝对路径（直写/应用外部目录）：文件真的在才算
+        val f = File.createTempFile("qfg_ledger_", ".bin")
+        try {
+            assertTrue(LedgerPolicy.recordedPresentReadOnly(f.absolutePath))
+        } finally {
+            f.delete()
+        }
+        assertFalse(LedgerPolicy.recordedPresentReadOnly(f.absolutePath))
+        // 没记过 / 空白 → 不算已下载
+        assertFalse(LedgerPolicy.recordedPresentReadOnly(null))
+        assertFalse(LedgerPolicy.recordedPresentReadOnly("   "))
     }
 }

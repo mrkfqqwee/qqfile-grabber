@@ -359,6 +359,26 @@ class FormatsTest {
         assertEquals("数学 作业.final.pdf", Formats.fileNameFromTemplate("{基名}.final", "数学 作业.pdf", "学习群", 123456L, "张三", t, 1))
     }
 
+    @Test
+    fun v149_fileNameFromTemplate_categoryMonthAndSizeBucket() {
+        val t = 1700000000L
+        val month = Formats.monthOf(t)
+        // v1.4.9：新增 {分类}/{类型}、{年月}、{大小档} 占位符（全角大括号也认）
+        assertEquals("文档_${month}_小于1MB_讲义.pdf", Formats.fileNameFromTemplate(
+            "{分类}_{年月}_{大小档}_{原名}", "讲义.pdf", uploadTimeSec = t, category = FileCategory.DOC, sizeBytes = 100L,
+        ))
+        assertEquals("文档_${month}_10-100MB_讲义.pdf", Formats.fileNameFromTemplate(
+            "{类型}_{年月}_{大小档}_{原名}", "讲义.pdf", uploadTimeSec = t, category = FileCategory.DOC, sizeBytes = 20L * 1024 * 1024,
+        ))
+        assertEquals("其他_未知时间_100MB以上_a.mp4", Formats.fileNameFromTemplate(
+            "｛分类｝_｛年月｝_｛大小档｝_｛原名｝", "a.mp4", uploadTimeSec = 0L, sizeBytes = 200L * 1024 * 1024,
+        ))
+        // 不传分类按「其他」，不传大小按 0（小于1MB）；旧调用位置参数不受影响（index 仍是第 7 个参数）
+        assertEquals("文档_${month}_小于1MB_x.pdf", Formats.fileNameFromTemplate(
+            "{分类}_{年月}_{大小档}_{原名}", "x.pdf", "", 0L, "", t, 1, FileCategory.DOC, 0L,
+        ))
+    }
+
     // ---------- v1.4.2：按上传周归档 ----------
 
     @Test
@@ -411,5 +431,32 @@ class FormatsTest {
         assertEquals("Download/QQ群文件抓取器/学习群_1/文档/", Formats.mediaStoreRelativePath("学习群_1/文档"))
         assertEquals("Download/QQ群文件抓取器/学习群_1/文档/", Formats.mediaStoreRelativePath("/学习群_1/文档/"))
         assertEquals("Download/QQ群文件抓取器/学习群_1/", Formats.mediaStoreRelativePath("学习群_1/"))
+    }
+
+    // ---------- v1.4.9：截断不劈开 emoji 代理对 ----------
+
+    @Test
+    fun v149_truncation_neverSplitsEmojiSurrogatePairs() {
+        // 79 个 a + emoji（占 2 个 char）：按 80 截断正好切在 emoji 的高位代理上 → 整个 emoji 丢掉，不能留半个
+        val seg = Formats.pathSegment("a".repeat(79) + "😀" + "tail", "fb")
+        assertEquals(79, seg.length)
+        assertTrue(!Character.isHighSurrogate(seg.last()))
+
+        val raw = "b".repeat(115) + "😀" + "c".repeat(10) + ".pdf"
+        val file = Formats.fileName(raw, "fb")
+        assertTrue(file.length <= 120)
+        assertTrue(file.endsWith(".pdf"))
+        assertTrue(file.dropLast(4).none { Character.isHighSurrogate(it) })
+
+        val tpl = Formats.relativeDirTemplate(
+            groupName = "学习群",
+            groupCode = 1L,
+            category = FileCategory.DOC,
+            template = "x/" + "d".repeat(79) + "😀tail",
+        )
+        // 模板目录段同样不能出现落单的高位代理
+        for (part in tpl.split('/')) {
+            if (part.isNotEmpty()) assertTrue(!Character.isHighSurrogate(part.last()))
+        }
     }
 }

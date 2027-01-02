@@ -131,4 +131,28 @@ class ScanStatsTest {
         assertEquals(DoneCounts(3, 0), ScanStats.doneCounts(list) { true })
         assertEquals(DoneCounts(0, 0), ScanStats.doneCounts(emptyList()) { true })
     }
+
+    // ---------- v1.4.9：最大文件 Top ----------
+
+    @Test
+    fun v149_topLargest_sortsBySizeDescThenNameAsc_andLimits() {
+        fun big(name: String, size: Long) = MatchEntry(
+            fileId = "id-$name", name = name, folderPath = "", category = FileCategory.OTHER,
+            size = size, busId = 102,
+        )
+        val list = listOf(
+            big("b.mp4", 500),
+            big("a.mp4", 500),
+            big("huge.zip", 900),
+            big("tiny.txt", 1),
+            big("mid.pdf", 200),
+        )
+        val top3 = ScanStats.topLargest(list, 5).take(3)
+        assertEquals(listOf("huge.zip", "a.mp4", "b.mp4"), top3.map { it.name })
+        assertEquals(listOf("huge.zip", "a.mp4", "b.mp4"), ScanStats.topLargest(list, 3).map { it.name })
+        assertTrue(ScanStats.topLargest(emptyList(), 5).isEmpty())
+        assertTrue(ScanStats.topLargest(list, 0).isEmpty())
+        // 不改原列表
+        assertEquals(listOf("b.mp4", "a.mp4", "huge.zip", "tiny.txt", "mid.pdf"), list.map { it.name })
+    }
 }

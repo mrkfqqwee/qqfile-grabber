@@ -5,7 +5,9 @@ import io.github.qqfilegrabber.core.FileCategory
 import io.github.qqfilegrabber.core.Formats
 import io.github.qqfilegrabber.core.DedupeKeep
 import io.github.qqfilegrabber.core.GroupTarget
+import io.github.qqfilegrabber.core.MatchEntry
 import io.github.qqfilegrabber.core.NameMatchMode
+import io.github.qqfilegrabber.core.PreviewFilter
 import io.github.qqfilegrabber.core.ScanConfig
 import io.github.qqfilegrabber.core.ScanEngine
 import io.github.qqfilegrabber.core.ScanStats
@@ -27,7 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.4.8"
+    const val VERSION = "1.4.9"
 
     private val started = AtomicBoolean(false)
 
@@ -153,6 +155,22 @@ object GrabServer {
             val path = GrabController.exportExtStatsCsv()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        // v1.4.9：导出上传者统计 CSV / 上传月份统计 CSV / 按群统计 CSV
+        "exportUploaderStats" -> {
+            val path = GrabController.exportUploaderStatsCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        "exportMonthStats" -> {
+            val path = GrabController.exportMonthStatsCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        "exportGroupStats" -> {
+            val path = GrabController.exportGroupStatsCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("还没有各群扫描统计（先扫描一次），或写不进保存目录")
         }
         "resetBaseline" -> try {
             GrabController.resetScanBaseline()
@@ -362,12 +380,16 @@ object GrabServer {
             excludeNameCjk = c.optBoolean("excludeNameCjk", false),
             excludeNameDigit = c.optBoolean("excludeNameDigit", false),
             // ---- v1.4.8 新增 ----
-            nameRegex = c.optString("nameRegex", "").trim().take(200),
+            // v1.4.9 修复：之前 .take(200) 会把界面里合法但较长的正则截断成非法正则，核心层按「不命中」处理 → 整个扫描静默 0 命中
+            nameRegex = c.optString("nameRegex", "").trim(),
             keywordBaseNameOnly = c.optBoolean("keywordBaseNameOnly", false),
             uploadHourStart = c.optInt("uploadHourStart", -1).takeIf { it in 0..23 } ?: -1,
             uploadHourEnd = c.optInt("uploadHourEnd", -1).takeIf { it in 0..23 } ?: -1,
             minFolderDepth = c.optInt("minFolderDepth", 0).coerceIn(0, 100),
             maxFolderDepth = c.optInt("maxFolderDepth", 0).coerceIn(0, 100),
+            // ---- v1.4.9 新增 ----
+            excludeNameRegex = c.optString("excludeNameRegex", "").trim(),
+            uploadWeekdays = c.optString("uploadWeekdays", "").trim(),
         )
     }
 
@@ -447,6 +469,17 @@ object GrabServer {
             tuArr.put(JSONObject().put("name", name).put("count", count))
         }
         sj.put("topUploaders", tuArr)
+        // v1.4.9：最大文件 Top（最多 5 个，按大小从大到小）
+        val tlArr = JSONArray()
+        for (m in ScanStats.topLargest(matchSnapshot, 5)) {
+            tlArr.put(
+                JSONObject()
+                    .put("name", m.name)
+                    .put("size", m.size)
+                    .put("groupName", m.groupName),
+            )
+        }
+        sj.put("topLargest", tlArr)
         // v1.4.6：扫描汇总显示重复文件统计（按文件名 / 按 MD5）+ 已下载/未下载数量
         val dupName = ScanStats.duplicateStats(matchSnapshot, byMd5 = false)
         val dupMd5 = ScanStats.duplicateStats(matchSnapshot, byMd5 = true)
@@ -458,9 +491,13 @@ object GrabServer {
         )
         // v1.4.7 修复：没有命中时不要去拿 sinkOrNull()——AndroidFileSink 构造时会 detectMode() 在 Download
         // 建目录写 .write_probe；只打开 App / 只扫描不该碰保存目录（恢复 v1.2.1 的只读扫描行为）
+        // v1.4.9 修复：有命中时也改成只读查台账（AndroidFileSink.isDownloadedReadOnly），
+        // 不再为了统计「已下载/未下载」构造 sink、探测 Download；和 isDownloaded 同一口径
         if (matchSnapshot.isNotEmpty()) {
-            val doneSinkForCount = sinkOrNull()
-            val dc = ScanStats.doneCounts(matchSnapshot) { m -> doneSinkForCount?.isDownloaded(m.fileId) == true }
+            val ctxCount = HostEnv.appContext
+            val dc = ScanStats.doneCounts(matchSnapshot) { m ->
+                ctxCount != null && AndroidFileSink.isDownloadedReadOnly(ctxCount, m.fileId)
+            }
             sj.put("doneCount", dc.done)
             sj.put("undoneCount", dc.undone)
         }
@@ -490,18 +527,22 @@ object GrabServer {
         val limit = req.optInt("limit", 100).coerceIn(1, 500)
         val arr = JSONArray()
         // v1.2.0：预览里标注「已下载」（v1.2.1 起和 exists 同口径：直写模式还会校验台账里记的文件真的还在）
-        val doneSink = sinkOrNull()
+        // v1.4.9：改走只读台账判定，预览轮询不构造 sink、不在 Download 建目录/写 .write_probe
+        val ctxDone = HostEnv.appContext
+        fun doneOf(m: MatchEntry): Boolean = ctxDone != null && AndroidFileSink.isDownloadedReadOnly(ctxDone, m.fileId)
         // v1.3.2：预览只看未下载——过滤掉本地已经有的命中（total 也变成过滤后的数量）
         val all = GrabController.matches
-        val list = if (req.optBoolean("onlyUndone", false)) {
-            ScanStats.onlyUndone(all) { m -> doneSink?.isDownloaded(m.fileId) == true }
+        val undone = if (req.optBoolean("onlyUndone", false)) {
+            ScanStats.onlyUndone(all) { m -> doneOf(m) }
         } else {
             all
         }
+        // v1.4.9：预览关键词筛选（在「只看未下载」之后过滤；total 是筛选后的数量）
+        val list = PreviewFilter.filter(undone, req.optString("query", ""))
         val end = minOf(list.size, offset + limit)
         for (i in offset until end) {
             val m = list[i]
-            val done = doneSink?.isDownloaded(m.fileId) == true
+            val done = doneOf(m)
             arr.put(
                 JSONObject()
                     .put("done", done)

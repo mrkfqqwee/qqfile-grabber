@@ -24,7 +24,7 @@ class AndroidFileSink(private val ctx: Context) : FileSink {
 
     val mode: Mode = detectMode()
 
-    private val prefs = ctx.getSharedPreferences("qqfilegrab_ledger", Context.MODE_PRIVATE)
+    private val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private val directRoot: File
         get() = when (mode) {
@@ -65,7 +65,10 @@ class AndroidFileSink(private val ctx: Context) : FileSink {
     override fun exists(task: DownloadTask): Boolean {
         val recorded = prefs.getString(key(task.match.fileId), null)
         if (recorded != null) {
-            if (mode == Mode.MEDIASTORE) return true
+            // v1.4.9：统一走台账纯读判定——MediaStore 记的相对路径信台账；绝对路径（直写/应用外部目录，
+            // 或以前直写留下、后来切到 MediaStore 的旧记录）确认文件真的还在
+            if (LedgerPolicy.recordedPresentReadOnly(recorded)) return true
+            if (mode == Mode.MEDIASTORE) return false
             // v1.1.1：直写/应用外部目录模式下还要确认台账里记的文件真的还在；
             // 用户手删/移走下载目录里的文件后不能再误判「已下载」跳过，要重新下回来
             if (LedgerPolicy.recordedPresent(recorded) { p -> File(p).isFile }) return true
@@ -195,8 +198,8 @@ class AndroidFileSink(private val ctx: Context) : FileSink {
      */
     fun isDownloaded(fileId: String): Boolean {
         val recorded = donePath(fileId) ?: return false
-        if (mode == Mode.MEDIASTORE) return true
-        return LedgerPolicy.recordedPresent(recorded) { p -> File(p).isFile }
+        // v1.4.9：和只读判定/ exists 同一口径（相对路径信台账，绝对路径确认文件还在）
+        return LedgerPolicy.recordedPresentReadOnly(recorded)
     }
 
     /**
@@ -261,6 +264,21 @@ class AndroidFileSink(private val ctx: Context) : FileSink {
                 GrabLog.w("sink: 写清单失败 $relPath: ${t.message}")
                 null
             }
+        }
+    }
+
+    companion object {
+        const val PREFS_NAME = "qqfilegrab_ledger"
+
+        /**
+         * v1.4.9：只读查台账，不构造 AndroidFileSink（不 detectMode、不在 Download 建目录、不写 .write_probe）。
+         * 预览列表的〔已下载〕标记、扫描汇总的已下载/未下载数量都用它——只扫描不该碰保存目录。
+         */
+        fun isDownloadedReadOnly(ctx: Context, fileId: String): Boolean {
+            val recorded = runCatching {
+                ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString("done_$fileId", null)
+            }.getOrNull()
+            return LedgerPolicy.recordedPresentReadOnly(recorded)
         }
     }
 }

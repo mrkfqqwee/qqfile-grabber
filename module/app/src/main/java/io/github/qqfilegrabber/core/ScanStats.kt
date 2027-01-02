@@ -89,4 +89,15 @@ object ScanStats {
         for (m in matches) if (isDone(m)) done++
         return DoneCounts(done, matches.size - done)
     }
+
+    /**
+     * 最大文件 Top（v1.4.9）：按文件大小从大到小，大小相同按文件名升序，取前 [limit] 个。
+     * 纯函数，不改原列表；空列表或 limit <= 0 返回空。
+     */
+    fun topLargest(matches: List<MatchEntry>, limit: Int = 5): List<MatchEntry> {
+        if (matches.isEmpty() || limit <= 0) return emptyList()
+        return matches.sortedWith(
+            compareByDescending<MatchEntry> { it.size.coerceAtLeast(0L) }.thenBy { it.name },
+        ).take(limit)
+    }
 }

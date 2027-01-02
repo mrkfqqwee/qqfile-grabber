@@ -540,4 +540,20 @@ class JobPlanningTest {
         assertTrue(SortMode.KEYS.contains("name_natural_desc"))
         assertEquals(18, SortMode.KEYS.size)
     }
+
+    // ---------- v1.4.9 bug 修复 ----------
+
+    @Test
+    fun v149_dedupeWithoutMd5_trimsName_andCollapsesWhitespaceVariants() {
+        val list = listOf(
+            m("a", 100, name = " Report.pdf"),
+            m("b", 100, name = "report.pdf "),
+            m("c", 100, name = " report.PDF "),
+            m("d", 200, name = "report.pdf"),
+        )
+        // 无 MD5 按「文件名（trim+忽略大小写）+ 大小」去重：a/b/c 只差首尾空格/大小写，同大小 → 只留 a；d 大小不同另算
+        assertEquals(listOf("a", "d"), JobPlanner.dedupe(list).map { it.fileId })
+        // 同名去重本来就会 trim：全部同名 → 只留 a
+        assertEquals(listOf("a"), JobPlanner.dedupe(list, DedupeKeep.FIRST.key, byNameOnly = true).map { it.fileId })
+    }
 }

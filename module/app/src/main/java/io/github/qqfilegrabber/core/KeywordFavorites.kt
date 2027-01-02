@@ -204,6 +204,38 @@ object FileNameTemplateFavorites {
     fun remove(items: List<String>, template: String): List<String> = ChipList.remove(items, template)
 }
 
+/** 常用文件名前缀（v1.4.9：作用于「保存文件名前缀」输入框；单独 key，最多 20 个）。 */
+object FilePrefixFavorites {
+    const val MAX_COUNT = 20
+    const val PREFS_KEY = "fav_file_prefixes"
+
+    fun parse(raw: String?): List<String> = ChipList.parse(raw, MAX_COUNT)
+
+    fun serialize(items: List<String>): String = ChipList.serialize(items)
+
+    fun contains(items: List<String>, prefix: String): Boolean = ChipList.contains(items, prefix)
+
+    fun add(items: List<String>, prefix: String): List<String> = ChipList.add(items, prefix, MAX_COUNT)
+
+    fun remove(items: List<String>, prefix: String): List<String> = ChipList.remove(items, prefix)
+}
+
+/** 常用保存目录模板（v1.4.9：作用于「自定义目录模板」输入框；单独 key，最多 20 个）。 */
+object DirTemplateFavorites {
+    const val MAX_COUNT = 20
+    const val PREFS_KEY = "fav_dir_templates"
+
+    fun parse(raw: String?): List<String> = ChipList.parse(raw, MAX_COUNT)
+
+    fun serialize(items: List<String>): String = ChipList.serialize(items)
+
+    fun contains(items: List<String>, template: String): Boolean = ChipList.contains(items, template)
+
+    fun add(items: List<String>, template: String): List<String> = ChipList.add(items, template, MAX_COUNT)
+
+    fun remove(items: List<String>, template: String): List<String> = ChipList.remove(items, template)
+}
+
 /** 常用词条（一行一个）的通用逻辑：常用关键词 / 常用后缀 / 常用排除词 / 常用上传者 / 常用路径 / 常用剪枝词 / 常用文件名模板 / 常用排除后缀/路径/上传者共用。 */
 internal object ChipList {
     fun parse(raw: String?, max: Int): List<String> {
