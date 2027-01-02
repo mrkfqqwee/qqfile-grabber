@@ -148,6 +148,11 @@ data class FilterDraft(
     val nameStartsWithCjk: Boolean = false,
     val excludeNameStartsWithCjk: Boolean = false,
     val onlyRootFiles: Boolean = false,
+    // ---- v1.7.18 新增 ----
+    val extMinHits: String = "",
+    val excludeExtMinHits: String = "",
+    val nameContainsUploader: Boolean = false,
+    val excludeNameContainsUploader: Boolean = false,
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -281,6 +286,11 @@ data class FilterDraft(
         append("nameStartsWithCjk=").append(nameStartsWithCjk).append('\n')
         append("excludeNameStartsWithCjk=").append(excludeNameStartsWithCjk).append('\n')
         append("onlyRootFiles=").append(onlyRootFiles).append('\n')
+        // v1.7.18
+        append("extMinHits=").append(sanitize(extMinHits)).append('\n')
+        append("excludeExtMinHits=").append(sanitize(excludeExtMinHits)).append('\n')
+        append("nameContainsUploader=").append(nameContainsUploader).append('\n')
+        append("excludeNameContainsUploader=").append(excludeNameContainsUploader).append('\n')
     }
 
     companion object {
@@ -419,6 +429,10 @@ data class FilterDraft(
                     "nameStartsWithCjk" -> d.copy(nameStartsWithCjk = v.toBoolean())
                     "excludeNameStartsWithCjk" -> d.copy(excludeNameStartsWithCjk = v.toBoolean())
                     "onlyRootFiles" -> d.copy(onlyRootFiles = v.toBoolean())
+                    "extMinHits" -> d.copy(extMinHits = v)
+                    "excludeExtMinHits" -> d.copy(excludeExtMinHits = v)
+                    "nameContainsUploader" -> d.copy(nameContainsUploader = v.toBoolean())
+                    "excludeNameContainsUploader" -> d.copy(excludeNameContainsUploader = v.toBoolean())
                     else -> d
                 }
             }

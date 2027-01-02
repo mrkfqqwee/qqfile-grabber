@@ -300,4 +300,35 @@ class FilterReportTest {
         assertFalse(plain.contains("只抓群根目录文件"))
     }
 
+
+    // ---------- v1.7.18：后缀至少命中 / 文件名包含上传者名字 ----------
+
+    @Test
+    fun v1718_newConditionLinesListed() {
+        val txt = FilterReport.build(
+            ScanConfig(
+                customExts = setOf("pdf", "zip"),
+                extMinHits = 2,
+                excludeExts = setOf("bak", "tmp"),
+                excludeExtMinHits = 2,
+                nameContainsUploader = true,
+                excludeNameContainsUploader = true,
+            ),
+            version = "1.7.18",
+        )
+        assertTrue(txt.contains("自定义后缀至少命中 2 个：是"))
+        assertTrue(txt.contains("排除后缀至少命中 2 个才排除：是"))
+        assertTrue(txt.contains("只抓文件名包含上传者名字：是"))
+        assertTrue(txt.contains("排除文件名包含上传者名字：是"))
+        assertTrue(txt.contains("v1.7.18"))
+        // 只填阈值但没填后缀：不列入条件；默认不误报
+        val noExt = FilterReport.build(ScanConfig(extMinHits = 2, excludeExtMinHits = 2), version = "1.7.18")
+        assertFalse(noExt.contains("自定义后缀至少命中"))
+        assertFalse(noExt.contains("排除后缀至少命中"))
+        assertFalse(noExt.contains("只抓文件名包含上传者名字"))
+        val only = FilterReport.build(ScanConfig(nameContainsUploader = true), version = "1.7.18")
+        assertTrue(only.contains("只抓文件名包含上传者名字：是"))
+        assertFalse(only.contains("排除文件名包含上传者名字"))
+    }
+
 }

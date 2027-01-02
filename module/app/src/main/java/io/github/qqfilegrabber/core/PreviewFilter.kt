@@ -15,6 +15,8 @@ import java.util.Locale
  *   `size:>=10mb` / `大小:` 按文件大小比较（支持 > >= < <= =、区间 `1mb-10mb` / `1mb..10mb` / `1mb~10mb`，单位 B/KB/MB/GB/TB 不区分大小写，无单位按字节；
  *   v1.7.17 修复：区间只在右边写单位时左边沿用同一单位，如 `10-20mb` = 10MB~20MB，不再把左边 10 当 10 字节）；
  *   `dl:>=100` / `下载:` / `下载次数:` 按下载次数比较（同样支持比较符和区间，如 `dl:10-100`、`dl:<5`、`dl:0`）；
+ *   v1.7.18：`len:>=4` / `len:4-10` / `文件名长度:` / `名称长度:` 按文件名长度（trim 后码点数，emoji 算 1 个字）比较，支持比较符和区间；
+ *   `depth:0` / `depth:>=2` / `depth:1-3` / `深度:` / `文件夹深度:` / `目录深度:` 按所在文件夹深度（根目录 0）比较，支持比较符和区间；
  *   `time:7d` / `日期:` / `时间:` / `上传时间:` 按上传时间筛：`7d` / `24h` = 最近 N 天/小时，`unknown` = 时间未知，
  *     `>2026-01-01` / `>=` / `<` / `<=` / `=2026-01-01`（整天）或区间 `2026-01-01..2026-12-31`（含起止当天）；
  *   `re:^第\\d+课` / `正则:` 文件名正则（忽略大小写；语法不对按忽略这个词处理，不会把列表清空）。
@@ -25,7 +27,7 @@ import java.util.Locale
  * - 无法识别的 `xxx:yyy` 仍按普通词走全字段匹配。
  */
 object PreviewFilter {
-    private enum class Field { ANY, NAME, EXT, PATH, UPLOADER, GROUP, TYPE, SIZE, DOWNLOADS, TIME, REGEX }
+    private enum class Field { ANY, NAME, EXT, PATH, UPLOADER, GROUP, TYPE, SIZE, DOWNLOADS, NAME_LEN, FOLDER_DEPTH, TIME, REGEX }
 
     private data class NumCmp(
         val min: Long? = null,
@@ -254,6 +256,8 @@ object PreviewFilter {
             "type", "类型", "分类" -> Field.TYPE
             "size", "大小" -> Field.SIZE
             "dl", "download", "downloads", "下载", "下载次数" -> Field.DOWNLOADS
+            "len", "namelen", "name_len", "文件名长度", "名称长度" -> Field.NAME_LEN
+            "depth", "folderdepth", "folder_depth", "深度", "文件夹深度", "目录深度" -> Field.FOLDER_DEPTH
             "time", "date", "日期", "时间", "上传时间" -> Field.TIME
             "re", "regex", "正则" -> Field.REGEX
             else -> Field.ANY
@@ -285,7 +289,8 @@ object PreviewFilter {
                 if (alts.isEmpty()) null else Term(Rule.Text(field, alts))
             }
             Field.SIZE -> parseNumCmp(value, isSize = true)?.let { Term(Rule.Number(Field.SIZE, it)) }
-            Field.DOWNLOADS -> parseNumCmp(value, isSize = false)?.let { Term(Rule.Number(Field.DOWNLOADS, it)) }
+            Field.DOWNLOADS, Field.NAME_LEN, Field.FOLDER_DEPTH ->
+                parseNumCmp(value, isSize = false)?.let { Term(Rule.Number(field, it)) }
             Field.TIME -> parseTimeCond(value)?.let { Term(Rule.Time(it)) }
             Field.REGEX -> {
                 val re = runCatching { Regex(value, RegexOption.IGNORE_CASE) }.getOrNull()
@@ -301,7 +306,15 @@ object PreviewFilter {
     private fun hit(m: MatchEntry, rule: Rule, nowSec: Long): Boolean = when (rule) {
         is Rule.Pattern -> rule.regex.containsMatchIn(m.name)
         is Rule.Number -> {
-            val v = if (rule.field == Field.SIZE) m.size else m.downloadTimes.toLong()
+            val v = when (rule.field) {
+                Field.SIZE -> m.size
+                Field.NAME_LEN -> {
+                    val n = m.name.trim()
+                    n.codePointCount(0, n.length).toLong()
+                }
+                Field.FOLDER_DEPTH -> ScanConfig.folderDepth(m.folderPath).toLong()
+                else -> m.downloadTimes.toLong()
+            }
             rule.cmp.test(v)
         }
         is Rule.Time -> rule.cond.test(m.uploadTimeSec, nowSec)

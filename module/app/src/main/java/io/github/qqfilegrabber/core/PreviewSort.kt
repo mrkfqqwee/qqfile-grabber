@@ -6,7 +6,7 @@ import java.util.Locale
 /**
  * 命中预览排序（v1.5.0；v1.6.0 新增自然顺序；v1.7.0 新增按上传者 / 下载最多；
  * v1.7.1 新增旧到新 / 冷门优先；v1.7.3 新增按扩展名 / 按文件夹 / 按群聊；
- * v1.7.5 新增名字短→长；v1.7.7 新增名字长→短 / 按类型）：
+ * v1.7.5 新增名字短→长；v1.7.7 新增名字长→短 / 按类型；v1.7.18 新增按上传者→新到旧）：
  * 只改「命中文件预览」列表的展示顺序，不改扫描结果和下载顺序。
  * 空 / 不认识的 key 一律按默认（扫描原顺序）。
  */
@@ -34,6 +34,8 @@ object PreviewSort {
     const val NAME_DESC = "name_desc"
     // v1.7.12
     const val GROUP_TIME_ASC = "group_time_asc"
+    // v1.7.18
+    const val UPLOADER_TIME_DESC = "uploader_time_desc"
 
     data class Option(val key: String, val label: String)
 
@@ -64,6 +66,8 @@ object PreviewSort {
         Option(NAME_DESC, "按名字倒序"),
         // v1.7.12
         Option(GROUP_TIME_ASC, "按群聊→旧到新"),
+        // v1.7.18
+        Option(UPLOADER_TIME_DESC, "按上传者→新到旧"),
     )
 
     fun fromKey(raw: String?): Option {
@@ -111,6 +115,14 @@ object PreviewSort {
             // 之前「 张三」和「张三」会被当成两个不同上传者，带空格的还排到前面
             UPLOADER_ASC -> matches.sortedWith(
                 compareBy<MatchEntry> { it.uploader.trim().lowercase(Locale.ROOT).ifEmpty { "\uFFFF" } }
+                    .thenBy { it.name.lowercase(Locale.ROOT) }
+                    .thenBy { it.size },
+            )
+            // v1.7.18：按上传者→新到旧（上传者忽略大小写升序、空上传者最后；同一上传者内上传时间降序、未知时间最后；
+            // 同时间按名字忽略大小写、再按大小）
+            UPLOADER_TIME_DESC -> matches.sortedWith(
+                compareBy<MatchEntry> { it.uploader.trim().lowercase(Locale.ROOT).ifEmpty { "\uFFFF" } }
+                    .thenByDescending { if (it.uploadTimeSec <= 0L) Long.MIN_VALUE else it.uploadTimeSec }
                     .thenBy { it.name.lowercase(Locale.ROOT) }
                     .thenBy { it.size },
             )

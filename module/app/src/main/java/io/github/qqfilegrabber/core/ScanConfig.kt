@@ -284,6 +284,15 @@ data class ScanConfig(
     val excludeNameStartsWithCjk: Boolean = false,
     /** 只抓群根目录文件（所在文件夹为空）；和 skipRootFiles 同时开时没有任何文件能命中。 */
     val onlyRootFiles: Boolean = false,
+    // ---- v1.7.18 新增 ----
+    /** 自定义后缀至少命中 N 个（按去重后缀词条统计，0 = 按任意/全部规则；>0 时优先于 extAll；空后缀列表不限制）。 */
+    val extMinHits: Int = 0,
+    /** 排除后缀至少命中 N 个才排除（按去重排除后缀词条统计，0 = 任意一个命中就排除；>0 时达阈值才排除）。 */
+    val excludeExtMinHits: Int = 0,
+    /** 只抓文件名（含扩展名，忽略大小写；NFKC 跟随开关）包含上传者名字（trim 后）的文件；上传者名字为空时不命中。 */
+    val nameContainsUploader: Boolean = false,
+    /** 排除文件名（含扩展名，忽略大小写；NFKC 跟随开关）包含上传者名字（trim 后）的文件；上传者名字为空时不排除。 */
+    val excludeNameContainsUploader: Boolean = false,
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
@@ -456,11 +465,12 @@ data class ScanConfig(
         // 1) 排除后缀：后缀 / 去掉扩展名后的名字结尾 / 扩展名命中任意一个 → 直接排除
         // v1.7.3：strictExtMatch 开启时只按扩展名完全相等匹配（排除空白后缀仍由 excludeNoExt 单独控制）
         if (excludeExts.isNotEmpty()) {
-            val hit = if (strictExtMatch) {
-                ext.isNotEmpty() && excludeExts.any { token -> ext == extToken(token) }
-            } else {
-                excludeExts.any { token -> matchesSuffix(lower, ext, extToken(token)) }
+            // v1.7.18：排除后缀至少命中 N 个才排除（按去重词条计数；0 = 老规则任意一个命中就排除）
+            val exExtTokens = excludeExts.map { extToken(it) }.filter { it.isNotEmpty() }.distinct()
+            val exExtHits = exExtTokens.count { t ->
+                if (strictExtMatch) ext.isNotEmpty() && ext == t else matchesSuffix(lower, ext, t)
             }
+            val hit = if (excludeExtMinHits > 0) exExtHits >= excludeExtMinHits else exExtHits > 0
             if (hit) return false
         }
         // 1a) v1.4.2：排除空白后缀（只要带扩展名的文件）
@@ -619,15 +629,19 @@ data class ScanConfig(
         val noTypeFilter = types.isEmpty() && customExts.isEmpty() && !noExt
         // v1.7.3：strictExtMatch 开启时自定义后缀也只按扩展名完全相等匹配（空白后缀按上面的 noExt 单独算）
         // v1.7.12：extAll 开启时每个自定义后缀词都要各自命中（空后缀列表不限制，仍走任意一个命中规则）
-        val extAny = customExts.any { token ->
-            val t = extToken(token)
+        // v1.7.18：自定义后缀至少命中 N 个（按去重词条计数；>0 时优先于 extAll；空后缀列表不限制）
+        val extTokens = customExts.map { extToken(it) }.filter { it.isNotEmpty() }.distinct()
+        val extHitCount = extTokens.count { t ->
             if (strictExtMatch) ext.isNotEmpty() && ext == t else matchesSuffix(lower, ext, t)
         }
         val extAllHit = customExts.isNotEmpty() && customExts.all { token ->
             val t = extToken(token)
             if (strictExtMatch) ext.isNotEmpty() && ext == t else matchesSuffix(lower, ext, t)
         }
-        val suffixHit = (noExt && ext.isEmpty()) || (if (extAll) extAllHit else extAny)
+        val suffixHit = (noExt && ext.isEmpty()) ||
+            (if (extTokens.isEmpty()) false
+            else if (extMinHits > 0) extHitCount >= extMinHits
+            else if (extAll) extAllHit else extHitCount > 0)
         val typeOk = noTypeFilter || category in types || suffixHit
         if (!typeOk) return false
 
@@ -709,6 +723,14 @@ data class ScanConfig(
                 val rawUploader = if (nfkc) Normalizer.normalize(entry.uploader, Normalizer.Form.NFKC) else entry.uploader
                 if (re.containsMatchIn(rawUploader)) return false
             }
+        }
+        // 6e) v1.7.18：文件名包含上传者名字（只抓 / 排除）。上传者名先 trim；空上传者不参与匹配：
+        // 只抓模式下空上传者不命中；排除模式下空上传者不排除。两侧都勾时必然无命中（界面互斥）。
+        if (nameContainsUploader || excludeNameContainsUploader) {
+            val up = norm(entry.uploader.trim())
+            val hitName = up.isNotEmpty() && lower.contains(up)
+            if (nameContainsUploader && !hitName) return false
+            if (excludeNameContainsUploader && hitName) return false
         }
 
         if (minSizeBytes > 0 && entry.size < minSizeBytes) return false

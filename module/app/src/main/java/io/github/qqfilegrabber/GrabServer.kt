@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.7.17"
+    const val VERSION = "1.7.18"
 
     private val started = AtomicBoolean(false)
 
@@ -275,6 +275,12 @@ object GrabServer {
         // v1.7.16：按群聊 × 上传者交叉统计 CSV
         "exportGroupUploader" -> {
             val path = GrabController.exportGroupUploaderCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        // v1.7.18：按群聊 × 月份交叉统计 CSV
+        "exportGroupMonth" -> {
+            val path = GrabController.exportGroupMonthCsv()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("没有可导出的命中文件，或写不进保存目录")
         }
@@ -559,6 +565,11 @@ object GrabServer {
             nameStartsWithCjk = c.optBoolean("nameStartsWithCjk", false),
             excludeNameStartsWithCjk = c.optBoolean("excludeNameStartsWithCjk", false),
             onlyRootFiles = c.optBoolean("onlyRootFiles", false),
+            // ---- v1.7.18 新增 ----
+            extMinHits = c.optInt("extMinHits", 0).coerceIn(0, 1000),
+            excludeExtMinHits = c.optInt("excludeExtMinHits", 0).coerceIn(0, 1000),
+            nameContainsUploader = c.optBoolean("nameContainsUploader", false),
+            excludeNameContainsUploader = c.optBoolean("excludeNameContainsUploader", false),
         )
     }
 

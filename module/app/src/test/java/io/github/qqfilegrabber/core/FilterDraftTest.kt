@@ -780,4 +780,34 @@ class FilterDraftTest {
         assertTrue(bad.onlyRootFiles)
     }
 
+
+    // ---------- v1.7.18 新增 4 个字段 ----------
+
+    @Test
+    fun v1718Fields_roundTrip_and_oldDraftDefaults() {
+        val d = FilterDraft(
+            extMinHits = "2",
+            excludeExtMinHits = "1",
+            nameContainsUploader = true,
+            excludeNameContainsUploader = false,
+        )
+        val back = FilterDraft.decode(d.encode())
+        assertEquals(d, back)
+        assertEquals("2", back.extMinHits)
+        assertEquals("1", back.excludeExtMinHits)
+        assertTrue(back.nameContainsUploader)
+        assertFalse(back.excludeNameContainsUploader)
+        // 老草稿没有这些 key → 默认不新增限制
+        val old = FilterDraft.decode("types=doc\ncustomExts=pdf\n")
+        assertEquals("", old.extMinHits)
+        assertEquals("", old.excludeExtMinHits)
+        assertFalse(old.nameContainsUploader)
+        assertFalse(old.excludeNameContainsUploader)
+        assertEquals("pdf", old.customExts)
+        // 非法布尔按 false
+        val bad = FilterDraft.decode("nameContainsUploader=yes\nexcludeNameContainsUploader=1\n")
+        assertFalse(bad.nameContainsUploader)
+        assertFalse(bad.excludeNameContainsUploader)
+    }
+
 }

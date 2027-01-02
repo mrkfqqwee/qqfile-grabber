@@ -14,7 +14,7 @@ class PreviewSortTest {
 
     @Test
     fun options_andKeyFallback() {
-        assertEquals(19, PreviewSort.OPTIONS.size) // v1.7.10 新增按名字倒序
+        assertEquals(20, PreviewSort.OPTIONS.size) // v1.7.18 新增按上传者→新到旧
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey(null).key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("").key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("bogus").key)
@@ -200,7 +200,7 @@ class PreviewSortTest {
 
     @Test
     fun v173_optionsAndSortByExtensionFolderGroup_withTieBreakers() {
-        assertEquals(19, PreviewSort.OPTIONS.size)
+        assertEquals(20, PreviewSort.OPTIONS.size)
         assertEquals(PreviewSort.EXT_ASC, PreviewSort.fromKey(" EXT_ASC ").key)
         assertEquals("按扩展名", PreviewSort.fromKey("ext_asc").label)
         assertEquals(PreviewSort.PATH_ASC, PreviewSort.fromKey("PATH_ASC").key)
@@ -432,4 +432,38 @@ class PreviewSortTest {
         // 不改原列表
         assertEquals("b_old.pdf", list.first().name)
     }
+
+    // ---------- v1.7.18：按上传者→新到旧 ----------
+
+    @Test
+    fun v1718_uploaderTimeDesc_uploaderAscThenNewestFirst_unknownAndBlankLast() {
+        fun mu(id: String, uploader: String, time: Long, name: String = "$id.pdf", size: Long = 10) = MatchEntry(
+            fileId = id, name = name, folderPath = "", category = FileCategory.OTHER,
+            size = size, busId = 102, uploader = uploader, uploadTimeSec = time,
+        )
+        val list = listOf(
+            mu("bob_old", "Bob", 100),
+            mu("alice_unknown", " Alice ", 0),
+            mu("alice_300", "alice", 300),
+            mu("alice_100_b", "alice", 100, name = "b.pdf"),
+            mu("alice_100_A", "alice", 100, name = "A.pdf"),
+            mu("alice_100_A_small", "alice", 100, name = "A.pdf", size = 50),
+            mu("blank_new", "", 999),
+        )
+        // 上传者忽略大小写/trim 升序（alice < Bob，空上传者最后）；同上传者内上传时间降序（未知时间最后）；
+        // 同时间按名字忽略大小写，同名的再按大小升序（A.pdf 10 在 A.pdf 50 前）
+        assertEquals(
+            listOf(
+                "alice_300", "alice_100_A", "alice_100_A_small", "alice_100_b",
+                "alice_unknown", "bob_old", "blank_new",
+            ),
+            PreviewSort.sort(list, PreviewSort.UPLOADER_TIME_DESC).map { it.fileId },
+        )
+        assertEquals(PreviewSort.UPLOADER_TIME_DESC, PreviewSort.fromKey(" UPLOADER_TIME_DESC ").key)
+        assertEquals("按上传者→新到旧", PreviewSort.fromKey("uploader_time_desc").label)
+        // 不改原列表；空列表安全
+        assertEquals("bob_old", list.first().fileId)
+        assertTrue(PreviewSort.sort(emptyList(), PreviewSort.UPLOADER_TIME_DESC).isEmpty())
+    }
+
 }

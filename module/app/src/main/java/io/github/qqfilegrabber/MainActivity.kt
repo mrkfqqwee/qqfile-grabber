@@ -289,6 +289,11 @@ class MainActivity : Activity() {
     private lateinit var cbNameStartsWithCjk: CheckBox
     private lateinit var cbExcludeNameStartsWithCjk: CheckBox
     private lateinit var cbOnlyRootFiles: CheckBox
+    // ---- v1.7.18 新增控件 ----
+    private lateinit var etExtMinHits: EditText
+    private lateinit var etExcludeExtMinHits: EditText
+    private lateinit var cbNameContainsUploader: CheckBox
+    private lateinit var cbExcludeNameContainsUploader: CheckBox
     private var previewLimit: Int = PreviewLimit.DEFAULT
     private val previewLimitButtons = LinkedHashMap<Int, Button>()
     private lateinit var filePrefixFavRow: LinearLayout
@@ -649,6 +654,16 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c2.addView(cbExtAll)
+        // v1.7.18：自定义后缀 / 排除后缀至少命中 N 个（按去重词条计数）
+        val rowExtMinHits = row(c2)
+        etExtMinHits = edit(rowExtMinHits, "自定义后缀至少命中 N 个（空/0 = 按任意/全部规则）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        etExcludeExtMinHits = edit(rowExtMinHits, "排除后缀至少命中 N 个才排除（空/0 = 任意命中就排除）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        c2.addView(TextView(this).apply {
+            text = "v1.7.18：按逗号/空格隔开的去重后缀词条计数。比如自定义后缀填「pdf zip rar」，至少命中填 2 = 文件名/扩展名至少命中其中 2 个后缀才抓（填了 N 个后「自定义后缀全部命中」不再生效；N 大于词条数会一个都抓不到，空白后缀仍按「空白后缀」单独算）。排除后缀同理：至少命中填 2 = 至少命中其中 2 个排除后缀才排除，否则不排除；留空或 0 保持原规则。"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(2), 0, dp(2))
+        })
         // 常用后缀快捷词（v1.1.0）：和常用关键词一样，点一下直接填进上面的自定义后缀框，长按删除
         c2.addView(TextView(this).apply {
             text = "常用后缀（点一下直接填进上面的自定义后缀框；长按某个删除；最多 ${ExtFavorites.MAX_COUNT} 个）"
@@ -922,6 +937,29 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c3.addView(cbPathUploaderAll)
+        // v1.7.18：只抓 / 排除「文件名包含上传者名字」（互斥；上传者名字为空的文件在只抓模式下不命中、排除模式下不排除）
+        cbNameContainsUploader = CheckBox(this).apply {
+            text = "只抓文件名包含上传者名字的（文件名含扩展名，忽略大小写；如上传者「张三」时只抓文件名里带「张三」的文件；上传者名字为空的文件不算命中；和下面「排除文件名包含上传者名字」互斥）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbNameContainsUploader)
+        cbExcludeNameContainsUploader = CheckBox(this).apply {
+            text = "排除文件名包含上传者名字的（文件名含扩展名，忽略大小写；文件名里带上传者名字就不要；上传者名字为空的文件不排除；和上面「只抓文件名包含上传者名字」互斥）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbExcludeNameContainsUploader)
+        cbNameContainsUploader.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbExcludeNameContainsUploader.isChecked) cbExcludeNameContainsUploader.isChecked = false
+        }
+        cbExcludeNameContainsUploader.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbNameContainsUploader.isChecked) cbNameContainsUploader.isChecked = false
+        }
         // v1.4.0：常用上传者（和常用关键词一样的用法，作用于上面的上传者框）
         c3.addView(TextView(this).apply {
             text = "常用上传者（点一下直接填进上面的上传者框；长按某个删除；最多 ${UploaderFavorites.MAX_COUNT} 个）"
@@ -2069,11 +2107,15 @@ class MainActivity : Activity() {
         val rowTools21 = row(c4)
         val btnExportGroupUploader = button(rowTools21, "导出按群聊×上传者交叉统计 CSV", primary = false)
         btnExportGroupUploader.setOnClickListener { exportGroupUploader() }
+        // v1.7.18：按群聊 × 月份交叉统计 CSV
+        val rowTools22 = row(c4)
+        val btnExportGroupMonth = button(rowTools22, "导出按群聊×月份交叉统计 CSV", primary = false)
+        btnExportGroupMonth.setOnClickListener { exportGroupMonth() }
 
         // ---- 5. 命中预览 ----
         val c5 = card(root, "5. 命中文件预览（条数可选 100/200/500/1000）")
         // v1.4.9：预览关键词筛选（文件名 / 文件夹 / 上传者 / 群名 / 群号，多词空格分隔需全部命中）
-        etPreviewQuery = edit(c5, "预览搜索：空格分隔多词全部命中，前面加 - 排除；字段前缀：name:文件名 ext:后缀 path:文件夹 up:上传者 group:群聊 type:类型 size:大小 dl:下载次数 time:时间 re:正则；v1.7.16 支持 | 或条件和 * ? 通配符（如 ext:pdf|docx name:*第?课* size:>=10mb dl:>=100 time:7d）；空 = 全部", InputType.TYPE_CLASS_TEXT)
+        etPreviewQuery = edit(c5, "预览搜索：空格分隔多词全部命中，前面加 - 排除；字段前缀：name:文件名 ext:后缀 path:文件夹 up:上传者 group:群聊 type:类型 size:大小 dl:下载次数 len:文件名长度 depth:文件夹深度 time:时间 re:正则；v1.7.16 支持 | 或条件和 * ? 通配符（如 ext:pdf|docx name:*第?课* size:>=10mb dl:>=100 time:7d）；v1.7.18 新增 len:>=4 len:4-10 depth:0 depth:1-3；空 = 全部", InputType.TYPE_CLASS_TEXT)
         etPreviewQuery.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -2432,6 +2474,11 @@ class MainActivity : Activity() {
             nameStartsWithCjk = cbNameStartsWithCjk.isChecked,
             excludeNameStartsWithCjk = cbExcludeNameStartsWithCjk.isChecked,
             onlyRootFiles = cbOnlyRootFiles.isChecked,
+            // v1.7.18 新字段
+            extMinHits = etExtMinHits.text.toString(),
+            excludeExtMinHits = etExcludeExtMinHits.text.toString(),
+            nameContainsUploader = cbNameContainsUploader.isChecked,
+            excludeNameContainsUploader = cbExcludeNameContainsUploader.isChecked,
         )
     }
 
@@ -2594,6 +2641,11 @@ class MainActivity : Activity() {
         cbNameStartsWithCjk.isChecked = d.nameStartsWithCjk
         cbExcludeNameStartsWithCjk.isChecked = d.excludeNameStartsWithCjk
         cbOnlyRootFiles.isChecked = d.onlyRootFiles
+        // v1.7.18 新字段
+        etExtMinHits.setText(d.extMinHits)
+        etExcludeExtMinHits.setText(d.excludeExtMinHits)
+        cbNameContainsUploader.isChecked = d.nameContainsUploader
+        cbExcludeNameContainsUploader.isChecked = d.excludeNameContainsUploader
         } finally {
             applyingDraft = false
         }
@@ -2607,6 +2659,8 @@ class MainActivity : Activity() {
         if (cbNameStartsWithCjk.isChecked && cbExcludeNameStartsWithCjk.isChecked) cbNameStartsWithCjk.isChecked = false
         if (cbNameEndsWithDigit.isChecked && cbExcludeNameDigit.isChecked) cbNameEndsWithDigit.isChecked = false
         if (cbNameHasSpace.isChecked && cbExcludeNameSpace.isChecked) cbNameHasSpace.isChecked = false
+        // v1.7.18：文件名包含上传者名字 只抓/排除互斥（排除优先）
+        if (cbNameContainsUploader.isChecked && cbExcludeNameContainsUploader.isChecked) cbNameContainsUploader.isChecked = false
         if (cbNameHasLetter.isChecked && cbExcludeNameLetter.isChecked) cbNameHasLetter.isChecked = false
         if (cbNameEndsWithLetter.isChecked && cbExcludeNameLetter.isChecked) cbNameEndsWithLetter.isChecked = false
         if (cbNameEndsWithLetter.isChecked && cbExcludeNameEndsWithLetter.isChecked) cbNameEndsWithLetter.isChecked = false
@@ -4639,6 +4693,39 @@ class MainActivity : Activity() {
             toast("填了排除词至少命中 $excludeKeywordMinHits 个，请同时填至少一个有效排除词（排除词为空或只有分隔符时这个条件不起作用）")
             return null
         }
+        // v1.7.18：自定义后缀 / 排除后缀至少命中 N 个校验（0~1000；填 N 必须真的填了对应后缀）
+        val extText = etCustomExt.text.toString()
+        val extParsedCount = ScanConfig.parseCustomExts(extText).size
+        val extMinHitsRaw = etExtMinHits.text.toString().trim()
+        var extMinHits = 0
+        if (extMinHitsRaw.isNotEmpty()) {
+            val v = extMinHitsRaw.toIntOrNull()
+            if (v == null || v < 0 || v > 1000) {
+                toast("自定义后缀至少命中个数请填 0~1000 的整数（留空或 0 = 按任意/全部规则）")
+                return null
+            }
+            extMinHits = v
+        }
+        if (extMinHits > 0 && extParsedCount == 0) {
+            toast("填了自定义后缀至少命中 $extMinHits 个，请同时填至少一个有效自定义后缀（留空或只有「无后缀」时这个条件不起作用）")
+            return null
+        }
+        val excludeExtText = etExcludeExt.text.toString()
+        val excludeExtParsedCount = ScanConfig.parseCustomExts(excludeExtText).size
+        val excludeExtMinHitsRaw = etExcludeExtMinHits.text.toString().trim()
+        var excludeExtMinHits = 0
+        if (excludeExtMinHitsRaw.isNotEmpty()) {
+            val v = excludeExtMinHitsRaw.toIntOrNull()
+            if (v == null || v < 0 || v > 1000) {
+                toast("排除后缀至少命中个数请填 0~1000 的整数（留空或 0 = 按任意命中就排除）")
+                return null
+            }
+            excludeExtMinHits = v
+        }
+        if (excludeExtMinHits > 0 && excludeExtParsedCount == 0) {
+            toast("填了排除后缀至少命中 $excludeExtMinHits 个才排除，请同时填至少一个有效排除后缀（留空时这个条件不起作用）")
+            return null
+        }
         val exMinFolderRaw = etExcludeMinFolderDepth.text.toString().trim()
         var excludeMinFolderDepth = 0
         if (exMinFolderRaw.isNotEmpty()) {
@@ -4800,6 +4887,7 @@ class MainActivity : Activity() {
             cbNameHasDigit.isChecked || cbNameHasCjk.isChecked || cbNameHasLetter.isChecked ||
             cbExcludeNameCjk.isChecked || cbExcludeNameDigit.isChecked ||
             cbSkipRootFiles.isChecked || cbOnlyRootFiles.isChecked || cbSkipUnknownTime.isChecked ||
+            cbNameContainsUploader.isChecked || cbExcludeNameContainsUploader.isChecked ||
             etPrune.text.isNotBlank() || maxResults > 0 || perGroupLimit > 0 ||
             etMaxTotalMb.text.toString().trim().toDoubleOrNull()?.let { it > 0.0 } == true ||
             perGroupMaxMb > 0.0 ||
@@ -4960,6 +5048,11 @@ class MainActivity : Activity() {
             put("nameStartsWithCjk", cbNameStartsWithCjk.isChecked)
             put("excludeNameStartsWithCjk", cbExcludeNameStartsWithCjk.isChecked)
             put("onlyRootFiles", cbOnlyRootFiles.isChecked)
+            // v1.7.18 新增
+            put("extMinHits", extMinHits)
+            put("excludeExtMinHits", excludeExtMinHits)
+            put("nameContainsUploader", cbNameContainsUploader.isChecked)
+            put("excludeNameContainsUploader", cbExcludeNameContainsUploader.isChecked)
         }
     }
 
@@ -5154,6 +5247,14 @@ class MainActivity : Activity() {
     private fun exportGroupUploader() {
         asyncCall(JSONObject().put("cmd", "exportGroupUploader"), 8000) { r ->
             if (r != null && r.optBoolean("ok")) toast("群聊×上传者交叉统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.18：导出按群聊 × 月份交叉统计 CSV（每个群里各上传月份的文件数/总大小/群内占比）。 */
+    private fun exportGroupMonth() {
+        asyncCall(JSONObject().put("cmd", "exportGroupMonth"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("群聊×月份交叉统计已导出：${r.optString("path")}")
             else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }

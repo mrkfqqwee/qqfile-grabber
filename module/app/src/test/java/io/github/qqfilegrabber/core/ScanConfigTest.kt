@@ -1928,4 +1928,67 @@ class ScanConfigTest {
         assertTrue(min2.matches(entry("期末 试卷 答案.pdf"), now))
         assertFalse(min2.matches(entry("期末 试卷.pdf"), now))
     }
+
+    // ---------- v1.7.18：自定义/排除后缀至少命中 N 个、文件名包含上传者名字 ----------
+
+    @Test
+    fun v1718_extMinHits_andExcludeExtMinHits_thresholdsAndPriority() {
+        val cfg = ScanConfig(types = emptySet(), customExts = setOf("pdf", "zip", "rar"), extMinHits = 2)
+        assertFalse(cfg.matches(entry("a.pdf", uploader = "u"), now)) // 只命中 1 个
+        assertTrue(cfg.matches(entry("a.pdf.zip", uploader = "u"), now)) // pdf 命中基名结尾 + zip 命中扩展名
+        assertTrue(cfg.matches(entry("b.zip.rar", uploader = "u"), now))
+        assertFalse(cfg.matches(entry("c.txt", uploader = "u"), now))
+        // 至少命中 1 个 = 等于任意命中
+        val one = ScanConfig(types = emptySet(), customExts = setOf("pdf", "zip"), extMinHits = 1)
+        assertTrue(one.matches(entry("a.pdf", uploader = "u"), now))
+        assertFalse(one.matches(entry("a.txt", uploader = "u"), now))
+        // 优先于 extAll
+        val priority = ScanConfig(types = emptySet(), customExts = setOf("pdf", "zip"), extAll = true, extMinHits = 1)
+        assertTrue(priority.matches(entry("a.pdf", uploader = "u"), now))
+        // N 大于词条数：一个都抓不到；空白后缀仍按并集生效
+        assertFalse(ScanConfig(types = emptySet(), customExts = setOf("pdf", "zip"), extMinHits = 3).matches(entry("a.pdf.zip", uploader = "u"), now))
+        assertTrue(ScanConfig(types = emptySet(), customExts = setOf("pdf", "zip"), extMinHits = 3, noExt = true).matches(entry("README", uploader = "u"), now))
+        // 空后缀列表 + extMinHits：不限制（和 extAll 一致）
+        assertTrue(ScanConfig(types = emptySet(), extMinHits = 2).matches(entry("a.pdf", uploader = "u"), now))
+        // 严格模式 + 多个不同后缀：一个文件扩展名只能等于一个，阈值 2 永远不够
+        assertFalse(ScanConfig(types = emptySet(), customExts = setOf("pdf", "zip"), extMinHits = 2, strictExtMatch = true).matches(entry("a.pdf.zip", uploader = "u"), now))
+
+        // 排除后缀至少命中 N 个才排除
+        val ex = ScanConfig(types = emptySet(), excludeExts = setOf("png", "jpg", "zip"), excludeExtMinHits = 2)
+        assertTrue(ex.matches(entry("a.png", uploader = "u"), now)) // 只命中 1 个 → 不排除
+        assertFalse(ex.matches(entry("a.png.jpg", uploader = "u"), now)) // 命中 png + jpg → 排除
+        assertTrue(ex.matches(entry("c.pdf", uploader = "u"), now))
+        // 0 = 老规则任意一个命中就排除
+        assertFalse(ScanConfig(types = emptySet(), excludeExts = setOf("png", "jpg"), excludeExtMinHits = 0).matches(entry("a.png", uploader = "u"), now))
+        // 阈值大于词条数：永远不够，等于不排除
+        assertTrue(ScanConfig(types = emptySet(), excludeExts = setOf("png", "jpg"), excludeExtMinHits = 3).matches(entry("a.png.jpg", uploader = "u"), now))
+        // 宽松后缀按「基名结尾」也能计一份：notes.bak.tmp 命中 bak（基名结尾）+ tmp（扩展名）
+        assertFalse(ScanConfig(types = emptySet(), excludeExts = setOf("bak", "tmp"), excludeExtMinHits = 2).matches(entry("notes.bak.tmp", uploader = "u"), now))
+    }
+
+    @Test
+    fun v1718_nameContainsUploader_andExclude_caseTrimNfkcAndBlankUploader() {
+        val inc = ScanConfig(types = emptySet(), nameContainsUploader = true)
+        assertTrue(inc.matches(entry("张三_作业.pdf", uploader = "张三"), now))
+        assertTrue(inc.matches(entry("2026_张三_作业.pdf", uploader = " 张三 "), now)) // 上传者 trim
+        assertFalse(inc.matches(entry("作业.pdf", uploader = "张三"), now))
+        assertFalse(inc.matches(entry("任意.pdf", uploader = ""), now)) // 空上传者不命中
+        // 忽略大小写；NFKC 开关控制全角字母归一
+        assertTrue(inc.matches(entry("alice_report.PDF", uploader = "Alice"), now))
+        assertTrue(ScanConfig(types = emptySet(), nameContainsUploader = true, nfkc = true).matches(entry("alice_report.pdf", uploader = "Ａｌｉｃｅ"), now))
+        assertFalse(inc.matches(entry("alice_report.pdf", uploader = "Ａｌｉｃｅ"), now))
+
+        val exc = ScanConfig(types = emptySet(), excludeNameContainsUploader = true)
+        assertFalse(exc.matches(entry("张三_作业.pdf", uploader = "张三"), now))
+        assertTrue(exc.matches(entry("作业.pdf", uploader = "张三"), now))
+        assertTrue(exc.matches(entry("任意.pdf", uploader = ""), now)) // 空上传者不排除
+        // 两侧同时开：含上传者名的被排除，不含的又过不了只抓 → 全部不命中
+        val both = ScanConfig(types = emptySet(), nameContainsUploader = true, excludeNameContainsUploader = true)
+        assertFalse(both.matches(entry("张三_作业.pdf", uploader = "张三"), now))
+        assertFalse(both.matches(entry("作业.pdf", uploader = "张三"), now))
+        // 默认都关
+        assertFalse(ScanConfig().nameContainsUploader)
+        assertFalse(ScanConfig().excludeNameContainsUploader)
+    }
+
 }

@@ -331,4 +331,35 @@ class PreviewFilterTest {
         // 左侧自带单位时仍按各自单位解析
         assertEquals(listOf("small", "1m"), PreviewFilter.filter(files, "size:1b-2mb").map { it.fileId })
     }
+
+    @Test
+    fun v1718_lenAndDepthFilters_comparisonsRangesPrefixesAndNegative() {
+        val files = listOf(
+            rich("f1", "a.pdf", folder = "资料"),
+            rich("f2", "abcdef.pdf", folder = "资料/子"),
+            rich("f3", "0123456789abc.pdf", folder = "资料/子/深层"),
+            rich("f4", "😀.txt", folder = "/a/b/c/"),
+        )
+        // f1 文件名 5 字、深度 1；f2 10 字、深度 2；f3 17 字、深度 3；f4 5 字（emoji 算 1 个字）、深度 3
+        assertEquals(listOf("f1", "f4"), PreviewFilter.filter(files, "len:5").map { it.fileId })
+        assertEquals(listOf("f2", "f3"), PreviewFilter.filter(files, "len:>=10").map { it.fileId })
+        assertEquals(listOf("f1", "f2", "f4"), PreviewFilter.filter(files, "len:5-10").map { it.fileId })
+        assertEquals(listOf("f3"), PreviewFilter.filter(files, "文件名长度:17").map { it.fileId })
+        assertEquals(listOf("f3"), PreviewFilter.filter(files, "名称长度:>10").map { it.fileId })
+        assertEquals(listOf("f2", "f3"), PreviewFilter.filter(files, "-len:<10").map { it.fileId })
+
+        assertEquals(listOf("f1"), PreviewFilter.filter(files, "depth:1").map { it.fileId })
+        assertEquals(listOf("f2", "f3", "f4"), PreviewFilter.filter(files, "depth:>=2").map { it.fileId })
+        assertEquals(listOf("f1", "f2"), PreviewFilter.filter(files, "depth:<3").map { it.fileId })
+        assertEquals(listOf("f1", "f2"), PreviewFilter.filter(files, "文件夹深度:1-2").map { it.fileId })
+        assertEquals(listOf("f3", "f4"), PreviewFilter.filter(files, "目录深度:3").map { it.fileId })
+        assertEquals(listOf("f2", "f3", "f4"), PreviewFilter.filter(files, "-depth:<=1").map { it.fileId })
+        // 组合：长度和深度都要命中
+        assertEquals(listOf("f2"), PreviewFilter.filter(files, "len:5-10 depth:2").map { it.fileId })
+        // 非法值 / 空值按忽略，不清空列表
+        assertSame(files, PreviewFilter.filter(files, "len:abc"))
+        assertSame(files, PreviewFilter.filter(files, "depth:"))
+        assertSame(files, PreviewFilter.filter(files, "len:10-5"))
+    }
+
 }

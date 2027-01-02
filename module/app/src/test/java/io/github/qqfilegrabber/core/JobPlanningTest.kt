@@ -339,7 +339,7 @@ class JobPlanningTest {
         assertEquals(SortMode.TIME_ASC, SortMode.fromKey("time_asc"))
         assertEquals("按下载次数", SortMode.labelOf("downloads_desc"))
         assertEquals("旧到新", SortMode.labelOf("time_asc"))
-        assertEquals(20, SortMode.KEYS.size)
+        assertEquals(21, SortMode.KEYS.size)
         // v1.3.5：key 前后带空格也能认
         assertEquals(SortMode.TIME_ASC, SortMode.fromKey(" time_asc "))
     }
@@ -538,7 +538,7 @@ class JobPlanningTest {
         assertEquals("自然倒序", SortMode.labelOf("name_natural_desc"))
         assertTrue(SortMode.KEYS.contains("downloads_asc"))
         assertTrue(SortMode.KEYS.contains("name_natural_desc"))
-        assertEquals(20, SortMode.KEYS.size)
+        assertEquals(21, SortMode.KEYS.size)
     }
 
     // ---------- v1.4.9 bug 修复 ----------
@@ -669,4 +669,38 @@ class JobPlanningTest {
         assertEquals("beta50", list.first().fileId)
         assertTrue(JobPlanner.sort(emptyList(), "group_time_desc").isEmpty())
     }
+
+    // ---------- v1.7.18：按上传者→新到旧 ----------
+
+    @Test
+    fun v1718_sortUploaderTimeDesc_uploaderAscThenNewToOld() {
+        fun mu(id: String, uploader: String, t: Long, name: String = "$id.pdf", size: Long = 100) = MatchEntry(
+            fileId = id, name = name, folderPath = "", category = FileClassifier.categoryOf(name),
+            size = size, busId = 102, uploader = uploader, uploadTimeSec = t,
+        )
+        val list = listOf(
+            mu("bob_old", "Bob", 100),
+            mu("alice_unknown", " Alice ", 0),
+            mu("alice_300", "alice", 300),
+            mu("alice_100_b", "alice", 100, name = "b.pdf"),
+            mu("alice_100_A", "alice", 100, name = "A.pdf"),
+            mu("alice_100_A_small", "alice", 100, name = "A.pdf", size = 50),
+            mu("blank_new", "", 999),
+        )
+        assertEquals(
+            listOf(
+                "alice_300", "alice_100_A_small", "alice_100_A", "alice_100_b",
+                "alice_unknown", "bob_old", "blank_new",
+            ),
+            JobPlanner.sort(list, SortMode.UPLOADER_TIME_DESC.key).map { it.fileId },
+        )
+        assertEquals(SortMode.UPLOADER_TIME_DESC, SortMode.fromKey("uploader_time_desc"))
+        assertEquals(SortMode.UPLOADER_TIME_DESC, SortMode.fromKey(" uploader_time_desc "))
+        assertEquals("按上传者→新到旧", SortMode.labelOf("uploader_time_desc"))
+        assertTrue(SortMode.KEYS.contains("uploader_time_desc"))
+        // 不改原列表；空列表安全
+        assertEquals("bob_old", list.first().fileId)
+        assertTrue(JobPlanner.sort(emptyList(), "uploader_time_desc").isEmpty())
+    }
+
 }
