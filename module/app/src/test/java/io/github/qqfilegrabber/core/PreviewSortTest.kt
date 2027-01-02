@@ -14,7 +14,7 @@ class PreviewSortTest {
 
     @Test
     fun options_andKeyFallback() {
-        assertEquals(14, PreviewSort.OPTIONS.size) // v1.7.5 新增名字短→长
+        assertEquals(16, PreviewSort.OPTIONS.size) // v1.7.7 新增名字长→短 / 按类型
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey(null).key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("").key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("bogus").key)
@@ -200,7 +200,7 @@ class PreviewSortTest {
 
     @Test
     fun v173_optionsAndSortByExtensionFolderGroup_withTieBreakers() {
-        assertEquals(14, PreviewSort.OPTIONS.size)
+        assertEquals(16, PreviewSort.OPTIONS.size)
         assertEquals(PreviewSort.EXT_ASC, PreviewSort.fromKey(" EXT_ASC ").key)
         assertEquals("按扩展名", PreviewSort.fromKey("ext_asc").label)
         assertEquals(PreviewSort.PATH_ASC, PreviewSort.fromKey("PATH_ASC").key)
@@ -315,5 +315,49 @@ class PreviewSortTest {
         // 旧实现按未 trim 的名字排（前导空格排最前），会把 size=10 的排到 size=5 前面
         val list = listOf(e("spaced", "  abc.pdf", 10), e("plain", "abc.pdf", 5))
         assertEquals(listOf(5L, 10L), PreviewSort.sort(list, PreviewSort.NAME_LEN_ASC).map { it.size })
+    }
+
+    // ---------- v1.7.7：名字长→短 / 按类型 ----------
+
+    @Test
+    fun v177_nameLenDesc_andCategoryAsc_withTieBreakers() {
+        assertEquals(PreviewSort.NAME_LEN_DESC, PreviewSort.fromKey(" NAME_LEN_DESC ").key)
+        assertEquals("名字长→短", PreviewSort.fromKey("name_len_desc").label)
+        assertEquals(PreviewSort.CATEGORY_ASC, PreviewSort.fromKey(" CATEGORY_ASC ").key)
+        assertEquals("按类型", PreviewSort.fromKey("category_asc").label)
+
+        fun e(id: String, name: String, category: FileCategory, size: Long = 10) = MatchEntry(
+            fileId = id, name = name, folderPath = "", category = category,
+            size = size, busId = 102,
+        )
+        val list = listOf(
+            e("1", "a.pdf", FileCategory.DOC, 9),
+            e("2", "笔记.pdf", FileCategory.DOC, 5),
+            e("3", "zz.png", FileCategory.IMAGE, 3),
+            e("4", "mp4", FileCategory.VIDEO, 1),
+            e("5", "a.pdf", FileCategory.DOC, 2),
+        )
+        // 名字长→短：按 trim 后码点数降序；同长度按名字忽略大小写、再按大小升序
+        assertEquals(
+            listOf("zz.png", "笔记.pdf", "a.pdf", "a.pdf", "mp4"),
+            PreviewSort.sort(list, PreviewSort.NAME_LEN_DESC).map { it.name },
+        )
+        assertEquals(
+            listOf(2L, 9L),
+            PreviewSort.sort(list, PreviewSort.NAME_LEN_DESC).filter { it.name == "a.pdf" }.map { it.size },
+        )
+        // 按类型：按类型标签排序（文档 < 图片 < 视频... 实际按中文字符串顺序：「图片」<「文档」<「视频」? 以 label 为准）
+        val catOrder = PreviewSort.sort(list, PreviewSort.CATEGORY_ASC).map { it.category }
+        assertEquals(catOrder.sortedBy { it.label }.toSet(), catOrder.toSet())
+        for (i in 1 until catOrder.size) {
+            assertTrue(catOrder[i - 1].label <= catOrder[i].label)
+        }
+        // 同类型内按名字忽略大小写、再按大小升序（a.pdf 2 < a.pdf 9 < 笔记.pdf）
+        val docNames = PreviewSort.sort(list, PreviewSort.CATEGORY_ASC)
+            .filter { it.category == FileCategory.DOC }
+            .map { it.name to it.size }
+        assertEquals(listOf("a.pdf" to 2L, "a.pdf" to 9L, "笔记.pdf" to 5L), docNames)
+        // 不改原列表
+        assertEquals(listOf("a.pdf", "笔记.pdf", "zz.png", "mp4", "a.pdf"), list.map { it.name })
     }
 }

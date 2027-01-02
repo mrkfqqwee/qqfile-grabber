@@ -95,6 +95,9 @@ object FilterReport {
         addIf(conds, cfg.requireMd5, "只抓带 MD5 的文件：是")
         addIf(conds, cfg.nameHasDigit, "只抓文件名含数字：是")
         addIf(conds, cfg.nameStartsWithDigit, "只抓文件名主体以数字开头：是")
+        addIf(conds, cfg.nameEndsWithDigit, "只抓文件名主体以数字结尾：是")
+        addIf(conds, cfg.nameHasSpace, "只抓文件名含空格：是")
+        addIf(conds, cfg.excludeNameSpace, "排除文件名含空格：是")
         addIf(conds, cfg.nameHasCjk, "只抓文件名含中文：是")
         addIf(conds, cfg.nameHasLetter, "只抓文件名主体含英文字母：是")
         addIf(conds, cfg.excludeNameCjk, "排除文件名含中文：是")
@@ -106,6 +109,11 @@ object FilterReport {
 
         addIf(conds, cfg.minSizeBytes > 0L, "最小体积：${cfg.minSizeBytes} 字节")
         addIf(conds, cfg.maxSizeBytes > 0L, "最大体积：${cfg.maxSizeBytes} 字节")
+        if (cfg.excludeMinSizeBytes > 0L || cfg.excludeMaxSizeBytes > 0L) {
+            val a = if (cfg.excludeMinSizeBytes > 0L) ">= ${cfg.excludeMinSizeBytes}" else ""
+            val b = if (cfg.excludeMaxSizeBytes > 0L) "<= ${cfg.excludeMaxSizeBytes}" else ""
+            conds.add("排除体积区间：" + listOf(a, b).filter { it.isNotEmpty() }.joinToString(" 且 ") + " 字节的文件")
+        }
         addIf(conds, cfg.maxTotalBytes > 0L, "单次下载总体积预算：${cfg.maxTotalBytes} 字节")
         addIf(conds, cfg.perGroupMaxBytes > 0L, "每群体积预算：${cfg.perGroupMaxBytes} 字节")
         addIf(conds, cfg.minDownloadTimes > 0, "最少下载次数：${cfg.minDownloadTimes}")

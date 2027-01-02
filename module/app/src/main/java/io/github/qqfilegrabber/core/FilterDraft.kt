@@ -122,6 +122,12 @@ data class FilterDraft(
     val skipHidden: Boolean = false,
     val nameStartsWithDigit: Boolean = false,
     val pathUploaderAll: Boolean = false,
+    // ---- v1.7.7 新增 ----
+    val nameHasSpace: Boolean = false,
+    val excludeNameSpace: Boolean = false,
+    val nameEndsWithDigit: Boolean = false,
+    val excludeMinMb: String = "",
+    val excludeMaxMb: String = "",
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -229,6 +235,12 @@ data class FilterDraft(
         append("skipHidden=").append(skipHidden).append('\n')
         append("nameStartsWithDigit=").append(nameStartsWithDigit).append('\n')
         append("pathUploaderAll=").append(pathUploaderAll).append('\n')
+        // v1.7.7
+        append("nameHasSpace=").append(nameHasSpace).append('\n')
+        append("excludeNameSpace=").append(excludeNameSpace).append('\n')
+        append("nameEndsWithDigit=").append(nameEndsWithDigit).append('\n')
+        append("excludeMinMb=").append(sanitize(excludeMinMb)).append('\n')
+        append("excludeMaxMb=").append(sanitize(excludeMaxMb)).append('\n')
     }
 
     companion object {
@@ -346,6 +358,11 @@ data class FilterDraft(
                     "skipHidden" -> d.copy(skipHidden = v.toBoolean())
                     "nameStartsWithDigit" -> d.copy(nameStartsWithDigit = v.toBoolean())
                     "pathUploaderAll" -> d.copy(pathUploaderAll = v.toBoolean())
+                    "nameHasSpace" -> d.copy(nameHasSpace = v.toBoolean())
+                    "excludeNameSpace" -> d.copy(excludeNameSpace = v.toBoolean())
+                    "nameEndsWithDigit" -> d.copy(nameEndsWithDigit = v.toBoolean())
+                    "excludeMinMb" -> d.copy(excludeMinMb = v)
+                    "excludeMaxMb" -> d.copy(excludeMaxMb = v)
                     else -> d
                 }
             }

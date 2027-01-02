@@ -599,7 +599,7 @@ class FormatsTest {
         assertTrue(DirLayout.KEYS.contains("weekday"))
         assertEquals(DirLayout.WEEKDAY, DirLayout.fromKey("weekday"))
         assertEquals("按上传星期", DirLayout.labelOf("weekday"))
-        assertEquals(14, DirLayout.KEYS.size) // v1.7.5 新增按类型+扩展名
+        assertEquals(15, DirLayout.KEYS.size) // v1.7.5 新增按类型+扩展名
         // 1700000000 = 北京时间 2023-11-15 14:13:20，周三
         assertEquals("周三", Formats.weekdayOf(1700000000L))
         assertEquals(
@@ -656,7 +656,7 @@ class FormatsTest {
     @Test
     fun v173_dirLayout_extMonth_withNfkcAndUnknownTime() {
         assertTrue(DirLayout.KEYS.contains("ext_month"))
-        assertEquals(14, DirLayout.KEYS.size)
+        assertEquals(15, DirLayout.KEYS.size)
         assertEquals(DirLayout.EXT_MONTH, DirLayout.fromKey("ext_month"))
         assertEquals("按扩展名+年月", DirLayout.labelOf("ext_month"))
         val t = 1700000000L
@@ -739,7 +739,7 @@ class FormatsTest {
         assertTrue(DirLayout.KEYS.contains("type_ext"))
         assertEquals(DirLayout.TYPE_EXT, DirLayout.fromKey("type_ext"))
         assertEquals("按类型+扩展名", DirLayout.labelOf("type_ext"))
-        assertEquals(14, DirLayout.KEYS.size)
+        assertEquals(15, DirLayout.KEYS.size)
         fun epoch(y: Int, m: Int, d: Int) =
             java.time.LocalDateTime.of(y, m, d, 10, 0).toEpochSecond(java.time.ZoneOffset.ofHours(8))
         // 四个季度 + 季度边界（3 月 31 日仍是 Q1，4 月 1 日进入 Q2）
@@ -789,6 +789,42 @@ class FormatsTest {
         assertEquals(
             "学习群_123456/Q4",
             Formats.relativeDirTemplate("学习群", 123456, FileCategory.DOC, uploadTimeSec = t, template = "｛季度｝"),
+        )
+    }
+
+    // ---------- v1.7.7：按年份目录 / {周} 占位符 ----------
+
+    @Test
+    fun v177_yearLayout_andWeekPlaceholder() {
+        val t = java.time.LocalDateTime.of(2027, 1, 7, 12, 0).toEpochSecond(java.time.ZoneOffset.UTC)
+        assertEquals("2027", Formats.yearOf(t))
+        assertEquals("2027-W02", Formats.weekOf(t))
+        assertEquals("学习群_123456/2027", Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.YEAR, uploadTimeSec = t))
+        assertEquals("学习群_123456/未知时间", Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.YEAR, uploadTimeSec = 0L))
+        assertEquals(DirLayout.YEAR, DirLayout.fromKey("year"))
+        assertEquals("按年份", DirLayout.labelOf("year"))
+        assertTrue(DirLayout.KEYS.contains("year"))
+        // {周} 在目录模板和文件名模板里都生效；缺失为「未知时间」
+        assertEquals(
+            "学习群_123456/2027-W02/文档",
+            Formats.relativeDirTemplate("学习群", 123456, FileCategory.DOC, uploadTimeSec = t, template = "{周}/{分类}"),
+        )
+        assertEquals(
+            "2027-W02_讲义.pdf",
+            Formats.fileNameFromTemplate("{周}_{原名}", "讲义.pdf", uploadTimeSec = t),
+        )
+        assertEquals(
+            "学习群_123456/未知时间",
+            Formats.relativeDirTemplate("学习群", 123456, FileCategory.DOC, uploadTimeSec = 0L, template = "{周}"),
+        )
+        assertEquals(
+            "未知时间_讲义.pdf",
+            Formats.fileNameFromTemplate("{周}_{原名}", "讲义.pdf", uploadTimeSec = 0L),
+        )
+        // 全角大括号也认
+        assertEquals(
+            "学习群_123456/2027-W02",
+            Formats.relativeDirTemplate("学习群", 123456, FileCategory.DOC, uploadTimeSec = t, template = "｛周｝"),
         )
     }
 }

@@ -632,4 +632,36 @@ class FilterDraftTest {
         assertTrue(bad.nameStartsWithDigit)
         assertFalse(bad.pathUploaderAll)
     }
+
+// ---------- v1.7.7 新增 5 个字段 ----------
+
+    @Test
+    fun v177Fields_roundTrip_and_oldDraftDefaults() {
+        val d = FilterDraft(
+            nameHasSpace = true,
+            excludeNameSpace = true,
+            nameEndsWithDigit = true,
+            excludeMinMb = "1.5",
+            excludeMaxMb = "200",
+        )
+        val back = FilterDraft.decode(d.encode())
+        assertEquals(d, back)
+        assertTrue(back.nameHasSpace)
+        assertTrue(back.excludeNameSpace)
+        assertTrue(back.nameEndsWithDigit)
+        assertEquals("1.5", back.excludeMinMb)
+        assertEquals("200", back.excludeMaxMb)
+        // 老草稿没有 v1.7.7 的 key 时三个开关回 false、两个输入框回空串
+        val old = FilterDraft.decode("types=doc\npathUploaderAll=true\n")
+        assertFalse(old.nameHasSpace)
+        assertFalse(old.excludeNameSpace)
+        assertFalse(old.nameEndsWithDigit)
+        assertEquals("", old.excludeMinMb)
+        assertEquals("", old.excludeMaxMb)
+        // 非 true 的布尔值按 false
+        val bad = FilterDraft.decode("nameHasSpace=1\nexcludeNameSpace=yes\nnameEndsWithDigit=true\n")
+        assertFalse(bad.nameHasSpace)
+        assertFalse(bad.excludeNameSpace)
+        assertTrue(bad.nameEndsWithDigit)
+    }
 }

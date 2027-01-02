@@ -1540,4 +1540,84 @@ class ScanConfigTest {
         assertTrue(kwOnly.matches(entry("英语.pdf"), now))
         assertFalse(kwOnly.matches(entry("语文.pdf"), now))
     }
+
+    // ---------- v1.7.7：含空格 / 排除空格 / 主体数字结尾 / 排除大小区间 ----------
+
+    @Test
+    fun v177_nameHasSpace_andExcludeNameSpace() {
+        val has = ScanConfig(nameHasSpace = true)
+        assertTrue(has.matches(entry("期末 复习.pdf"), now))
+        assertTrue(has.matches(entry("期末\u3000复习.pdf"), now))
+        assertTrue(has.matches(entry("a\tb.pdf"), now))
+        assertTrue(has.matches(entry("a b.txt"), now))
+        assertFalse(has.matches(entry("期末复习.pdf"), now))
+        // 只有首尾空白不算「含空格」（按 trim 后判断）
+        assertFalse(has.matches(entry("  期末复习.pdf  "), now))
+
+        val ex = ScanConfig(excludeNameSpace = true)
+        assertFalse(ex.matches(entry("期末 复习.pdf"), now))
+        assertFalse(ex.matches(entry("期末\u3000复习.pdf"), now))
+        assertFalse(ex.matches(entry("a\tb.pdf"), now))
+        assertTrue(ex.matches(entry("期末复习.pdf"), now))
+        assertTrue(ex.matches(entry("  期末复习.pdf  "), now))
+        // 老配置同时开两个：排除优先，含空格的一律不命中；不含空格的也被「只抓含空格」卡掉
+        val both = ScanConfig(nameHasSpace = true, excludeNameSpace = true)
+        assertFalse(both.matches(entry("a b.pdf"), now))
+        assertFalse(both.matches(entry("ab.pdf"), now))
+    }
+
+    @Test
+    fun v177_nameEndsWithDigit_usesBaseBody_andMutualExclusion() {
+        val ends = ScanConfig(nameEndsWithDigit = true)
+        assertTrue(ends.matches(entry("第12课2.pdf"), now))
+        assertTrue(ends.matches(entry("IMG_001.jpg"), now))
+        assertTrue(ends.matches(entry("3.mp3"), now))
+        assertTrue(ends.matches(entry("笔记１.pdf"), now)) // 全角数字也算
+        assertTrue(ends.matches(entry("12 .pdf"), now)) // 主体尾部空白忽略
+        assertTrue(ends.matches(entry("2027"), now)) // 无扩展名整个主体判断
+        assertFalse(ends.matches(entry("第12课.pdf"), now)) // 结尾是「课」不是数字
+        assertFalse(ends.matches(entry("第1课12a.pdf"), now))
+        assertFalse(ends.matches(entry("讲义.pdf"), now))
+        assertFalse(ends.matches(entry("第3课.mp3"), now)) // 扩展名 mp3 的 3 不算
+        assertFalse(ends.matches(entry("abc.mp3"), now))
+        // 和排除文件名含数字同时开（老草稿）会被排除；单独排除含数字照旧
+        assertFalse(ScanConfig(nameEndsWithDigit = true, excludeNameDigit = true).matches(entry("第12课2.pdf"), now))
+        assertFalse(ScanConfig(excludeNameDigit = true).matches(entry("第12课2.pdf"), now))
+        assertTrue(ScanConfig(excludeNameDigit = true).matches(entry("第十二课.pdf"), now))
+        // 和「只抓主体数字开头」可以同时成立（如 12.pdf），也可各自单独成立
+        val both = ScanConfig(nameStartsWithDigit = true, nameEndsWithDigit = true)
+        assertTrue(both.matches(entry("12.pdf"), now))
+        assertFalse(both.matches(entry("12课.pdf"), now))
+        assertFalse(both.matches(entry("第12课2.pdf"), now))
+    }
+
+    @Test
+    fun v177_excludeSizeRange_inclusiveAndOneSided() {
+        val range = ScanConfig(excludeMinSizeBytes = 100L, excludeMaxSizeBytes = 1000L)
+        assertFalse(range.matches(entry("min.pdf", size = 100L), now))
+        assertFalse(range.matches(entry("mid.pdf", size = 500L), now))
+        assertFalse(range.matches(entry("max.pdf", size = 1000L), now))
+        assertTrue(range.matches(entry("below.pdf", size = 99L), now))
+        assertTrue(range.matches(entry("above.pdf", size = 1001L), now))
+        // 只填下限 = 排除 >= 下限
+        val minOnly = ScanConfig(excludeMinSizeBytes = 100L)
+        assertFalse(minOnly.matches(entry("a.pdf", size = 100L), now))
+        assertFalse(minOnly.matches(entry("b.pdf", size = 500L), now))
+        assertTrue(minOnly.matches(entry("c.pdf", size = 99L), now))
+        // 只填上限 = 排除 <= 上限
+        val maxOnly = ScanConfig(excludeMaxSizeBytes = 100L)
+        assertFalse(maxOnly.matches(entry("a.pdf", size = 1L), now))
+        assertFalse(maxOnly.matches(entry("b.pdf", size = 100L), now))
+        assertTrue(maxOnly.matches(entry("c.pdf", size = 101L), now))
+        // 反向区间（最小 > 最大）不排除任何文件
+        val inverted = ScanConfig(excludeMinSizeBytes = 1000L, excludeMaxSizeBytes = 100L)
+        assertTrue(inverted.matches(entry("a.pdf", size = 100L), now))
+        assertTrue(inverted.matches(entry("b.pdf", size = 500L), now))
+        assertTrue(inverted.matches(entry("c.pdf", size = 1500L), now))
+        // 和原有包含大小范围叠加：先过包含范围，再过排除区间
+        val combo = ScanConfig(maxSizeBytes = 2000L, excludeMinSizeBytes = 0L, excludeMaxSizeBytes = 100L)
+        assertFalse(combo.matches(entry("small.pdf", size = 100L), now))
+        assertTrue(combo.matches(entry("ok.pdf", size = 101L), now))
+        assertFalse(combo.matches(entry("tooBig.pdf", size = 2001L), now))
+    }
 }

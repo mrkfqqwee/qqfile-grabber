@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.7.6"
+    const val VERSION = "1.7.7"
 
     private val started = AtomicBoolean(false)
 
@@ -186,6 +186,12 @@ object GrabServer {
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("没有已下载的命中文件，或写不进保存目录")
         }
+        // v1.7.7：导出已下载文件名列表 TXT（每行一个文件名）
+        "exportDoneNames" -> {
+            val path = GrabController.exportDoneNameList()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有已下载的命中文件，或写不进保存目录")
+        }
         // v1.7.5：导出当前筛选条件报告 TXT（0 条命中也能导出，方便核对为什么没搜到）
         "exportFilterReport" -> {
             val path = GrabController.exportFilterReport()
@@ -227,6 +233,12 @@ object GrabServer {
         }
         "exportYearStats" -> {
             val path = GrabController.exportYearStatsCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        // v1.7.7：按上传季度统计 CSV
+        "exportQuarterStats" -> {
+            val path = GrabController.exportQuarterStatsCsv()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("没有可导出的命中文件，或写不进保存目录")
         }
@@ -485,6 +497,12 @@ object GrabServer {
             skipHidden = c.optBoolean("skipHidden", false),
             nameStartsWithDigit = c.optBoolean("nameStartsWithDigit", false),
             pathUploaderAll = c.optBoolean("pathUploaderAll", false),
+            // ---- v1.7.7 新增 ----
+            nameHasSpace = c.optBoolean("nameHasSpace", false),
+            excludeNameSpace = c.optBoolean("excludeNameSpace", false),
+            nameEndsWithDigit = c.optBoolean("nameEndsWithDigit", false),
+            excludeMinSizeBytes = c.optLong("excludeMinSize", 0L).coerceAtLeast(0L),
+            excludeMaxSizeBytes = c.optLong("excludeMaxSize", 0L).coerceAtLeast(0L),
         )
     }
 

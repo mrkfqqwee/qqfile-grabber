@@ -8,7 +8,7 @@ import java.util.Locale
 /** 小工具：大小/时间格式化、路径片段清洗。全部是纯 Kotlin，单元测试直接覆盖。 */
 object Formats {
     private val ILLEGAL = Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]")
-    private val TEMPLATE_TOKEN = Regex("\\{(群名|群号|分类|类型|扩展名|上传者|年月|日期|年|月|日|时|季度|大小档|星期|下载次数|MD5前8|md5前8)\\}")
+    private val TEMPLATE_TOKEN = Regex("\\{(群名|群号|分类|类型|扩展名|上传者|年月|日期|年|月|日|时|季度|周|大小档|星期|下载次数|MD5前8|md5前8)\\}")
 
     /**
      * v1.4.9 修复：按长度截断时不要从中间劈开 emoji 等代理对（UTF-16 两个 char），
@@ -96,6 +96,7 @@ object Formats {
      * - 按类型：<群名_群号>/<类型>
      * - 按上传者：<群名_群号>/<上传者>（空名字用「未知上传者」，非法字符清洗）
      * - 按上传年月：<群名_群号>/<yyyy-MM>（上传时间缺失用「未知时间」）
+     * - 按上传年份（v1.7.7）：<群名_群号>/<yyyy>（上传时间缺失用「未知时间」）
      * - 按上传周（v1.4.2；v1.4.3 改用周纪年）：<群名_群号>/<YYYY-Www>（上传时间缺失用「未知时间」）
      * - 按上传星期（v1.7.1）：<群名_群号>/<周一~周日>（北京时间；上传时间缺失用「未知时间」）
      * - 按扩展名：<群名_群号>/<扩展名小写>（无后缀用「无后缀」；[fileName] 不传时按无后缀算）
@@ -129,6 +130,7 @@ object Formats {
             DirLayout.CATEGORY -> "$group/${category.label}"
             DirLayout.UPLOADER -> "$group/${pathSegment(uploader.ifBlank { "未知上传者" }, "未知上传者")}"
             DirLayout.MONTH -> "$group/${monthOf(uploadTimeSec)}"
+            DirLayout.YEAR -> "$group/${yearOf(uploadTimeSec)}"
             DirLayout.WEEK -> "$group/${weekOf(uploadTimeSec)}"
             DirLayout.WEEKDAY -> "$group/${weekdayOf(uploadTimeSec)}"
             DirLayout.EXT -> {
@@ -202,6 +204,7 @@ object Formats {
                 "日" -> pathSegment(dayOf(uploadTimeSec), "未知时间")
                 "时" -> pathSegment(hourOf(uploadTimeSec), "未知时间")
                 "季度" -> pathSegment(quarterOf(uploadTimeSec), "未知时间")
+                "周" -> pathSegment(weekOf(uploadTimeSec), "未知时间")
                 "大小档" -> pathSegment(sizeBucket(sizeBytes), "其他")
                 "星期" -> pathSegment(weekdayOf(uploadTimeSec), "未知时间")
                 "下载次数" -> downloadTimes.coerceAtLeast(0).toString()
@@ -273,7 +276,7 @@ object Formats {
     }
 
     /** v1.4.0 保存文件名模板不认识的原样保留；v1.4.9 起匹配这 12 个占位符；v1.5.0 起再新增 {星期} {下载次数} {MD5前8}。 */
-    private val NAME_TEMPLATE_TOKEN = Regex("\\{(原名|基名|扩展名|群名|群号|上传者|日期|年|月|日|时|季度|序号|分类|类型|年月|大小档|星期|下载次数|MD5前8|md5前8)\\}")
+    private val NAME_TEMPLATE_TOKEN = Regex("\\{(原名|基名|扩展名|群名|群号|上传者|日期|年|月|日|时|季度|周|序号|分类|类型|年月|大小档|星期|下载次数|MD5前8|md5前8)\\}")
 
     /**
      * 保存文件名模板（v1.4.0）：按模板给保存的文件重新起名，一次正则替换（占位符替换出来的文字不会被二次展开）。
@@ -322,6 +325,7 @@ object Formats {
             "日" to dayOf(uploadTimeSec),
             "时" to hourOf(uploadTimeSec),
             "季度" to quarterOf(uploadTimeSec),
+            "周" to weekOf(uploadTimeSec),
             "序号" to index.coerceAtLeast(1).toString(),
             "分类" to (category?.label ?: "其他"),
             "类型" to (category?.label ?: "其他"),

@@ -102,6 +102,11 @@ import java.util.TimeZone
  * @param keywordCaseSensitive 关键词大小写敏感（v1.7.3）：开 = 自定义名称关键词和排除词区分大小写（包含/开头/结尾/精确/通配符都按原大小写）；
  *   默认关（忽略大小写，和旧版一致）
  * @param excludeKeywordAll 排除词全部命中才排除（v1.7.3）：开 = 多个排除词必须全部命中才排除（默认任意一个命中就排除）
+ * @param nameHasSpace 只抓文件名含空格的（v1.7.7）：完整文件名去掉首尾空白后，中间含空格/全角空格/制表符才算命中；和 excludeNameSpace 互斥
+ * @param excludeNameSpace 排除文件名含空格的（v1.7.7）：完整文件名去掉首尾空白后，中间含空白字符就排除；和 nameHasSpace 互斥
+ * @param nameEndsWithDigit 只抓文件名主体以数字结尾的（v1.7.7）：去掉扩展名并去掉尾部空白后最后一个字符是数字；和 excludeNameDigit 互斥
+ * @param excludeMinSizeBytes 排除大小区间下限（v1.7.7，0 = 不限；按字节含边界）
+ * @param excludeMaxSizeBytes 排除大小区间上限（v1.7.7，0 = 不限；只填一边时另一边不限；落在区间内即排除）
  */
 data class ScanConfig(
     val groupCode: Long = 0,
@@ -231,6 +236,17 @@ data class ScanConfig(
     val nameStartsWithDigit: Boolean = false,
     /** 路径关键词与上传者关键词是否要求「全部词都命中」才保留（true = AND，false = 任意命中）。 */
     val pathUploaderAll: Boolean = false,
+    // ---- v1.7.7 新增 ----
+    /** 只抓文件名含空白字符（完整文件名 trim 后中间含空格/全角空格/制表符）。 */
+    val nameHasSpace: Boolean = false,
+    /** 排除文件名含空白字符（完整文件名 trim 后中间含空格/全角空格/制表符就排除）。 */
+    val excludeNameSpace: Boolean = false,
+    /** 只抓文件名主体（去掉扩展名）以数字结尾的文件（忽略主体尾部空白）。 */
+    val nameEndsWithDigit: Boolean = false,
+    /** 排除大小区间下限（字节，含边界；0 = 不限）。 */
+    val excludeMinSizeBytes: Long = 0L,
+    /** 排除大小区间上限（字节，含边界；0 = 不限；只填下限时排除 >= 下限，只填上限时排除 <= 上限）。 */
+    val excludeMaxSizeBytes: Long = 0L,
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
@@ -432,6 +448,15 @@ data class ScanConfig(
             val head = baseNameWithoutExt(lower).trimStart()
             if (head.isEmpty() || !head[0].isDigit()) return false
         }
+        // v1.7.7：只抓文件名主体以数字结尾的（忽略主体尾部空白；空主体不算）
+        if (nameEndsWithDigit) {
+            val tail = baseNameWithoutExt(lower).trimEnd().lastOrNull()
+            if (tail == null || !tail.isDigit()) return false
+        }
+        // v1.7.7：文件名含空白字符 / 排除含空白字符（按完整文件名去掉首尾空白后判断；全角空格也算空白）
+        val nameTrim = rawNorm.trim()
+        if (nameHasSpace && nameTrim.none { it.isWhitespace() }) return false
+        if (excludeNameSpace && nameTrim.any { it.isWhitespace() }) return false
         if (nameHasCjk && !containsCjk(lower)) return false
         // v1.4.6：文件名内容筛选扩展（只抓含英文字母 / 排除含中文 / 排除含数字）
         if (nameHasLetter && !containsLatinLetter(baseNameWithoutExt(lower))) return false
@@ -571,6 +596,12 @@ data class ScanConfig(
 
         if (minSizeBytes > 0 && entry.size < minSizeBytes) return false
         if (maxSizeBytes > 0 && entry.size > maxSizeBytes) return false
+        // v1.7.7：排除大小区间（按字节含边界；只填一边时只卡一边；两边都 0 = 不排除）
+        if (excludeMinSizeBytes > 0 || excludeMaxSizeBytes > 0) {
+            val geMin = excludeMinSizeBytes <= 0 || entry.size >= excludeMinSizeBytes
+            val leMax = excludeMaxSizeBytes <= 0 || entry.size <= excludeMaxSizeBytes
+            if (geMin && leMax) return false
+        }
         if (afterDays > 0 && entry.uploadTimeSec > 0) {
             val cutoff = nowSec - afterDays.toLong() * 86400L
             if (entry.uploadTimeSec < cutoff) return false

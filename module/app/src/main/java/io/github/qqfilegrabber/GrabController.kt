@@ -34,6 +34,7 @@ import io.github.qqfilegrabber.core.MatchEntry
 import io.github.qqfilegrabber.core.MonthStatsCsv
 import io.github.qqfilegrabber.core.NameList
 import io.github.qqfilegrabber.core.PartCleaner
+import io.github.qqfilegrabber.core.QuarterStatsCsv
 import io.github.qqfilegrabber.core.ScanConfig
 import io.github.qqfilegrabber.core.ScanDelta
 import io.github.qqfilegrabber.core.ScanStats
@@ -861,6 +862,29 @@ object GrabController {
     }
 
     /**
+     * 导出已下载文件名列表 TXT（v1.7.7）：和「导出已下载清单 CSV」同一套已下载判定，
+     * 过滤出本地已有的命中后写到 保存根目录/已下载文件名_时间.txt，每行一个文件名。
+     * 没有命中、全部未下载或写盘失败返回 null。
+     */
+    fun exportDoneNameList(): String? {
+        val all = matches
+        if (all.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val done = ScanStats.onlyDownloaded(all) { m -> sink.isDownloaded(m.fileId) }
+            if (done.isEmpty()) {
+                null
+            } else {
+                val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                val path = sink.writeText("已下载文件名_$ts.txt", NameList.build(done))
+                if (path != null) GrabLog.i("已下载文件名列表已导出：$path（${done.size} 个）")
+                path
+            }
+        }.getOrNull()
+    }
+
+    /**
      * 导出当前筛选条件报告 TXT（v1.7.5；v1.7.6 传入实际扫描的全部群聊目标和当前版本号）：
      * 按本次扫描/抓取实际使用的 [lastConfig] 生成可读文本，写到 保存根目录/筛选条件_时间.txt；
      * 没扫过（还没有 lastConfig）或写盘失败返回 null。不依赖当前命中数量，0 条命中也能导出。
@@ -981,6 +1005,24 @@ object GrabController {
             val rows = YearStatsCsv.rows(list)
             val path = sink.writeText("上传年份统计_$ts.csv", YearStatsCsv.build(list))
             if (path != null) GrabLog.i("上传年份统计已导出：$path（${rows.size} 个年份 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按上传季度统计 CSV（v1.7.7）：把当前命中按北京时间季度（Q1~Q4）汇总写到 保存根目录/上传季度统计_时间.csv；
+     * 没有命中或写盘失败返回 null。
+     */
+    fun exportQuarterStatsCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = QuarterStatsCsv.rows(list)
+            val path = sink.writeText("上传季度统计_$ts.csv", QuarterStatsCsv.build(list))
+            if (path != null) GrabLog.i("上传季度统计已导出：$path（${rows.size} 个季度 / ${list.size} 个文件）")
             path
         }.getOrNull()
     }

@@ -160,4 +160,30 @@ class FilterReportTest {
         val single = FilterReport.build(ScanConfig(), listOf(GroupTarget(1057540028L, "学习群")), "1.7.6")
         assertTrue(single.contains("目标：群号 1057540028（学习群）"))
     }
+
+    @Test
+    fun v177_newSpaceDigitAndExcludeSizeConditionsListed() {
+        val cfg = ScanConfig(
+            nameHasSpace = true,
+            excludeNameSpace = false,
+            nameEndsWithDigit = true,
+            excludeMinSizeBytes = 1024L,
+            excludeMaxSizeBytes = 10L * 1024L * 1024L,
+        )
+        val txt = FilterReport.build(cfg, version = "1.7.7")
+        assertTrue(txt.contains("只抓文件名含空格：是"))
+        assertTrue(txt.contains("只抓文件名主体以数字结尾：是"))
+        assertTrue(txt.contains("排除体积区间：>= 1024 且 <= 10485760 字节的文件"))
+        assertTrue(txt.contains("v1.7.7"))
+        assertFalse(txt.contains("排除文件名含空格"))
+        // 只填一边也正确列出
+        val maxOnly = FilterReport.build(ScanConfig(excludeMaxSizeBytes = 2048L))
+        assertTrue(maxOnly.contains("排除体积区间：<= 2048 字节的文件"))
+        val minOnly = FilterReport.build(ScanConfig(excludeMinSizeBytes = 2048L))
+        assertTrue(minOnly.contains("排除体积区间：>= 2048 字节的文件"))
+        // 含空格排除 / 年份目录结构也列出
+        val ex = FilterReport.build(ScanConfig(excludeNameSpace = true, dirLayout = DirLayout.YEAR.key))
+        assertTrue(ex.contains("排除文件名含空格：是"))
+        assertTrue(ex.contains("保存目录结构：按年份"))
+    }
 }

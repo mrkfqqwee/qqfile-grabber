@@ -262,6 +262,12 @@ class MainActivity : Activity() {
     private lateinit var cbSkipHidden: CheckBox
     private lateinit var cbNameStartsWithDigit: CheckBox
     private lateinit var cbPathUploaderAll: CheckBox
+    // ---- v1.7.7 新增控件 ----
+    private lateinit var cbNameEndsWithDigit: CheckBox
+    private lateinit var cbNameHasSpace: CheckBox
+    private lateinit var cbExcludeNameSpace: CheckBox
+    private lateinit var etExcludeMinMb: EditText
+    private lateinit var etExcludeMaxMb: EditText
     private var previewLimit: Int = PreviewLimit.DEFAULT
     private val previewLimitButtons = LinkedHashMap<Int, Button>()
     private lateinit var filePrefixFavRow: LinearLayout
@@ -937,6 +943,16 @@ class MainActivity : Activity() {
         etMinMb = edit(rowSize, "最小 MB", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, weight = 1f)
         etMaxMb = edit(rowSize, "最大 MB", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, weight = 1f)
         etDays = edit(rowSize, "最近 N 天", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        // v1.7.7：排除大小区间（MB，可只填一边，按字节换算后含边界；落在区间内的不要）
+        val rowExcludeSize = row(c3)
+        etExcludeMinMb = edit(rowExcludeSize, "排除大小：最小 MB（含边界，空/0 = 不限）", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, weight = 1f)
+        etExcludeMaxMb = edit(rowExcludeSize, "排除大小：最大 MB（含边界，空/0 = 不限）", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, weight = 1f)
+        c3.addView(TextView(this).apply {
+            text = "排除大小区间：只填「最小」= 大于等于该大小的不要；只填「最大」= 小于等于该大小的不要；两边都填 = 落在区间内（含边界）的不要；单位 MB，和上面大小范围可叠加。"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(2), 0, dp(2))
+        })
         // v1.3.2：大小快捷档位（点一下直接填最小/最大 MB）
         for (chunk in QuickFilters.SIZE_PRESETS.chunked(3)) {
             val r = row(c3)
@@ -1243,6 +1259,29 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c3.addView(cbNameStartsWithDigit)
+        // v1.7.7：只抓文件名主体以数字结尾的（去掉扩展名后看最后一个字符；和「排除文件名含数字」互斥）
+        cbNameEndsWithDigit = CheckBox(this).apply {
+            text = "只抓文件名主体以数字结尾的（去掉扩展名后看最后一个字符，如 第12课2.pdf、IMG_001.jpg 这种编号系列；和「排除文件名含数字」互斥）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbNameEndsWithDigit)
+        // v1.7.7：只抓文件名含空格 / 排除文件名含空格（互斥）
+        cbNameHasSpace = CheckBox(this).apply {
+            text = "只抓文件名含空格的（完整文件名去掉首尾空白后，中间含空格 / 全角空格 / 制表符；如 期末 复习.pdf；和「排除文件名含空格」互斥）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbNameHasSpace)
+        cbExcludeNameSpace = CheckBox(this).apply {
+            text = "排除文件名含空格的（完整文件名去掉首尾空白后，中间含空格 / 全角空格 / 制表符就排除；和「只抓文件名含空格」互斥）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbExcludeNameSpace)
         cbNameHasCjk = CheckBox(this).apply {
             text = "只抓文件名含中文的（文件名里没有汉字的不要，过滤纯英文/数字命名资料）"
             textSize = 13.5f
@@ -1266,7 +1305,7 @@ class MainActivity : Activity() {
         }
         c3.addView(cbExcludeNameCjk)
         cbExcludeNameDigit = CheckBox(this).apply {
-            text = "排除文件名含数字的（按去掉扩展名后的名字主体判断，mp3/mp4/7z 扩展名不算；如 第3课、2027 期末 会被排除；和「只抓文件名含数字」「只抓文件名主体以数字开头」互斥）"
+            text = "排除文件名含数字的（按去掉扩展名后的名字主体判断，mp3/mp4/7z 扩展名不算；如 第3课、2027 期末 会被排除；和「只抓文件名含数字」「只抓文件名主体以数字开头」「只抓文件名主体以数字结尾」互斥）"
             textSize = 13.5f
             isChecked = false
             setTextColor(getColor(R.color.text_primary))
@@ -1290,12 +1329,27 @@ class MainActivity : Activity() {
             if (checked) {
                 if (cbNameHasDigit.isChecked) cbNameHasDigit.isChecked = false
                 if (cbNameStartsWithDigit.isChecked) cbNameStartsWithDigit.isChecked = false
+                if (cbNameEndsWithDigit.isChecked) cbNameEndsWithDigit.isChecked = false
             }
         }
         // v1.7.5：只抓文件名主体以数字开头，同样和「排除文件名含数字」互斥
         cbNameStartsWithDigit.setOnCheckedChangeListener { _, checked ->
             if (applyingDraft) return@setOnCheckedChangeListener
             if (checked && cbExcludeNameDigit.isChecked) cbExcludeNameDigit.isChecked = false
+        }
+        // v1.7.7：只抓文件名主体以数字结尾，同样和「排除文件名含数字」互斥
+        cbNameEndsWithDigit.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbExcludeNameDigit.isChecked) cbExcludeNameDigit.isChecked = false
+        }
+        // v1.7.7：文件名含空格 / 排除含空格 互斥
+        cbNameHasSpace.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbExcludeNameSpace.isChecked) cbExcludeNameSpace.isChecked = false
+        }
+        cbExcludeNameSpace.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbNameHasSpace.isChecked) cbNameHasSpace.isChecked = false
         }
         cbNameHasCjk.setOnCheckedChangeListener { _, checked ->
             if (applyingDraft) return@setOnCheckedChangeListener
@@ -1738,6 +1792,12 @@ class MainActivity : Activity() {
         val rowTools15 = row(c4)
         val btnExportFilterReport = button(rowTools15, "导出筛选条件报告 TXT", primary = false)
         btnExportFilterReport.setOnClickListener { exportFilterReport() }
+        // v1.7.7：导出已下载文件名 TXT / 按上传季度统计 CSV
+        val rowTools16 = row(c4)
+        val btnExportDoneNames = button(rowTools16, "导出已下载文件名 TXT", primary = false)
+        btnExportDoneNames.setOnClickListener { exportDoneNames() }
+        val btnExportQuarterStats = button(rowTools16, "导出按上传季度统计 CSV", primary = false)
+        btnExportQuarterStats.setOnClickListener { exportQuarterStats() }
 
         // ---- 5. 命中预览 ----
         val c5 = card(root, "5. 命中文件预览（条数可选 100/200/500/1000）")
@@ -2075,6 +2135,12 @@ class MainActivity : Activity() {
             skipHidden = cbSkipHidden.isChecked,
             nameStartsWithDigit = cbNameStartsWithDigit.isChecked,
             pathUploaderAll = cbPathUploaderAll.isChecked,
+            // v1.7.7 新字段
+            nameHasSpace = cbNameHasSpace.isChecked,
+            excludeNameSpace = cbExcludeNameSpace.isChecked,
+            nameEndsWithDigit = cbNameEndsWithDigit.isChecked,
+            excludeMinMb = etExcludeMinMb.text.toString(),
+            excludeMaxMb = etExcludeMaxMb.text.toString(),
         )
     }
 
@@ -2211,6 +2277,12 @@ class MainActivity : Activity() {
         cbSkipHidden.isChecked = d.skipHidden
         cbNameStartsWithDigit.isChecked = d.nameStartsWithDigit
         cbPathUploaderAll.isChecked = d.pathUploaderAll
+        // v1.7.7 新字段
+        cbNameHasSpace.isChecked = d.nameHasSpace
+        cbExcludeNameSpace.isChecked = d.excludeNameSpace
+        cbNameEndsWithDigit.isChecked = d.nameEndsWithDigit
+        etExcludeMinMb.setText(d.excludeMinMb)
+        etExcludeMaxMb.setText(d.excludeMaxMb)
         } finally {
             applyingDraft = false
         }
@@ -2220,6 +2292,8 @@ class MainActivity : Activity() {
         if (cbNameHasCjk.isChecked && cbExcludeNameCjk.isChecked) cbNameHasCjk.isChecked = false
         if (cbNameHasDigit.isChecked && cbExcludeNameDigit.isChecked) cbNameHasDigit.isChecked = false
         if (cbNameStartsWithDigit.isChecked && cbExcludeNameDigit.isChecked) cbNameStartsWithDigit.isChecked = false
+        if (cbNameEndsWithDigit.isChecked && cbExcludeNameDigit.isChecked) cbNameEndsWithDigit.isChecked = false
+        if (cbNameHasSpace.isChecked && cbExcludeNameSpace.isChecked) cbNameHasSpace.isChecked = false
         if (cbNameHasLetter.isChecked && cbExcludeNameLetter.isChecked) cbNameHasLetter.isChecked = false
         if (cbDuplicatesByMd5.isChecked && !cbDuplicatesOnly.isChecked) cbDuplicatesOnly.isChecked = true
         // v1.6.0：跳过时间未知 / 只抓时间未知互斥（老预设两者同时为 true 时优先跳过未知）
@@ -4155,6 +4229,25 @@ class MainActivity : Activity() {
             toast("排除文件名长度最短字数不能大于最长字数（两者留空或 0 = 不限）")
             return null
         }
+        // v1.7.7：排除大小区间校验（MB，可只填一边；留空/0 = 该侧不限）
+        val excludeMinMbRaw = etExcludeMinMb.text.toString().trim()
+        val excludeMinMbVal = if (excludeMinMbRaw.isEmpty()) 0.0 else excludeMinMbRaw.toDoubleOrNull()
+        if (excludeMinMbVal == null || excludeMinMbVal.isNaN() || excludeMinMbVal.isInfinite() || excludeMinMbVal < 0.0) {
+            toast("排除大小「最小 MB」请填非负数字（留空或 0 = 不限）")
+            return null
+        }
+        val excludeMaxMbRaw = etExcludeMaxMb.text.toString().trim()
+        val excludeMaxMbVal = if (excludeMaxMbRaw.isEmpty()) 0.0 else excludeMaxMbRaw.toDoubleOrNull()
+        if (excludeMaxMbVal == null || excludeMaxMbVal.isNaN() || excludeMaxMbVal.isInfinite() || excludeMaxMbVal < 0.0) {
+            toast("排除大小「最大 MB」请填非负数字（留空或 0 = 不限）")
+            return null
+        }
+        val excludeMinSizeBytes = mbToBytes(excludeMinMbRaw)
+        val excludeMaxSizeBytes = mbToBytes(excludeMaxMbRaw)
+        if (excludeMinSizeBytes > 0L && excludeMaxSizeBytes > 0L && excludeMinSizeBytes > excludeMaxSizeBytes) {
+            toast("排除大小「最小 MB」不能大于「最大 MB」（两者留空或 0 = 不限）")
+            return null
+        }
         val perGroupMbRaw = etPerGroupMaxMb.text.toString().trim()
         val perGroupMaxMb = if (perGroupMbRaw.isEmpty()) 0.0 else perGroupMbRaw.toDoubleOrNull()
         if (perGroupMaxMb == null || perGroupMaxMb.isNaN() || perGroupMaxMb.isInfinite() || perGroupMaxMb < 0.0) {
@@ -4189,6 +4282,8 @@ class MainActivity : Activity() {
             excludeAfterRaw.isNotEmpty() || excludeBeforeRaw.isNotEmpty() ||
             excludeHourStart >= 0 || excludeHourEnd >= 0 ||
             excludeMinNameLen > 0 || excludeMaxNameLen > 0 ||
+            excludeMinSizeBytes > 0L || excludeMaxSizeBytes > 0L ||
+            cbNameHasSpace.isChecked || cbExcludeNameSpace.isChecked || cbNameEndsWithDigit.isChecked ||
             cbSkipEmpty.isChecked || cbOnlyEmpty.isChecked || cbSkipDead.isChecked || cbSkipHidden.isChecked || cbExcludeNoExt.isChecked ||
             cbNameStartsWithDigit.isChecked ||
             cbOnlyNew.isChecked || cbOnlyAdded.isChecked ||
@@ -4330,6 +4425,12 @@ class MainActivity : Activity() {
             put("skipHidden", cbSkipHidden.isChecked)
             put("nameStartsWithDigit", cbNameStartsWithDigit.isChecked)
             put("pathUploaderAll", cbPathUploaderAll.isChecked)
+            // v1.7.7 新增
+            put("nameHasSpace", cbNameHasSpace.isChecked)
+            put("excludeNameSpace", cbExcludeNameSpace.isChecked)
+            put("nameEndsWithDigit", cbNameEndsWithDigit.isChecked)
+            put("excludeMinSize", excludeMinSizeBytes)
+            put("excludeMaxSize", excludeMaxSizeBytes)
         }
     }
 
@@ -4468,6 +4569,22 @@ class MainActivity : Activity() {
     private fun exportDoneCsv() {
         asyncCall(JSONObject().put("cmd", "exportDoneCsv"), 8000) { r ->
             if (r != null && r.optBoolean("ok")) toast("已下载清单已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.7：导出已下载文件名列表 TXT（只列本地已下载的命中，每行一个文件名）。 */
+    private fun exportDoneNames() {
+        asyncCall(JSONObject().put("cmd", "exportDoneNames"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("已下载文件名列表已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.7：导出按上传季度统计 CSV（Q1~Q4 + 未知时间）。 */
+    private fun exportQuarterStats() {
+        asyncCall(JSONObject().put("cmd", "exportQuarterStats"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("按上传季度统计已导出：${r.optString("path")}")
             else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }

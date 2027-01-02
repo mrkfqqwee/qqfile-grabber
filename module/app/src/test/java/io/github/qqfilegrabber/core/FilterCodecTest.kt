@@ -115,6 +115,12 @@ class FilterCodecTest {
         skipHidden = true,
         nameStartsWithDigit = true,
         pathUploaderAll = true,
+        // v1.7.7
+        nameHasSpace = true,
+        excludeNameSpace = false,
+        nameEndsWithDigit = true,
+        excludeMinMb = "0.5",
+        excludeMaxMb = "50",
     )
 
     @Test
