@@ -1,5 +1,6 @@
 package io.github.qqfilegrabber.core
 
+import java.text.Normalizer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -96,6 +97,7 @@ object Formats {
      * - 按上传者：<群名_群号>/<上传者>（空名字用「未知上传者」，非法字符清洗）
      * - 按上传年月：<群名_群号>/<yyyy-MM>（上传时间缺失用「未知时间」）
      * - 按上传周（v1.4.2；v1.4.3 改用周纪年）：<群名_群号>/<YYYY-Www>（上传时间缺失用「未知时间」）
+     * - 按上传星期（v1.7.1）：<群名_群号>/<周一~周日>（北京时间；上传时间缺失用「未知时间」）
      * - 按扩展名：<群名_群号>/<扩展名小写>（无后缀用「无后缀」；[fileName] 不传时按无后缀算）
      * - 按大小：<群名_群号>/<大小档位>（见 [sizeBucket]；[sizeBytes] 不传按 0 算「小于1MB」）
      * - 按类型+上传者（v1.5.0）：<群名_群号>/<类型>/<上传者>（空上传者用「未知上传者」）
@@ -116,15 +118,20 @@ object Formats {
         dirTemplate: String = "",
         downloadTimes: Int = 0,
         md5: String = "",
+        // v1.7.1：和扫描的「全角转半角（NFKC）」开关保持一致；开启时「按扩展名」目录和模板 {扩展名}
+        // 才能把「报告．ＰＤＦ」里的全角点/全角字母识别成 pdf，不再错归「无后缀」
+        nfkc: Boolean = false,
     ): String {
         val group = groupDirName(groupName, groupCode)
+        val effName = if (nfkc) Normalizer.normalize(fileName, Normalizer.Form.NFKC) else fileName
         return when (layout) {
             DirLayout.CATEGORY -> "$group/${category.label}"
             DirLayout.UPLOADER -> "$group/${pathSegment(uploader.ifBlank { "未知上传者" }, "未知上传者")}"
             DirLayout.MONTH -> "$group/${monthOf(uploadTimeSec)}"
             DirLayout.WEEK -> "$group/${weekOf(uploadTimeSec)}"
+            DirLayout.WEEKDAY -> "$group/${weekdayOf(uploadTimeSec)}"
             DirLayout.EXT -> {
-                val ext = FileClassifier.extensionOf(fileName).lowercase(Locale.ROOT).ifEmpty { "无后缀" }
+                val ext = FileClassifier.extensionOf(effName).lowercase(Locale.ROOT).ifEmpty { "无后缀" }
                 "$group/${pathSegment(ext, "无后缀")}"
             }
             DirLayout.SIZE -> "$group/${sizeBucket(sizeBytes)}"
@@ -136,7 +143,7 @@ object Formats {
                 "$group/${pathSegment(uploader.ifBlank { "未知上传者" }, "未知上传者")}/${monthOf(uploadTimeSec)}"
             DirLayout.FLAT -> group
             DirLayout.TEMPLATE -> relativeDirTemplate(
-                groupName, groupCode, category, uploader, uploadTimeSec, fileName, sizeBytes, dirTemplate,
+                groupName, groupCode, category, uploader, uploadTimeSec, effName, sizeBytes, dirTemplate,
                 downloadTimes, md5,
             )
         }

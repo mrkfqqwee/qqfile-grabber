@@ -200,6 +200,16 @@ data class ScanConfig(
     val excludeWeekdays: String = "",
     val excludeNameLetter: Boolean = false,
     val autoExportHtmlReport: Boolean = false,
+    // ---- v1.7.1 新增 ----
+    /** 排除上传时段（北京时间 0~23；-1 = 未设置；start > end 表示跨夜）；上传时间未知不过滤。 */
+    val excludeHourStart: Int = -1,
+    val excludeHourEnd: Int = -1,
+    /** 排除上传日期区间（本地时区含起止当天，YYYY-MM-DD；落在区间内的不要；可只填一边）；时间未知不过滤。 */
+    val excludeAfterDate: String = "",
+    val excludeBeforeDate: String = "",
+    /** 排除文件名长度范围（按码点，含边界；只填一边时另一边不限；0/空 = 不排除）。 */
+    val excludeMinNameLen: Int = 0,
+    val excludeMaxNameLen: Int = 0,
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
@@ -240,6 +250,9 @@ data class ScanConfig(
     private val excludeYearSet: Set<Int> by lazy { parseYearSet(excludeYears) }
     private val excludeMonthSet: Set<Int> by lazy { parseMonthSet(excludeMonths) }
     private val excludeWeekdayMask: Int by lazy { parseWeekdayMask(excludeWeekdays) }
+    // v1.7.1：排除上传日期区间（本地时区含起止当天）；格式不对按没填处理
+    private val excludeAfterDateStartSec: Long? by lazy { Formats.dateStartSec(excludeAfterDate) }
+    private val excludeBeforeDateEndSec: Long? by lazy { Formats.dateEndSec(excludeBeforeDate) }
 
     /** 归一化（v1.4.0）：nfkc 开启时先全角转半角，再转小写；关闭时只转小写（行为和以前一致）。 */
     private fun norm(s: String): String {
@@ -297,14 +310,41 @@ data class ScanConfig(
         val hasStart = start in 0..23
         val hasEnd = end in 0..23
         if (!hasStart && !hasEnd) return true
-        val daySec = ((uploadTimeSec + 8L * 3600L) % 86400L + 86400L) % 86400L
-        val hour = (daySec / 3600L).toInt()
+        val hour = beijingHour(uploadTimeSec)
         return when {
             hasStart && hasEnd ->
                 if (start <= end) hour in start..end else (hour >= start || hour <= end)
             hasStart -> hour >= start
             else -> hour <= end
         }
+    }
+
+    /** v1.7.1：排除上传时段——和 [inUploadHourRange] 同一套北京时间/跨夜规则；时间未知不过滤。 */
+    private fun isExcludedUploadHour(uploadTimeSec: Long): Boolean {
+        if (uploadTimeSec <= 0L) return false
+        val start = excludeHourStart
+        val end = excludeHourEnd
+        val hasStart = start in 0..23
+        val hasEnd = end in 0..23
+        if (!hasStart && !hasEnd) return false
+        val hour = beijingHour(uploadTimeSec)
+        return when {
+            hasStart && hasEnd ->
+                if (start <= end) hour in start..end else (hour >= start || hour <= end)
+            hasStart -> hour >= start
+            else -> hour <= end
+        }
+    }
+
+    /** v1.7.1：排除上传日期区间——落在区间（含起止当天）内的不要；只填开始 = 该天及以后都排除；只填结束 = 该天及以前都排除。 */
+    private fun isExcludedUploadDate(uploadTimeSec: Long): Boolean {
+        if (uploadTimeSec <= 0L) return false
+        val start = excludeAfterDateStartSec
+        val end = excludeBeforeDateEndSec
+        if (start == null && end == null) return false
+        val geStart = start == null || uploadTimeSec >= start
+        val leEnd = end == null || uploadTimeSec <= end
+        return geStart && leEnd
     }
 
     /** 自定义名称关键词拆分后的词列表（小写，已去空白/去重）。 */
@@ -390,6 +430,14 @@ data class ScanConfig(
             val len = trimmed.codePointCount(0, trimmed.length)
             if (minNameLen > 0 && len < minNameLen) return false
             if (maxNameLen > 0 && len > maxNameLen) return false
+        }
+        // v1.7.1：排除文件名长度范围（按 trim 后码点数，和上面同口径；双侧含边界；落在范围内即排除）
+        if (excludeMinNameLen > 0 || excludeMaxNameLen > 0) {
+            val trimmed = entry.name.trim()
+            val len = trimmed.codePointCount(0, trimmed.length)
+            val geMin = excludeMinNameLen <= 0 || len >= excludeMinNameLen
+            val leMax = excludeMaxNameLen <= 0 || len <= excludeMaxNameLen
+            if (geMin && leMax) return false
         }
 
         // 2) 类型：大类勾选 ∪ 自定义后缀 ∪ 空白后缀；三者都没填 = 不限类型（只靠名称/大小/时间过滤）
@@ -480,6 +528,10 @@ data class ScanConfig(
         }
         // 5f) 上传时段（v1.4.8）：按北京时间小时判断；支持单独开始/结束与跨夜
         if (!inUploadHourRange(entry.uploadTimeSec)) return false
+        // v1.7.1：排除上传时段（北京时间 0~23，支持跨夜；上传时间未知不过滤）
+        if (isExcludedUploadHour(entry.uploadTimeSec)) return false
+        // v1.7.1：排除上传日期区间（本地时区含起止当天；上传时间未知不过滤）
+        if (isExcludedUploadDate(entry.uploadTimeSec)) return false
         // 5g) 上传星期（v1.4.9）：按北京时间星期几过滤（周一=1 … 周日=7）；上传时间未知不过滤
         val wdMask = uploadWeekdayMask
         if (wdMask != 0 && entry.uploadTimeSec > 0L) {
@@ -569,13 +621,26 @@ data class ScanConfig(
         }
 
         /**
+         * 上传时间（秒）→ 北京时间小时 0~23（v1.7.1）：固定 UTC+8；<=0 时间未知返回 0。
+         * 供上传时段过滤与按小时统计共用，保证两处口径一致。
+         */
+        fun beijingHour(uploadTimeSec: Long): Int {
+            if (uploadTimeSec <= 0L) return 0
+            val daySec = ((uploadTimeSec + 8L * 3600L) % 86400L + 86400L) % 86400L
+            return (daySec / 3600L).toInt()
+        }
+
+        /**
          * 解析上传星期输入（v1.4.9）→ 7 位掩码（bit0=周一 … bit6=周日）；空/无有效内容返回 0（= 不限）。
          * 支持：1~7（周一=1 … 周日=7）、中文（周一/星期一/一/日/天 等）、逗号/顿号/空格分隔、区间 1-5 或 周一~周五。
          * 全角数字/符号先做 NFKC 归一；非法片段忽略；不抛异常。
          */
         fun parseWeekdayMask(raw: String?): Int {
             if (raw.isNullOrBlank()) return 0
-            val norm = Normalizer.normalize(raw, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
+            val norm = Normalizer.normalize(raw, Normalizer.Form.NFKC).lowercase(Locale.ROOT).trim()
+                // v1.7.1 修复：和 parseYearSet / parseMonthSet 一样先去掉区间符号两侧空白，
+                // 否则「1 - 5」「周一 至 周五」会被空格拆成单个词，只剩周一和周五
+                .replace(Regex("\\s*([-~—–至到])\\s*")) { it.groupValues[1] }
             var mask = 0
             for (tok in norm.split(' ', '\t', '\n', '\r', ',', '，', '、', ';', '；', '\u3000')) {
                 val t = tok.trim()

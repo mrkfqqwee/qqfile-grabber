@@ -430,6 +430,15 @@ class DownloadQueueTest {
         assertEquals(listOf("同名.pdf: HTTP 404"), merged.errors)
         // v1.3.1 按 fileId 对原因的关键字段：合并后不能丢
         assertEquals(listOf(DownloadFailure("bad", "同名.pdf", "HTTP 404")), merged.failures)
+        // v1.7.1：手工构造的旧快照只填 failures 时，合并后的 allFailures 兜底取 failures；全量字段优先
+        assertEquals(round.failures, merged.allFailures)
+        val full = (0 until 40).map { DownloadFailure("f$it", "f$it.pdf", "err") }
+        val roundFull = DownloadSnapshot(
+            total = 40, failed = 40, failures = full.takeLast(30), allFailures = full,
+        )
+        val mergedFull = DownloadQueue.mergeRound(DownloadSnapshot(total = 40), roundFull)
+        assertEquals(40, mergedFull.allFailures.size)
+        assertEquals((0 until 40).map { "f$it" }, mergedFull.allFailures.map { it.fileId })
     }
 
     @Test
@@ -563,6 +572,9 @@ class DownloadQueueTest {
         assertEquals(30, snap.failures.size)
         assertEquals((10 until 40).map { "f$it" }, snap.failures.map { it.fileId })
         assertEquals(snap.failures.map { "${it.name}: ${it.message}" }, snap.errors)
+        // v1.7.1：allFailures 保留全量 40 条（不被最近 30 条截断），供重试失败项 / 下载清单写失败原因
+        assertEquals(40, snap.allFailures.size)
+        assertEquals((0 until 40).map { "f$it" }, snap.allFailures.map { it.fileId })
     }
 
     // ---------- v1.5.1：worker 抛异常不能丢任务 ----------
@@ -603,5 +615,29 @@ class DownloadQueueTest {
         assertEquals(0L, snap.bytesDone)
         assertEquals(1, snap.failures.size)
         assertTrue(snap.failures[0].message.contains("finalize boom"))
+    }
+
+    // ---------- v1.7.1 修复：finalize 返回 false 时回滚本次字节 ----------
+
+    @Test
+    fun v171_finalizeReturnsFalse_rollsBackAttemptBytes_andMarksFailed() {
+        val dir = tempDir()
+        val sink = object : FileSink {
+            override fun exists(task: DownloadTask): Boolean = false
+            override fun partFile(task: DownloadTask): File = File(dir, task.fileName + ".part")
+            override fun finalize(task: DownloadTask): Boolean = false
+            override fun finalPath(task: DownloadTask): String = File(dir, task.fileName).absolutePath
+        }
+        val backend = FakeBackend("hello".toByteArray())
+
+        val snap = DownloadQueue.run(listOf(task("1", "a.pdf", 5)), backend, sink)
+
+        assertEquals(1, snap.failed)
+        assertEquals(0, snap.done)
+        // 关键：保存失败后 bytesDone 必须是 0，不能虚高成 5
+        assertEquals(0L, snap.bytesDone)
+        assertEquals(1, snap.failures.size)
+        assertEquals("保存失败", snap.failures[0].message)
+        assertEquals(listOf(DownloadFailure("1", "a.pdf", "保存失败")), snap.allFailures)
     }
 }

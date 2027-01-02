@@ -241,6 +241,13 @@ class MainActivity : Activity() {
     private lateinit var cbExcludeNameLetter: CheckBox
     private lateinit var cbAutoExportHtmlReport: CheckBox
     private lateinit var cbPreviewDone: CheckBox
+    // ---- v1.7.1 新增控件 ----
+    private lateinit var etExcludeAfterDate: EditText
+    private lateinit var etExcludeBeforeDate: EditText
+    private lateinit var etExcludeHourStart: EditText
+    private lateinit var etExcludeHourEnd: EditText
+    private lateinit var etExcludeMinNameLen: EditText
+    private lateinit var etExcludeMaxNameLen: EditText
     private var previewLimit: Int = PreviewLimit.DEFAULT
     private val previewLimitButtons = LinkedHashMap<Int, Button>()
     private lateinit var filePrefixFavRow: LinearLayout
@@ -872,12 +879,32 @@ class MainActivity : Activity() {
         val rowDateRange = row(c3)
         etAfterDate = edit(rowDateRange, "开始日期 YYYY-MM-DD（含当天，空 = 不限）", InputType.TYPE_CLASS_TEXT, weight = 1f)
         etBeforeDate = edit(rowDateRange, "结束日期 YYYY-MM-DD（含当天，空 = 不限）", InputType.TYPE_CLASS_TEXT, weight = 1f)
+        // v1.7.1：排除上传日期区间（本地时区含起止当天；落在区间内的不要）
+        val rowExcludeDateRange = row(c3)
+        etExcludeAfterDate = edit(rowExcludeDateRange, "排除上传日期：从该天起不要（YYYY-MM-DD，含当天，空 = 不排除）", InputType.TYPE_CLASS_TEXT, weight = 1f)
+        etExcludeBeforeDate = edit(rowExcludeDateRange, "排除上传日期：到该天止不要（YYYY-MM-DD，含当天，空 = 不排除）", InputType.TYPE_CLASS_TEXT, weight = 1f)
+        c3.addView(TextView(this).apply {
+            text = "排除上传日期按本地时区（含起止当天）：只填「从」= 该天及以后上传的不要；只填「到」= 该天及以前上传的不要；两边都填 = 这个区间内的不要；上传时间未知不过滤。"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(2), 0, dp(2))
+        })
         // v1.4.8：上传时段（按北京时间 0~23 点，可只填一边，开始 > 结束表示跨夜）
         val rowUploadHour = row(c3)
         etUploadHourStart = edit(rowUploadHour, "上传时段：从几点（0~23，北京时间，空 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
         etUploadHourEnd = edit(rowUploadHour, "到几点（0~23，跨夜可填 22 到 6，空 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
         c3.addView(TextView(this).apply {
             text = "上传时段按北京时间判断小时：只填「从」= 该小时到 23 点，只填「到」= 0 点到该小时；「从」大于「到」表示跨夜（如 22 到 6）；上传时间未知不过滤。"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(2), 0, dp(2))
+        })
+        // v1.7.1：排除上传时段（北京时间 0~23 点，可只填一边，开始 > 结束表示跨夜）
+        val rowExcludeHour = row(c3)
+        etExcludeHourStart = edit(rowExcludeHour, "排除上传时段：从几点不要（0~23，北京时间，空 = 不排除）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        etExcludeHourEnd = edit(rowExcludeHour, "到几点不要（0~23，跨夜可填 22 到 6，空 = 不排除）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        c3.addView(TextView(this).apply {
+            text = "排除上传时段规则同上：只填「从」= 该小时到 23 点不要；只填「到」= 0 点到该小时不要；「从」大于「到」表示跨夜（如 22 到 6）；上传时间未知不过滤。"
             textSize = 12f
             setTextColor(getColor(R.color.text_secondary))
             setPadding(0, dp(2), 0, dp(2))
@@ -1006,6 +1033,16 @@ class MainActivity : Activity() {
         val rowNameLen = row(c3)
         etMinNameLen = edit(rowNameLen, "文件名最短字数（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
         etMaxNameLen = edit(rowNameLen, "文件名最长字数（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        // v1.7.1：排除文件名长度范围（按完整文件名字符数，含边界；落在范围内即排除）
+        val rowExcludeNameLen = row(c3)
+        etExcludeMinNameLen = edit(rowExcludeNameLen, "排除文件名长度：最短字数（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        etExcludeMaxNameLen = edit(rowExcludeNameLen, "排除文件名长度：最长字数（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        c3.addView(TextView(this).apply {
+            text = "排除文件名长度和上面同一口径（按完整文件名 trim 后字符数，含边界）：长度落在这个范围内就不抓；只填一边时另一边不限；两边都留空/0 = 不排除。"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(2), 0, dp(2))
+        })
         // v1.4.8：所在文件夹深度范围（根目录 0，/资料 1，/资料/子目录 2；0/空 = 不限）
         val rowFolderDepth = row(c3)
         etMinFolderDepth = edit(rowFolderDepth, "所在文件夹最少层数（根目录=0，空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
@@ -1545,6 +1582,17 @@ class MainActivity : Activity() {
         val rowTools11 = row(c4)
         val btnExportSizeStats = button(rowTools11, "导出按大小档统计 CSV", primary = false)
         btnExportSizeStats.setOnClickListener { exportSizeStats() }
+        // v1.7.1：按上传星期 / 上传时段 / 上传年份统计 CSV + 最大文件 Top 50 CSV
+        val rowTools12 = row(c4)
+        val btnExportWeekdayStats = button(rowTools12, "导出按星期统计 CSV", primary = false)
+        btnExportWeekdayStats.setOnClickListener { exportWeekdayStats() }
+        val btnExportHourStats = button(rowTools12, "导出按时段统计 CSV", primary = false)
+        btnExportHourStats.setOnClickListener { exportHourStats() }
+        val rowTools13 = row(c4)
+        val btnExportYearStats = button(rowTools13, "导出按年份统计 CSV", primary = false)
+        btnExportYearStats.setOnClickListener { exportYearStats() }
+        val btnExportLargestFiles = button(rowTools13, "导出最大文件 Top50 CSV", primary = false)
+        btnExportLargestFiles.setOnClickListener { exportLargestFiles() }
 
         // ---- 5. 命中预览 ----
         val c5 = card(root, "5. 命中文件预览（条数可选 100/200/500/1000）")
@@ -1866,6 +1914,13 @@ class MainActivity : Activity() {
             excludeWeekdays = etExcludeWeekdays.text.toString(),
             excludeNameLetter = cbExcludeNameLetter.isChecked,
             autoExportHtmlReport = cbAutoExportHtmlReport.isChecked,
+            // v1.7.1 新字段
+            excludeHourStart = etExcludeHourStart.text.toString(),
+            excludeHourEnd = etExcludeHourEnd.text.toString(),
+            excludeAfterDate = etExcludeAfterDate.text.toString(),
+            excludeBeforeDate = etExcludeBeforeDate.text.toString(),
+            excludeMinNameLen = etExcludeMinNameLen.text.toString(),
+            excludeMaxNameLen = etExcludeMaxNameLen.text.toString(),
         )
     }
 
@@ -1986,6 +2041,13 @@ class MainActivity : Activity() {
         etExcludeWeekdays.setText(d.excludeWeekdays)
         cbExcludeNameLetter.isChecked = d.excludeNameLetter
         cbAutoExportHtmlReport.isChecked = d.autoExportHtmlReport
+        // v1.7.1 新字段
+        etExcludeHourStart.setText(d.excludeHourStart)
+        etExcludeHourEnd.setText(d.excludeHourEnd)
+        etExcludeAfterDate.setText(d.excludeAfterDate)
+        etExcludeBeforeDate.setText(d.excludeBeforeDate)
+        etExcludeMinNameLen.setText(d.excludeMinNameLen)
+        etExcludeMaxNameLen.setText(d.excludeMaxNameLen)
         } finally {
             applyingDraft = false
         }
@@ -3679,6 +3741,23 @@ class MainActivity : Activity() {
             toast("开始日期不能晚于结束日期")
             return null
         }
+        // v1.7.1：排除上传日期区间格式校验（和上面同样的日期规则）
+        val excludeAfterRaw = etExcludeAfterDate.text.toString().trim()
+        val excludeBeforeRaw = etExcludeBeforeDate.text.toString().trim()
+        val excludeAfterStart = Formats.dateStartSec(excludeAfterRaw)
+        val excludeBeforeEnd = Formats.dateEndSec(excludeBeforeRaw)
+        if (excludeAfterRaw.isNotEmpty() && excludeAfterStart == null) {
+            toast("排除上传日期「从」格式不对：请按 YYYY-MM-DD 填写（例如 2026-09-01），或留空")
+            return null
+        }
+        if (excludeBeforeRaw.isNotEmpty() && excludeBeforeEnd == null) {
+            toast("排除上传日期「到」格式不对：请按 YYYY-MM-DD 填写（例如 2026-12-31），或留空")
+            return null
+        }
+        if (excludeAfterStart != null && excludeBeforeEnd != null && excludeAfterStart > excludeBeforeEnd) {
+            toast("排除上传日期的开始日期不能晚于结束日期")
+            return null
+        }
         // v1.4.8：文件名正则 / 上传时段 / 所在文件夹深度 校验
         val nameRegexText = etNameRegex.text.toString().trim()
         if (nameRegexText.isNotEmpty()) {
@@ -3782,6 +3861,27 @@ class MainActivity : Activity() {
             }
             uploadHourEnd = v
         }
+        // v1.7.1：排除上传时段校验（北京时间 0~23，留空 = 不排除）
+        val excludeHourStartRaw = etExcludeHourStart.text.toString().trim()
+        var excludeHourStart = -1
+        if (excludeHourStartRaw.isNotEmpty()) {
+            val v = excludeHourStartRaw.toIntOrNull()
+            if (v == null || v !in 0..23) {
+                toast("排除上传时段「从几点」请填 0~23 的整数（留空 = 不排除）")
+                return null
+            }
+            excludeHourStart = v
+        }
+        val excludeHourEndRaw = etExcludeHourEnd.text.toString().trim()
+        var excludeHourEnd = -1
+        if (excludeHourEndRaw.isNotEmpty()) {
+            val v = excludeHourEndRaw.toIntOrNull()
+            if (v == null || v !in 0..23) {
+                toast("排除上传时段「到几点」请填 0~23 的整数（留空 = 不排除）")
+                return null
+            }
+            excludeHourEnd = v
+        }
         val minFolderRaw = etMinFolderDepth.text.toString().trim()
         var minFolderDepth = 0
         if (minFolderRaw.isNotEmpty()) {
@@ -3859,6 +3959,23 @@ class MainActivity : Activity() {
             toast("文件名最短字数不能大于最长字数（两者留空或 0 = 不限）")
             return null
         }
+        // v1.7.1：排除文件名长度范围校验（0~10000，留空/0 = 该侧不限）
+        val excludeMinLenRaw = etExcludeMinNameLen.text.toString().trim()
+        var excludeMinNameLen = if (excludeMinLenRaw.isEmpty()) 0 else excludeMinLenRaw.toIntOrNull() ?: -1
+        if (excludeMinNameLen < 0 || excludeMinNameLen > 10_000) {
+            toast("排除文件名长度「最短字数」请填 0~10000 的整数（留空或 0 = 不限）")
+            return null
+        }
+        val excludeMaxLenRaw = etExcludeMaxNameLen.text.toString().trim()
+        var excludeMaxNameLen = if (excludeMaxLenRaw.isEmpty()) 0 else excludeMaxLenRaw.toIntOrNull() ?: -1
+        if (excludeMaxNameLen < 0 || excludeMaxNameLen > 10_000) {
+            toast("排除文件名长度「最长字数」请填 0~10000 的整数（留空或 0 = 不限）")
+            return null
+        }
+        if (excludeMinNameLen > 0 && excludeMaxNameLen > 0 && excludeMinNameLen > excludeMaxNameLen) {
+            toast("排除文件名长度最短字数不能大于最长字数（两者留空或 0 = 不限）")
+            return null
+        }
         val perGroupMbRaw = etPerGroupMaxMb.text.toString().trim()
         val perGroupMaxMb = if (perGroupMbRaw.isEmpty()) 0.0 else perGroupMbRaw.toDoubleOrNull()
         if (perGroupMaxMb == null || perGroupMaxMb.isNaN() || perGroupMaxMb.isInfinite() || perGroupMaxMb < 0.0) {
@@ -3890,6 +4007,9 @@ class MainActivity : Activity() {
             minFolderDepth > 0 || maxFolderDepth > 0 ||
             minDownloadTimes > 0 || maxDownloadTimes > 0 || recentHours > 0 ||
             minNameLen > 0 || maxNameLen > 0 ||
+            excludeAfterRaw.isNotEmpty() || excludeBeforeRaw.isNotEmpty() ||
+            excludeHourStart >= 0 || excludeHourEnd >= 0 ||
+            excludeMinNameLen > 0 || excludeMaxNameLen > 0 ||
             cbSkipEmpty.isChecked || cbSkipDead.isChecked || cbExcludeNoExt.isChecked ||
             cbOnlyNew.isChecked || cbOnlyAdded.isChecked ||
             cbDuplicatesOnly.isChecked || cbDuplicatesByMd5.isChecked || cbRequireMd5.isChecked ||
@@ -4014,6 +4134,13 @@ class MainActivity : Activity() {
             put("excludeWeekdays", excludeWeekdaysRaw)
             put("excludeNameLetter", cbExcludeNameLetter.isChecked)
             put("autoExportHtmlReport", cbAutoExportHtmlReport.isChecked)
+            // v1.7.1 新增
+            put("excludeHourStart", excludeHourStart)
+            put("excludeHourEnd", excludeHourEnd)
+            put("excludeAfterDate", excludeAfterRaw)
+            put("excludeBeforeDate", excludeBeforeRaw)
+            put("excludeMinNameLen", excludeMinNameLen)
+            put("excludeMaxNameLen", excludeMaxNameLen)
         }
     }
 
@@ -4176,6 +4303,38 @@ class MainActivity : Activity() {
     private fun exportSizeStats() {
         asyncCall(JSONObject().put("cmd", "exportSizeStats"), 8000) { r ->
             if (r != null && r.optBoolean("ok")) toast("按大小档统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.1：导出按上传星期统计 CSV。 */
+    private fun exportWeekdayStats() {
+        asyncCall(JSONObject().put("cmd", "exportWeekdayStats"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("按星期统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.1：导出按上传时段统计 CSV。 */
+    private fun exportHourStats() {
+        asyncCall(JSONObject().put("cmd", "exportHourStats"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("按时段统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.1：导出按上传年份统计 CSV。 */
+    private fun exportYearStats() {
+        asyncCall(JSONObject().put("cmd", "exportYearStats"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("按年份统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.1：导出最大文件 Top 50 CSV。 */
+    private fun exportLargestFiles() {
+        asyncCall(JSONObject().put("cmd", "exportLargestFiles"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("最大文件 Top50 已导出：${r.optString("path")}")
             else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }

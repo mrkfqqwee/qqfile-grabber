@@ -591,4 +591,47 @@ class FormatsTest {
         assertTrue(DirLayout.KEYS.contains("uploader_month"))
         assertEquals(DirLayout.CATEGORY, DirLayout.fromKey("uploader_month_bogus"))
     }
+
+    // ---------- v1.7.1：按上传星期目录 / NFKC 修复扩展名目录与模板 ----------
+
+    @Test
+    fun v171_dirLayout_weekday_andNfkcExtAndTemplate() {
+        assertTrue(DirLayout.KEYS.contains("weekday"))
+        assertEquals(DirLayout.WEEKDAY, DirLayout.fromKey("weekday"))
+        assertEquals("按上传星期", DirLayout.labelOf("weekday"))
+        assertEquals(12, DirLayout.KEYS.size)
+        // 1700000000 = 北京时间 2023-11-15 14:13:20，周三
+        assertEquals("周三", Formats.weekdayOf(1700000000L))
+        assertEquals(
+            "学习群_123456/周三",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.WEEKDAY, "", 1700000000L),
+        )
+        assertEquals(
+            "学习群_123456/未知时间",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.WEEKDAY, "", 0L),
+        )
+        // NFKC 开启：全角点/全角字母的扩展名也能归到 pdf，不再错归「无后缀」
+        assertEquals(
+            "学习群_123456/无后缀",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.EXT, fileName = "报告．ＰＤＦ"),
+        )
+        assertEquals(
+            "学习群_123456/pdf",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.EXT, fileName = "报告．ＰＤＦ", nfkc = true),
+        )
+        assertEquals(
+            "学习群_123456/文档/模板目录/pdf",
+            Formats.relativeDir(
+                "学习群", 123456, FileCategory.DOC, DirLayout.TEMPLATE,
+                fileName = "报告．ＰＤＦ", dirTemplate = "{分类}/模板目录/{扩展名}", nfkc = true,
+            ),
+        )
+        assertEquals(
+            "学习群_123456/文档/模板目录/无后缀",
+            Formats.relativeDir(
+                "学习群", 123456, FileCategory.DOC, DirLayout.TEMPLATE,
+                fileName = "报告．ＰＤＦ", dirTemplate = "{分类}/模板目录/{扩展名}",
+            ),
+        )
+    }
 }

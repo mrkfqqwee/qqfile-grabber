@@ -1035,6 +1035,10 @@ class ScanConfigTest {
         assertEquals(0b1100000, ScanConfig.parseWeekdayMask("周六,周日"))
         assertEquals(0b1111111, ScanConfig.parseWeekdayMask("星期天, 一 二 三 四 五 六"))
         assertEquals(0b0000111, ScanConfig.parseWeekdayMask("１-３")) // 全角数字
+        // v1.7.1 修复：区间符号两侧带空格也要认
+        assertEquals(0b0011111, ScanConfig.parseWeekdayMask("1 - 5"))
+        assertEquals(0b0011111, ScanConfig.parseWeekdayMask("周一 至 周五"))
+        assertEquals(0b1100000, ScanConfig.parseWeekdayMask("周六 — 周日"))
 
         val weekend = ScanConfig(uploadWeekdays = "6,7")
         assertTrue(weekend.matches(entry("a.pdf", uploadTimeSec = sat), sat))
@@ -1264,5 +1268,102 @@ class ScanConfigTest {
         // 默认不排除 / 空白配置无影响
         assertTrue(ScanConfig().matches(entry("lesson.pdf"), now))
         assertTrue(ScanConfig(excludeNameLetter = false).matches(entry("lesson.pdf"), now))
+    }
+
+    // ---------- v1.7.1 新增：排除上传时段 / 排除上传日期区间 / 排除文件名长度范围 ----------
+
+    @Test
+    fun v171_excludeUploadHour_singleSidesAndOvernight_andUnknownTimePasses() {
+        fun ts(y: Int, mo: Int, d: Int, h: Int): Long =
+            java.time.LocalDateTime.of(y, mo, d, h, 0).toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        // 跨夜 22 到 6：22/23/0/6 排除，7 点/21 点命中
+        val night = ScanConfig(excludeHourStart = 22, excludeHourEnd = 6)
+        assertFalse(night.matches(entry("a.pdf", uploadTimeSec = ts(2027, 1, 2, 22)), now))
+        assertFalse(night.matches(entry("a.pdf", uploadTimeSec = ts(2027, 1, 2, 23)), now))
+        assertFalse(night.matches(entry("a.pdf", uploadTimeSec = ts(2027, 1, 3, 0)), now))
+        assertFalse(night.matches(entry("a.pdf", uploadTimeSec = ts(2027, 1, 3, 6)), now))
+        assertTrue(night.matches(entry("a.pdf", uploadTimeSec = ts(2027, 1, 3, 7)), now))
+        assertTrue(night.matches(entry("a.pdf", uploadTimeSec = ts(2027, 1, 3, 21)), now))
+        // 只填从：该小时到 23 点都排除
+        val fromOnly = ScanConfig(excludeHourStart = 20)
+        assertFalse(fromOnly.matches(entry("a.pdf", uploadTimeSec = ts(2027, 1, 2, 20)), now))
+        assertFalse(fromOnly.matches(entry("a.pdf", uploadTimeSec = ts(2027, 1, 2, 23)), now))
+        assertTrue(fromOnly.matches(entry("a.pdf", uploadTimeSec = ts(2027, 1, 2, 19)), now))
+        // 只填到：0 点到该小时都排除
+        val toOnly = ScanConfig(excludeHourEnd = 8)
+        assertFalse(toOnly.matches(entry("a.pdf", uploadTimeSec = ts(2027, 1, 2, 0)), now))
+        assertFalse(toOnly.matches(entry("a.pdf", uploadTimeSec = ts(2027, 1, 2, 8)), now))
+        assertTrue(toOnly.matches(entry("a.pdf", uploadTimeSec = ts(2027, 1, 2, 9)), now))
+        // 同日区间 9~17 含边界
+        val day = ScanConfig(excludeHourStart = 9, excludeHourEnd = 17)
+        assertTrue(day.matches(entry("a.pdf", uploadTimeSec = ts(2027, 1, 2, 8)), now))
+        assertFalse(day.matches(entry("a.pdf", uploadTimeSec = ts(2027, 1, 2, 9)), now))
+        assertFalse(day.matches(entry("a.pdf", uploadTimeSec = ts(2027, 1, 2, 17)), now))
+        assertTrue(day.matches(entry("a.pdf", uploadTimeSec = ts(2027, 1, 2, 18)), now))
+        // 上传时间未知不过滤；越界值当未设置；北京时间换算
+        assertTrue(night.matches(entry("a.pdf", uploadTimeSec = 0L), now))
+        assertTrue(ScanConfig(excludeHourStart = 24, excludeHourEnd = -2).matches(entry("a.pdf", uploadTimeSec = ts(2027, 1, 2, 22)), now))
+        assertEquals(22, ScanConfig.beijingHour(ts(2027, 1, 2, 22)))
+        assertEquals(0, ScanConfig.beijingHour(0L))
+        // 可和包含项叠加：只抓 20~23 点，再排除 22~23 点 → 只剩 20/21
+        val combo = ScanConfig(uploadHourStart = 20, uploadHourEnd = 23, excludeHourStart = 22, excludeHourEnd = 23)
+        assertTrue(combo.matches(entry("a.pdf", uploadTimeSec = ts(2027, 1, 2, 20)), now))
+        assertFalse(combo.matches(entry("a.pdf", uploadTimeSec = ts(2027, 1, 2, 22)), now))
+    }
+
+    @Test
+    fun v171_excludeUploadDateRange_boundaries_singleSides_andUnknownTimePasses() {
+        val start = Formats.dateStartSec("2026-12-01")!!
+        val end = Formats.dateEndSec("2026-12-31")!!
+        val cfg = ScanConfig(excludeAfterDate = "2026-12-01", excludeBeforeDate = "2026-12-31")
+        // 起止边界含当天：start-1 秒命中，start/end/end 前 1 秒都排除，end+1 秒命中
+        assertTrue(cfg.matches(entry("a.pdf", uploadTimeSec = start - 1), now))
+        assertFalse(cfg.matches(entry("a.pdf", uploadTimeSec = start), now))
+        assertFalse(cfg.matches(entry("a.pdf", uploadTimeSec = end - 1), now))
+        assertFalse(cfg.matches(entry("a.pdf", uploadTimeSec = end), now))
+        assertTrue(cfg.matches(entry("a.pdf", uploadTimeSec = end + 1), now))
+        // 只填开始 = 该天及以后都排除
+        val fromOnly = ScanConfig(excludeAfterDate = "2026-12-01")
+        assertTrue(fromOnly.matches(entry("a.pdf", uploadTimeSec = start - 1), now))
+        assertFalse(fromOnly.matches(entry("a.pdf", uploadTimeSec = start), now))
+        assertFalse(fromOnly.matches(entry("a.pdf", uploadTimeSec = end + 86400L * 365), now))
+        // 只填结束 = 该天及以前都排除
+        val toOnly = ScanConfig(excludeBeforeDate = "2026-12-31")
+        assertFalse(toOnly.matches(entry("a.pdf", uploadTimeSec = start - 86400L * 365), now))
+        assertFalse(toOnly.matches(entry("a.pdf", uploadTimeSec = end), now))
+        assertTrue(toOnly.matches(entry("a.pdf", uploadTimeSec = end + 1), now))
+        // 上传时间未知不过滤；非法日期当未填
+        assertTrue(cfg.matches(entry("a.pdf", uploadTimeSec = 0L), now))
+        assertTrue(ScanConfig(excludeAfterDate = "2026-13-40", excludeBeforeDate = "abc").matches(entry("a.pdf", uploadTimeSec = start), now))
+    }
+
+    @Test
+    fun v171_excludeNameLenRange_byCodePointAndTrim() {
+        // 两侧含边界：3~5 个字的名字排除
+        val cfg = ScanConfig(excludeMinNameLen = 3, excludeMaxNameLen = 5)
+        assertTrue(cfg.matches(entry("ab.pdf"), now)) // 6 字（含扩展名）不在范围内
+        assertFalse(cfg.matches(entry("a.pdf"), now)) // 5 字：落在 3~5 范围内 → 排除
+        assertFalse(cfg.matches(entry("abc"), now)) // 3 包含边界
+        assertFalse(cfg.matches(entry("abcde"), now)) // 5 包含边界
+        assertTrue(cfg.matches(entry("abcdef"), now)) // 6 超出
+        assertTrue(cfg.matches(entry("ab"), now)) // 2 低于下界
+        // trim 后再数字符数；码点计数（😀 算 1 个）
+        assertFalse(cfg.matches(entry("  abc  "), now))
+        val emoji = ScanConfig(excludeMinNameLen = 4, excludeMaxNameLen = 4)
+        assertFalse(emoji.matches(entry("😀abc"), now)) // 4 个码点
+        assertTrue(emoji.matches(entry("😀ab"), now)) // 3 个码点
+        // 只填一侧 = 该侧外全排除：只填最短 3 → 长度 >=3 都排除；<3 命中
+        val minOnly = ScanConfig(excludeMinNameLen = 3)
+        assertTrue(minOnly.matches(entry("ab"), now))
+        assertFalse(minOnly.matches(entry("abc"), now))
+        assertFalse(minOnly.matches(entry("abcdef"), now))
+        // 只填最长 3 → 长度 <=3 都排除；>3 命中
+        val maxOnly = ScanConfig(excludeMaxNameLen = 3)
+        assertFalse(maxOnly.matches(entry("a"), now))
+        assertFalse(maxOnly.matches(entry("abc"), now))
+        assertTrue(maxOnly.matches(entry("abcd"), now))
+        // 默认 / 0 不排除
+        assertTrue(ScanConfig().matches(entry("abc"), now))
+        assertTrue(ScanConfig(excludeMinNameLen = 0, excludeMaxNameLen = 0).matches(entry("abc"), now))
     }
 }

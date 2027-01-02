@@ -79,6 +79,12 @@ data class DownloadSnapshot(
     val current: List<String> = emptyList(),
     val errors: List<String> = emptyList(),
     val failures: List<DownloadFailure> = emptyList(),
+    /**
+     * v1.7.1：全部失败明细（不去重上限 30 条）。[failures] / [errors] 仍是「最近 30 条」用于界面展示；
+     * 下载清单按 fileId 写失败原因、重试失败项挑出「强制重新下载时旧文件还在盘上的失败项」都必须用全量，
+     * 否则失败超过 30 个时，更早的失败会在清单里被误写成「已完成」、也会被重试漏掉。
+     */
+    val allFailures: List<DownloadFailure> = emptyList(),
 )
 
 /**
@@ -107,6 +113,7 @@ object DownloadQueue {
         current = emptyList(),
         errors = round.errors,
         failures = round.failures,
+        allFailures = round.allFailures.ifEmpty { round.failures },
     )
 
     fun run(
@@ -133,7 +140,8 @@ object DownloadQueue {
 
         fun snapshot(): DownloadSnapshot {
             val cur = synchronized(current) { current.toList() }
-            val lastFails = synchronized(failures) { failures.values.toList().takeLast(30) }
+            val allFails = synchronized(failures) { failures.values.toList() }
+            val lastFails = allFails.takeLast(30)
             return DownloadSnapshot(
                 total = total,
                 done = done.get(),
@@ -144,6 +152,7 @@ object DownloadQueue {
                 current = cur,
                 errors = lastFails.map { "${it.name}: ${it.message}" },
                 failures = lastFails,
+                allFailures = allFails,
             )
         }
 
@@ -247,6 +256,10 @@ object DownloadQueue {
                                             success = true
                                         } else {
                                             lastMessage = "保存失败"
+                                            // v1.7.1 修复：finalize 返回 false（不是抛异常）时也要扣回本次尝试计入的字节，
+                                            // 否则保存失败的字节会留在进度里，重试/下一轮会把 bytesDone 叠大
+                                            val back = attempt.getAndSet(0)
+                                            if (back != 0L) bytesDone.addAndGet(-back)
                                         }
                                         break
                                     }

@@ -106,6 +106,13 @@ data class FilterDraft(
     val excludeWeekdays: String = "",
     val excludeNameLetter: Boolean = false,
     val autoExportHtmlReport: Boolean = false,
+    // ---- v1.7.1 新增 ----
+    val excludeHourStart: String = "",
+    val excludeHourEnd: String = "",
+    val excludeAfterDate: String = "",
+    val excludeBeforeDate: String = "",
+    val excludeMinNameLen: String = "",
+    val excludeMaxNameLen: String = "",
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -197,6 +204,13 @@ data class FilterDraft(
         append("excludeWeekdays=").append(sanitize(excludeWeekdays)).append('\n')
         append("excludeNameLetter=").append(excludeNameLetter).append('\n')
         append("autoExportHtmlReport=").append(autoExportHtmlReport).append('\n')
+        // v1.7.1
+        append("excludeHourStart=").append(sanitize(excludeHourStart)).append('\n')
+        append("excludeHourEnd=").append(sanitize(excludeHourEnd)).append('\n')
+        append("excludeAfterDate=").append(sanitize(excludeAfterDate)).append('\n')
+        append("excludeBeforeDate=").append(sanitize(excludeBeforeDate)).append('\n')
+        append("excludeMinNameLen=").append(sanitize(excludeMinNameLen)).append('\n')
+        append("excludeMaxNameLen=").append(sanitize(excludeMaxNameLen)).append('\n')
     }
 
     companion object {
@@ -301,6 +315,12 @@ data class FilterDraft(
                     "excludeWeekdays" -> d.copy(excludeWeekdays = v)
                     "excludeNameLetter" -> d.copy(excludeNameLetter = v.toBoolean())
                     "autoExportHtmlReport" -> d.copy(autoExportHtmlReport = v.toBoolean())
+                    "excludeHourStart" -> d.copy(excludeHourStart = v)
+                    "excludeHourEnd" -> d.copy(excludeHourEnd = v)
+                    "excludeAfterDate" -> d.copy(excludeAfterDate = v)
+                    "excludeBeforeDate" -> d.copy(excludeBeforeDate = v)
+                    "excludeMinNameLen" -> d.copy(excludeMinNameLen = v)
+                    "excludeMaxNameLen" -> d.copy(excludeMaxNameLen = v)
                     else -> d
                 }
             }

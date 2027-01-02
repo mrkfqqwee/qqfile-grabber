@@ -13,7 +13,7 @@ class PreviewSortTest {
 
     @Test
     fun options_andKeyFallback() {
-        assertEquals(8, PreviewSort.OPTIONS.size)
+        assertEquals(10, PreviewSort.OPTIONS.size)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey(null).key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("").key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("bogus").key)
@@ -28,6 +28,11 @@ class PreviewSortTest {
         assertEquals("按上传者", PreviewSort.fromKey("uploader_asc").label)
         assertEquals(PreviewSort.DOWNLOADS_DESC, PreviewSort.fromKey("downloads_desc").key)
         assertEquals("下载最多", PreviewSort.fromKey("DOWNLOADS_DESC").label)
+        // v1.7.1：新增旧到新 / 冷门优先
+        assertEquals(PreviewSort.TIME_ASC, PreviewSort.fromKey(" TIME_ASC ").key)
+        assertEquals("旧到新", PreviewSort.fromKey("time_asc").label)
+        assertEquals(PreviewSort.DOWNLOADS_ASC, PreviewSort.fromKey("DOWNLOADS_ASC").key)
+        assertEquals("冷门优先", PreviewSort.fromKey("downloads_asc").label)
     }
 
     @Test
@@ -149,5 +154,44 @@ class PreviewSortTest {
         assertEquals(listOf(1L, 4L), PreviewSort.sort(tie, PreviewSort.DOWNLOADS_DESC).filter { it.name == "a.pdf" }.map { it.size })
         // 不改原列表
         assertEquals(listOf("b.pdf", "a.pdf", "c.pdf", "z.pdf", "d.pdf", "e.pdf"), list.map { it.name })
+    }
+
+    // ---------- v1.7.1：旧到新 / 冷门优先 ----------
+
+    @Test
+    fun v171_sortByTimeAscending_andDownloadsAscending_withTieBreakers() {
+        fun full(name: String, size: Long, time: Long, dl: Int) = MatchEntry(
+            fileId = "id-$name-$size-$time-$dl", name = name, folderPath = "", category = FileCategory.OTHER,
+            size = size, busId = 102, uploadTimeSec = time, downloadTimes = dl,
+        )
+        val list = listOf(
+            full("b.pdf", 20, 100, 50),
+            full("a.pdf", 10, 100, 3),
+            full("new.pdf", 30, 900, 10),
+            full("old.pdf", 40, 10, 0),
+            full("unknown.bin", 1, 0, 7),
+        )
+        // 旧到新：上传时间升序；未知时间（0）排最后；同一时间按名字忽略大小写、再按大小
+        assertEquals(
+            listOf("old.pdf", "a.pdf", "b.pdf", "new.pdf", "unknown.bin"),
+            PreviewSort.sort(list, PreviewSort.TIME_ASC).map { it.name },
+        )
+        // 冷门优先：下载次数少到多；同次数按名字、再按大小；0 次排最前
+        assertEquals(
+            listOf("old.pdf", "a.pdf", "unknown.bin", "new.pdf", "b.pdf"),
+            PreviewSort.sort(list, PreviewSort.DOWNLOADS_ASC).map { it.name },
+        )
+        // 同下载次数同名字时按大小升序
+        val tie = listOf(full("x.pdf", 9, 1, 3), full("x.pdf", 2, 2, 3), full("a.pdf", 5, 3, 3))
+        assertEquals(
+            listOf("a.pdf", "x.pdf", "x.pdf"),
+            PreviewSort.sort(tie, PreviewSort.DOWNLOADS_ASC).map { it.name },
+        )
+        assertEquals(
+            listOf(2L, 9L),
+            PreviewSort.sort(tie, PreviewSort.DOWNLOADS_ASC).filter { it.name == "x.pdf" }.map { it.size },
+        )
+        // 不改原列表
+        assertEquals(listOf("b.pdf", "a.pdf", "new.pdf", "old.pdf", "unknown.bin"), list.map { it.name })
     }
 }

@@ -3,7 +3,8 @@ package io.github.qqfilegrabber.core
 import java.util.Locale
 
 /**
- * 命中预览排序（v1.5.0；v1.6.0 新增自然顺序；v1.7.0 新增按上传者 / 下载最多）：
+ * 命中预览排序（v1.5.0；v1.6.0 新增自然顺序；v1.7.0 新增按上传者 / 下载最多；
+ * v1.7.1 新增旧到新 / 冷门优先）：
  * 只改「命中文件预览」列表的展示顺序，不改扫描结果和下载顺序。
  * 空 / 不认识的 key 一律按默认（扫描原顺序）。
  */
@@ -16,6 +17,8 @@ object PreviewSort {
     const val NATURAL_ASC = "natural_asc"
     const val UPLOADER_ASC = "uploader_asc"
     const val DOWNLOADS_DESC = "downloads_desc"
+    const val TIME_ASC = "time_asc"
+    const val DOWNLOADS_ASC = "downloads_asc"
 
     data class Option(val key: String, val label: String)
 
@@ -28,6 +31,9 @@ object PreviewSort {
         Option(NATURAL_ASC, "自然顺序"),
         Option(UPLOADER_ASC, "按上传者"),
         Option(DOWNLOADS_DESC, "下载最多"),
+        // v1.7.1
+        Option(TIME_ASC, "旧到新"),
+        Option(DOWNLOADS_ASC, "冷门优先"),
     )
 
     fun fromKey(raw: String?): Option {
@@ -61,15 +67,28 @@ object PreviewSort {
                 if (c != 0) c else a.size.compareTo(b.size)
             })
             // v1.7.0：按上传者（忽略大小写升序；空上传者排最后，同上传者按名字忽略大小写、再按大小）
+            // v1.7.1 修复：上传者先 trim 再比较，和下载排序 SortMode.UPLOADER / 上传者统计口径一致；
+            // 之前「 张三」和「张三」会被当成两个不同上传者，带空格的还排到前面
             UPLOADER_ASC -> matches.sortedWith(
-                compareBy<MatchEntry> { if (it.uploader.isBlank()) 1 else 0 }
-                    .thenBy { it.uploader.lowercase(Locale.ROOT) }
+                compareBy<MatchEntry> { it.uploader.trim().lowercase(Locale.ROOT).ifEmpty { "\uFFFF" } }
                     .thenBy { it.name.lowercase(Locale.ROOT) }
                     .thenBy { it.size },
             )
             // v1.7.0：下载最多（群文件条目下载次数从多到少；同次数按名字忽略大小写、再按大小）
             DOWNLOADS_DESC -> matches.sortedWith(
                 compareByDescending<MatchEntry> { it.downloadTimes }
+                    .thenBy { it.name.lowercase(Locale.ROOT) }
+                    .thenBy { it.size },
+            )
+            // v1.7.1：旧到新（上传时间升序；未知时间排最后，同一时间按名字忽略大小写、再按大小）
+            TIME_ASC -> matches.sortedWith(
+                compareBy<MatchEntry> { if (it.uploadTimeSec <= 0L) Long.MAX_VALUE else it.uploadTimeSec }
+                    .thenBy { it.name.lowercase(Locale.ROOT) }
+                    .thenBy { it.size },
+            )
+            // v1.7.1：冷门优先（下载次数少到多；同次数按名字忽略大小写、再按大小）
+            DOWNLOADS_ASC -> matches.sortedWith(
+                compareBy<MatchEntry> { it.downloadTimes }
                     .thenBy { it.name.lowercase(Locale.ROOT) }
                     .thenBy { it.size },
             )

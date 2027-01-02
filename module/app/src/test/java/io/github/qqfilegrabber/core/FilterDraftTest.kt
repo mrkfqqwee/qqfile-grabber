@@ -544,4 +544,36 @@ class FilterDraftTest {
         assertFalse(bad.autoExportHtmlReport)
         assertEquals("2024", bad.excludeYears)
     }
+
+    // ---------- v1.7.1 新增 6 个字段 ----------
+
+    @Test
+    fun v171Fields_roundTrip_and_oldDraftDefaults() {
+        val d = FilterDraft(
+            excludeHourStart = "22",
+            excludeHourEnd = "6",
+            excludeAfterDate = "2026-12-01",
+            excludeBeforeDate = "2026-12-31",
+            excludeMinNameLen = "3",
+            excludeMaxNameLen = "20",
+        )
+        val back = FilterDraft.decode(d.encode())
+        assertEquals(d, back)
+        assertEquals("22", back.excludeHourStart)
+        assertEquals("6", back.excludeHourEnd)
+        assertEquals("2026-12-01", back.excludeAfterDate)
+        assertEquals("2026-12-31", back.excludeBeforeDate)
+        assertEquals("3", back.excludeMinNameLen)
+        assertEquals("20", back.excludeMaxNameLen)
+        val old = FilterDraft.decode("types=doc\nautoExportHtmlReport=true\n")
+        assertEquals("", old.excludeHourStart)
+        assertEquals("", old.excludeHourEnd)
+        assertEquals("", old.excludeAfterDate)
+        assertEquals("", old.excludeBeforeDate)
+        assertEquals("", old.excludeMinNameLen)
+        assertEquals("", old.excludeMaxNameLen)
+        val bad = FilterDraft.decode("excludeHourStart=abc\nexcludeMinNameLen=-1\n")
+        assertEquals("abc", bad.excludeHourStart)
+        assertEquals("-1", bad.excludeMinNameLen)
+    }
 }

@@ -20,6 +20,10 @@ import io.github.qqfilegrabber.core.GroupStat
 import io.github.qqfilegrabber.core.GroupStatsCsv
 import io.github.qqfilegrabber.core.GroupTarget
 import io.github.qqfilegrabber.core.HtmlReport
+import io.github.qqfilegrabber.core.HourStatsCsv
+import io.github.qqfilegrabber.core.LargestFilesCsv
+import io.github.qqfilegrabber.core.WeekdayStatsCsv
+import io.github.qqfilegrabber.core.YearStatsCsv
 import io.github.qqfilegrabber.core.JobPlanner
 import io.github.qqfilegrabber.core.LogExport
 import io.github.qqfilegrabber.core.ManifestCsv
@@ -505,7 +509,9 @@ object GrabController {
 
         val backend = QqDownloadBackend(api, cfg.groupCode, cfg.speedLimitKbps.coerceAtLeast(0).toLong() * 1024L)
         val snapshot = runDownloads(tasks, sink, backend, cfg)
-        lastFailedIds = snapshot.failures.mapTo(HashSet()) { it.fileId }
+        // v1.7.1：用全量失败明细（snapshot.allFailures），不用只有最近 30 条的 snapshot.failures——
+        // 失败超过 30 个且勾了「强制重新下载」时，旧文件还在盘上，更早的失败项否则会从「重试失败项」里漏掉
+        lastFailedIds = snapshot.allFailures.mapTo(HashSet()) { it.fileId }
         val cancelled = cancelFlag.get()
         download = download.copy(
             state = if (cancelled) "cancelled" else "done",
@@ -519,7 +525,8 @@ object GrabController {
         state = if (cancelled) "cancelled" else "done"
 
         // 写下载清单 CSV（UTF-8 BOM）：每个群写到自己群目录下的一份
-        writeDownloadManifest(rawSink, tasks, snapshot.failures, cancelled, cfg, "清单", "下载清单已写入")
+        // v1.7.1：清单用全量失败明细，失败项超过 30 个时更早的失败也能写上「失败」和错误原因
+        writeDownloadManifest(rawSink, tasks, snapshot.allFailures, cancelled, cfg, "清单", "下载清单已写入")
         autoExportFailuresIfNeeded(rawSink, snapshot.errors, snapshot.failed, cancelled, cfg)
         autoExportSummaryIfNeeded(rawSink, cancelled, cfg, effective)
         autoExportHtmlIfNeeded(rawSink, cancelled, cfg, effective)
@@ -881,6 +888,78 @@ object GrabController {
     }
 
     /**
+     * 导出按上传星期统计 CSV（v1.7.1）：把当前命中按北京时间周一~周日汇总写到 保存根目录/上传星期统计_时间.csv；
+     * 没有命中或写盘失败返回 null。
+     */
+    fun exportWeekdayStatsCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = WeekdayStatsCsv.rows(list)
+            val path = sink.writeText("上传星期统计_$ts.csv", WeekdayStatsCsv.build(list))
+            if (path != null) GrabLog.i("上传星期统计已导出：$path（${rows.size} 个星期 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按上传时段统计 CSV（v1.7.1）：把当前命中按北京时间 0~23 点汇总写到 保存根目录/上传时段统计_时间.csv；
+     * 没有命中或写盘失败返回 null。
+     */
+    fun exportHourStatsCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = HourStatsCsv.rows(list)
+            val path = sink.writeText("上传时段统计_$ts.csv", HourStatsCsv.build(list))
+            if (path != null) GrabLog.i("上传时段统计已导出：$path（${rows.size} 个时段 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按上传年份统计 CSV（v1.7.1）：把当前命中按北京时间年份汇总写到 保存根目录/上传年份统计_时间.csv；
+     * 没有命中或写盘失败返回 null。
+     */
+    fun exportYearStatsCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = YearStatsCsv.rows(list)
+            val path = sink.writeText("上传年份统计_$ts.csv", YearStatsCsv.build(list))
+            if (path != null) GrabLog.i("上传年份统计已导出：$path（${rows.size} 个年份 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出最大文件 Top 50 CSV（v1.7.1）：把当前命中按大小从大到小取前 50 个写到 保存根目录/最大文件Top50_时间.csv；
+     * 没有命中或写盘失败返回 null。
+     */
+    fun exportLargestFilesCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = LargestFilesCsv.rows(list)
+            val path = sink.writeText("最大文件Top50_$ts.csv", LargestFilesCsv.build(list))
+            if (path != null) GrabLog.i("最大文件 Top50 已导出：$path（${rows.size} 个 / 共 ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
      * 导出上传者×分类交叉统计 CSV（v1.5.0）：把当前命中按上传者和文件分类汇总写到 保存根目录/上传者分类统计_时间.csv；
      * 没有命中或写盘失败返回 null。
      */
@@ -996,7 +1075,7 @@ object GrabController {
             // v1.5.0：目录模板支持 {星期} {下载次数} {MD5前8}，顺带把下载次数/MD5 传进去
             val relDir = Formats.relativeDir(
                 gName, gCode, m.category, layout, m.uploader, m.uploadTimeSec, m.name, m.size, cfg.dirTemplate,
-                m.downloadTimes, m.md5,
+                m.downloadTimes, m.md5, nfkc = cfg.nfkc,
             )
             // v1.4.0：保存文件名模板（支持 {原名} {基名} {扩展名} {群名} {群号} {上传者} {日期} {序号}；
             // v1.4.9 新增 {分类} {年月} {大小档}；v1.5.0 新增 {星期} {下载次数} {MD5前8}），序号按下载计划顺序从 1 开始
@@ -1107,7 +1186,7 @@ object GrabController {
             val sink: FileSink = if (cfg.forceRedownload) ForceRedownloadSink(rawSink) else rawSink
             val backend = QqDownloadBackend(api, cfg.groupCode, cfg.speedLimitKbps.coerceAtLeast(0).toLong() * 1024L)
             val snapshot = runDownloads(tasks, sink, backend, cfg)
-            lastFailedIds = snapshot.failures.mapTo(HashSet()) { it.fileId }
+            lastFailedIds = snapshot.allFailures.mapTo(HashSet()) { it.fileId }
             val cancelled = cancelFlag.get()
             download = download.copy(
                 state = if (cancelled) "cancelled" else "done",
@@ -1120,7 +1199,7 @@ object GrabController {
             )
             state = if (cancelled) "cancelled" else "done"
             // v1.1.1：重试也写一份清单（清单_重试_时间.csv），把失败/已取消/已完成的最新状态记下来
-            writeDownloadManifest(rawSink, tasks, snapshot.failures, cancelled, cfg, "清单_重试", "重试清单已写入")
+            writeDownloadManifest(rawSink, tasks, snapshot.allFailures, cancelled, cfg, "清单_重试", "重试清单已写入")
             autoExportFailuresIfNeeded(rawSink, snapshot.errors, snapshot.failed, cancelled, cfg)
             val summaryList = SummaryCsv.retryMatches(lastGrabMatches, tasks)
             autoExportSummaryIfNeeded(rawSink, cancelled, cfg, summaryList)

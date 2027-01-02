@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.7.0"
+    const val VERSION = "1.7.1"
 
     private val started = AtomicBoolean(false)
 
@@ -199,6 +199,27 @@ object GrabServer {
         // v1.7.0：导出按大小档统计 CSV
         "exportSizeStats" -> {
             val path = GrabController.exportSizeStatsCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        // v1.7.1：按星期 / 时段 / 年份统计 CSV，最大文件 Top 50 CSV
+        "exportWeekdayStats" -> {
+            val path = GrabController.exportWeekdayStatsCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        "exportHourStats" -> {
+            val path = GrabController.exportHourStatsCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        "exportYearStats" -> {
+            val path = GrabController.exportYearStatsCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        "exportLargestFiles" -> {
+            val path = GrabController.exportLargestFilesCsv()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("没有可导出的命中文件，或写不进保存目录")
         }
@@ -436,6 +457,13 @@ object GrabServer {
             excludeWeekdays = c.optString("excludeWeekdays", "").trim(),
             excludeNameLetter = c.optBoolean("excludeNameLetter", false),
             autoExportHtmlReport = c.optBoolean("autoExportHtmlReport", false),
+            // ---- v1.7.1 新增 ----
+            excludeHourStart = c.optInt("excludeHourStart", -1),
+            excludeHourEnd = c.optInt("excludeHourEnd", -1),
+            excludeAfterDate = c.optString("excludeAfterDate", "").trim(),
+            excludeBeforeDate = c.optString("excludeBeforeDate", "").trim(),
+            excludeMinNameLen = c.optInt("excludeMinNameLen", 0),
+            excludeMaxNameLen = c.optInt("excludeMaxNameLen", 0),
         )
     }
 
