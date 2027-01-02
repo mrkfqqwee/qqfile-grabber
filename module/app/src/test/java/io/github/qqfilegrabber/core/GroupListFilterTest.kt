@@ -93,7 +93,8 @@ class GroupListFilterTest {
         assertTrue(GroupListFilter.sort(emptyList(), "name").isEmpty())
         // 排序循环与非法 key 回退
         assertEquals(GroupListFilter.SortMode.NAME, GroupListFilter.SortMode.next("default"))
-        assertEquals(GroupListFilter.SortMode.CODE, GroupListFilter.SortMode.next("name"))
+        assertEquals(GroupListFilter.SortMode.NAME_LEN, GroupListFilter.SortMode.next("name"))
+        assertEquals(GroupListFilter.SortMode.CODE, GroupListFilter.SortMode.next("name_len"))
         assertEquals(GroupListFilter.SortMode.DEFAULT, GroupListFilter.SortMode.next("code"))
         assertEquals(GroupListFilter.SortMode.DEFAULT, GroupListFilter.SortMode.fromKey("bogus"))
     }
@@ -130,9 +131,26 @@ class GroupListFilterTest {
         // 正向词命中原群名（忽略大小写）再排除
         assertEquals(emptyList<Long>(), codes(GroupListFilter.filter(items, "roblox -script")))
         assertEquals(listOf(1001L), codes(GroupListFilter.filter(items, "roblox -study")))
-        // 没写 -排除词 时保持原来的整串匹配（带空格的整串仍按原样匹配，不改老行为）
+        // 没写 -排除词 的单空格整串仍能命中；v1.7.9 起统一按空格拆词全部命中（见 v179 用例）
         assertEquals(listOf(1001L), codes(GroupListFilter.filter(items, "Roblox Script")))
-        assertTrue(GroupListFilter.filter(items, "Roblox  Script").isEmpty())
+    }
+
+    // ---------- v1.7.9：群搜索无排除词时也多词全部命中（与搜索框提示一致） ----------
+
+    @Test
+    fun v179_searchTokens_withoutNegative_requireAllPositives() {
+        // 多词全部命中：群 + 学习 → 只有 1002
+        assertEquals(listOf(1002L), codes(GroupListFilter.filter(items, "群 学习")))
+        // 连续多个空格 / 全角空格 / 制表符都按分隔符处理，不要求整串连续
+        assertEquals(listOf(1001L), codes(GroupListFilter.filter(items, "Roblox  Script")))
+        assertEquals(listOf(1001L), codes(GroupListFilter.filter(items, "roblox\u3000SCRIPT")))
+        assertEquals(listOf(1003L), codes(GroupListFilter.filter(items, "群\t游戏")))
+        // 正向词命中原群名（忽略大小写）
+        assertEquals(listOf(1001L), codes(GroupListFilter.filter(items, "roblox script")))
+        // 任一词不命中原先整串也不会命中 → 空
+        assertTrue(GroupListFilter.filter(items, "群 不存在").isEmpty())
+        // 单 token 行为不变
+        assertEquals(listOf(1004L), codes(GroupListFilter.filter(items, "落尘")))
     }
 
     @Test
@@ -146,5 +164,34 @@ class GroupListFilterTest {
         // 空列表不动勾选
         assertEquals(0, GroupListFilter.unselectShown(checked, emptyList()))
         assertEquals(setOf(1002L, 1004L), checked)
+    }
+
+    // ---------- v1.7.10：只勾选当前列表 / 按群名长度排序 ----------
+
+    @Test
+    fun v1710_selectOnlyShown_replacesOtherChecks() {
+        val checked = mutableSetOf(1001L, 1004L, 9999L)
+        // 当前列表显示 1002 / 1003（重复写也不影响）：清掉不在列表里的 1001/1004/9999（3 个），只留 1002/1003
+        val removed = GroupListFilter.selectOnlyShown(checked, listOf(1002L, 1003L, 1002L))
+        assertEquals(3, removed)
+        assertEquals(setOf(1002L, 1003L), checked)
+        // 再对同一列表执行：没有可清掉的，结果不变、不重复计数
+        assertEquals(0, GroupListFilter.selectOnlyShown(checked, listOf(1002L, 1003L)))
+        assertEquals(setOf(1002L, 1003L), checked)
+        // 空列表：清空所有勾选
+        assertEquals(2, GroupListFilter.selectOnlyShown(checked, emptyList()))
+        assertTrue(checked.isEmpty())
+    }
+
+    @Test
+    fun v1710_sortByNameLen_thenNameThenCode() {
+        // 原群名长度：Game=4、Study=5、Roblox Script=13；1004 原群名为空回退显示名「落尘的群」=4 字
+        // 同长度按群名忽略大小写升序：game < 落尘的群
+        assertEquals(
+            listOf(1003L, 1004L, 1002L, 1001L),
+            codes(GroupListFilter.sort(items, GroupListFilter.SortMode.NAME_LEN.key)),
+        )
+        assertEquals(GroupListFilter.SortMode.NAME_LEN, GroupListFilter.SortMode.fromKey(" NAME_LEN "))
+        assertEquals("按群名长度", GroupListFilter.SortMode.NAME_LEN.label)
     }
 }

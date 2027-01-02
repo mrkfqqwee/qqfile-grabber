@@ -256,6 +256,15 @@ data class ScanConfig(
     val excludeNameStartsWithDigit: Boolean = false,
     /** 只抓文件名主体以中文（CJK 汉字）结尾的文件（忽略主体尾部空白）。 */
     val nameEndsWithCjk: Boolean = false,
+    // ---- v1.7.10 新增 ----
+    /** 只抓文件名主体（去掉扩展名）以英文字母开头的文件（忽略主体开头空白，A-Z/a-z/全角字母）。 */
+    val nameStartsWithLetter: Boolean = false,
+    /** 排除文件名主体以英文字母开头的文件（忽略主体开头空白）。 */
+    val excludeNameStartsWithLetter: Boolean = false,
+    /** 排除文件名主体以中文（CJK 汉字）结尾的文件（忽略主体尾部空白）。 */
+    val excludeNameEndsWithCjk: Boolean = false,
+    /** 排除文件名主体以数字结尾的文件（忽略主体尾部空白）。 */
+    val excludeNameEndsWithDigit: Boolean = false,
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
@@ -484,6 +493,26 @@ data class ScanConfig(
             if (body.isEmpty()) return false
             val cp = body.codePointBefore(body.length)
             if (!containsCjk(String(Character.toChars(cp)))) return false
+        }
+        // v1.7.10：反过来补齐 4 个：只抓/排除主体以字母开头、排除主体以中文结尾、排除主体以数字结尾
+        if (nameStartsWithLetter) {
+            val head = baseNameWithoutExt(lower).trimStart()
+            if (head.isEmpty() || !isLatinLetter(head[0])) return false
+        }
+        if (excludeNameStartsWithLetter) {
+            val head = baseNameWithoutExt(lower).trimStart()
+            if (head.isNotEmpty() && isLatinLetter(head[0])) return false
+        }
+        if (excludeNameEndsWithCjk) {
+            val body = baseNameWithoutExt(lower).trimEnd()
+            if (body.isNotEmpty()) {
+                val cp = body.codePointBefore(body.length)
+                if (containsCjk(String(Character.toChars(cp)))) return false
+            }
+        }
+        if (excludeNameEndsWithDigit) {
+            val tail = baseNameWithoutExt(lower).trimEnd().lastOrNull()
+            if (tail != null && tail.isDigit()) return false
         }
         if (nameHasCjk && !containsCjk(lower)) return false
         // v1.4.6：文件名内容筛选扩展（只抓含英文字母 / 排除含中文 / 排除含数字）

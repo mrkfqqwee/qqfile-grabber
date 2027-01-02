@@ -208,4 +208,26 @@ class FilterReportTest {
         val ex = FilterReport.build(ScanConfig(excludeNameEndsWithLetter = true))
         assertTrue(ex.contains("排除文件名主体以英文字母结尾：是"))
     }
+
+    @Test
+    fun v1710_newConditionsListed() {
+        val txt = FilterReport.build(
+            ScanConfig(
+                nameStartsWithLetter = true,
+                excludeNameStartsWithLetter = true,
+                excludeNameEndsWithCjk = true,
+                excludeNameEndsWithDigit = true,
+            ),
+            version = "1.7.10",
+        )
+        assertTrue(txt.contains("只抓文件名主体以英文字母开头：是"))
+        assertTrue(txt.contains("排除文件名主体以英文字母开头：是"))
+        assertTrue(txt.contains("排除文件名主体以中文结尾：是"))
+        assertTrue(txt.contains("排除文件名主体以数字结尾：是"))
+        assertTrue(txt.contains("v1.7.10"))
+        // 默认配置不误报
+        val plain = FilterReport.build(ScanConfig())
+        assertFalse(plain.contains("只抓文件名主体以英文字母开头"))
+        assertFalse(plain.contains("排除文件名主体以数字结尾"))
+    }
 }

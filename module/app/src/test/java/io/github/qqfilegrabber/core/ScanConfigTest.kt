@@ -1683,4 +1683,45 @@ class ScanConfigTest {
         assertFalse(both.matches(entry("数学第12课.pdf"), now))
         assertFalse(both.matches(entry("abc.pdf"), now))
     }
+
+    // ---------- v1.7.10：补齐主体首尾字符筛选的反向 4 个开关 ----------
+
+    @Test
+    fun v1710_startsWithLetter_andExcludes() {
+        val start = ScanConfig(nameStartsWithLetter = true)
+        assertTrue(start.matches(entry("report.pdf"), now))
+        assertTrue(start.matches(entry("Unit2 讲义.docx"), now))
+        assertTrue(start.matches(entry("  ＡＢＣ.pdf"), now)) // 全角字母 + 主体开头空白
+        assertTrue(start.matches(entry("abc"), now)) // 无扩展名
+        assertFalse(start.matches(entry("1.pdf"), now))
+        assertFalse(start.matches(entry("第3课a.pdf"), now))
+        assertFalse(start.matches(entry("讲义.pdf"), now))
+        assertFalse(start.matches(entry(".pdf"), now)) // 主体为空不算
+        val exStart = ScanConfig(excludeNameStartsWithLetter = true)
+        assertFalse(exStart.matches(entry("Report.pdf"), now))
+        assertFalse(exStart.matches(entry(" ａ.pdf"), now)) // 全角 + 开头空白
+        assertTrue(exStart.matches(entry("1report.pdf"), now))
+        assertTrue(exStart.matches(entry("讲义.pdf"), now))
+        assertTrue(exStart.matches(entry(".pdf"), now)) // 空主体不排除
+    }
+
+    @Test
+    fun v1710_excludeEndsWithCjk_andExcludeEndsWithDigit() {
+        val exCjk = ScanConfig(excludeNameEndsWithCjk = true)
+        assertFalse(exCjk.matches(entry("数学第12课.pdf"), now))
+        assertFalse(exCjk.matches(entry("中文 .pdf"), now)) // 主体尾部空白忽略
+        assertFalse(exCjk.matches(entry("报告"), now)) // 无扩展名
+        assertFalse(exCjk.matches(entry("𠮷.pdf"), now)) // 扩展 B 生僻字
+        assertTrue(exCjk.matches(entry("数学第12课2.pdf"), now))
+        assertTrue(exCjk.matches(entry("report.pdf"), now))
+        assertTrue(exCjk.matches(entry("abc.pdf"), now))
+        val exDigit = ScanConfig(excludeNameEndsWithDigit = true)
+        assertFalse(exDigit.matches(entry("第12课2.pdf"), now))
+        assertFalse(exDigit.matches(entry("IMG_001 .jpg"), now)) // 主体尾部空白忽略
+        assertFalse(exDigit.matches(entry("１.pdf"), now)) // 全角数字
+        assertFalse(exDigit.matches(entry("123"), now)) // 无扩展名
+        assertTrue(exDigit.matches(entry("第2课.pdf"), now)) // 数字在中间不算
+        assertTrue(exDigit.matches(entry("report.pdf"), now))
+        assertTrue(exDigit.matches(entry("report1a.pdf"), now))
+    }
 }

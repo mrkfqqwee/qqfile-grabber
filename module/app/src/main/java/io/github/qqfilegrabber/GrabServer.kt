@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.7.8"
+    const val VERSION = "1.7.10"
 
     private val started = AtomicBoolean(false)
 
@@ -245,6 +245,12 @@ object GrabServer {
         // v1.7.8：按上传周统计 CSV
         "exportWeekStats" -> {
             val path = GrabController.exportWeekStatsCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        // v1.7.10：按文件名长度统计 CSV
+        "exportNameLenStats" -> {
+            val path = GrabController.exportNameLenStatsCsv()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("没有可导出的命中文件，或写不进保存目录")
         }
@@ -514,6 +520,11 @@ object GrabServer {
             excludeNameEndsWithLetter = c.optBoolean("excludeNameEndsWithLetter", false),
             excludeNameStartsWithDigit = c.optBoolean("excludeNameStartsWithDigit", false),
             nameEndsWithCjk = c.optBoolean("nameEndsWithCjk", false),
+            // ---- v1.7.10 新增 ----
+            nameStartsWithLetter = c.optBoolean("nameStartsWithLetter", false),
+            excludeNameStartsWithLetter = c.optBoolean("excludeNameStartsWithLetter", false),
+            excludeNameEndsWithCjk = c.optBoolean("excludeNameEndsWithCjk", false),
+            excludeNameEndsWithDigit = c.optBoolean("excludeNameEndsWithDigit", false),
         )
     }
 
@@ -581,9 +592,9 @@ object GrabServer {
             )
         }
         sj.put("byType", byType)
-        // v1.2.0：命中文件扩展名 Top（最多 8 个）
+        // v1.2.0：命中文件扩展名 Top（最多 8 个）；v1.7.9 跟随上次扫描的 NFKC 开关
         val teArr = JSONArray()
-        for ((ext, count) in ScanStats.topExtensions(matchSnapshot, 8)) {
+        for ((ext, count) in ScanStats.topExtensions(matchSnapshot, 8, GrabController.lastConfig?.nfkc == true)) {
             teArr.put(JSONObject().put("ext", ext).put("count", count))
         }
         sj.put("topExts", teArr)

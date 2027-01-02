@@ -1,5 +1,6 @@
 package io.github.qqfilegrabber.core
 
+import java.text.Normalizer
 import java.util.Locale
 
 /** 重复文件统计结果（v1.4.6）：[groups] 重复组数（组内 ≥2 条），[files] 这些重复组里的文件总数。 */
@@ -19,12 +20,15 @@ object ScanStats {
     /**
      * 命中文件的扩展名 Top：按出现次数降序、次数相同按扩展名升序，取前 [limit] 个。
      * 扩展名取文件名的最后一段后缀（小写）；没有后缀的记作「无后缀」。
+     * v1.7.9：新增 [nfkc] 参数，和上次扫描的「全半角归一化」开关保持一致——开启时先 NFKC 再取扩展名，
+     * 避免「报告．ＰＤＦ」在扫描分类/扩展名统计 CSV 里算 pdf，扫描汇总的扩展名 Top 却算成「无后缀」。
      */
-    fun topExtensions(matches: List<MatchEntry>, limit: Int = 8): List<Pair<String, Int>> {
+    fun topExtensions(matches: List<MatchEntry>, limit: Int = 8, nfkc: Boolean = false): List<Pair<String, Int>> {
         if (matches.isEmpty() || limit <= 0) return emptyList()
         val counts = HashMap<String, Int>()
         for (m in matches) {
-            val ext = FileClassifier.extensionOf(m.name).lowercase(Locale.ROOT).ifEmpty { NO_EXT_LABEL }
+            val name = if (nfkc) Normalizer.normalize(m.name, Normalizer.Form.NFKC) else m.name
+            val ext = FileClassifier.extensionOf(name).lowercase(Locale.ROOT).ifEmpty { NO_EXT_LABEL }
             counts[ext] = (counts[ext] ?: 0) + 1
         }
         return counts.entries

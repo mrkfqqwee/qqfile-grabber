@@ -34,6 +34,7 @@ import io.github.qqfilegrabber.core.ManifestRow
 import io.github.qqfilegrabber.core.MatchEntry
 import io.github.qqfilegrabber.core.MonthStatsCsv
 import io.github.qqfilegrabber.core.NameList
+import io.github.qqfilegrabber.core.NameLenStatsCsv
 import io.github.qqfilegrabber.core.PartCleaner
 import io.github.qqfilegrabber.core.QuarterStatsCsv
 import io.github.qqfilegrabber.core.ScanConfig
@@ -710,11 +711,12 @@ object GrabController {
         if (all.isEmpty()) return null
         val ctx = HostEnv.appContext ?: return null
         return runCatching {
-            val sink = AndroidFileSink(ctx)
-            val undone = ScanStats.onlyUndone(all) { m -> sink.isDownloaded(m.fileId) }
+            // v1.7.9 修复：先用只读台账判定过滤，只有真有文件要写时才构造 AndroidFileSink（不再提前探测/碰保存目录）
+            val undone = ScanStats.onlyUndone(all) { m -> AndroidFileSink.isDownloadedReadOnly(ctx, m.fileId) }
             if (undone.isEmpty()) {
                 null
             } else {
+                val sink = AndroidFileSink(ctx)
                 val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
                 val path = sink.writeText("未下载文件名_$ts.txt", NameList.build(undone))
                 if (path != null) GrabLog.i("未下载文件名列表已导出：$path（${undone.size} 个）")
@@ -872,11 +874,12 @@ object GrabController {
         if (all.isEmpty()) return null
         val ctx = HostEnv.appContext ?: return null
         return runCatching {
-            val sink = AndroidFileSink(ctx)
-            val done = ScanStats.onlyDownloaded(all) { m -> sink.isDownloaded(m.fileId) }
+            // v1.7.9 修复：先用只读台账判定过滤，只有真有文件要写时才构造 AndroidFileSink（不再提前探测/碰保存目录）
+            val done = ScanStats.onlyDownloaded(all) { m -> AndroidFileSink.isDownloadedReadOnly(ctx, m.fileId) }
             if (done.isEmpty()) {
                 null
             } else {
+                val sink = AndroidFileSink(ctx)
                 val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
                 val path = sink.writeText("已下载文件名_$ts.txt", NameList.build(done))
                 if (path != null) GrabLog.i("已下载文件名列表已导出：$path（${done.size} 个）")
@@ -1042,6 +1045,24 @@ object GrabController {
             val rows = WeekStatsCsv.rows(list)
             val path = sink.writeText("上传周统计_$ts.csv", WeekStatsCsv.build(list))
             if (path != null) GrabLog.i("上传周统计已导出：$path（${rows.size} 个周 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按文件名长度统计 CSV（v1.7.10）：按文件名 trim 后码点数分 5 档汇总写到
+     * 保存根目录/文件名长度统计_时间.csv；没有命中或写盘失败返回 null。
+     */
+    fun exportNameLenStatsCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = NameLenStatsCsv.rows(list)
+            val path = sink.writeText("文件名长度统计_$ts.csv", NameLenStatsCsv.build(list))
+            if (path != null) GrabLog.i("文件名长度统计已导出：$path（${rows.size} 档 / ${list.size} 个文件）")
             path
         }.getOrNull()
     }

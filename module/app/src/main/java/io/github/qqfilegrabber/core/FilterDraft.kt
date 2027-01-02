@@ -133,6 +133,11 @@ data class FilterDraft(
     val excludeNameEndsWithLetter: Boolean = false,
     val excludeNameStartsWithDigit: Boolean = false,
     val nameEndsWithCjk: Boolean = false,
+    // ---- v1.7.10 新增 ----
+    val nameStartsWithLetter: Boolean = false,
+    val excludeNameStartsWithLetter: Boolean = false,
+    val excludeNameEndsWithCjk: Boolean = false,
+    val excludeNameEndsWithDigit: Boolean = false,
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -251,6 +256,11 @@ data class FilterDraft(
         append("excludeNameEndsWithLetter=").append(excludeNameEndsWithLetter).append('\n')
         append("excludeNameStartsWithDigit=").append(excludeNameStartsWithDigit).append('\n')
         append("nameEndsWithCjk=").append(nameEndsWithCjk).append('\n')
+        // v1.7.10
+        append("nameStartsWithLetter=").append(nameStartsWithLetter).append('\n')
+        append("excludeNameStartsWithLetter=").append(excludeNameStartsWithLetter).append('\n')
+        append("excludeNameEndsWithCjk=").append(excludeNameEndsWithCjk).append('\n')
+        append("excludeNameEndsWithDigit=").append(excludeNameEndsWithDigit).append('\n')
     }
 
     companion object {
@@ -377,6 +387,10 @@ data class FilterDraft(
                     "excludeNameEndsWithLetter" -> d.copy(excludeNameEndsWithLetter = v.toBoolean())
                     "excludeNameStartsWithDigit" -> d.copy(excludeNameStartsWithDigit = v.toBoolean())
                     "nameEndsWithCjk" -> d.copy(nameEndsWithCjk = v.toBoolean())
+                    "nameStartsWithLetter" -> d.copy(nameStartsWithLetter = v.toBoolean())
+                    "excludeNameStartsWithLetter" -> d.copy(excludeNameStartsWithLetter = v.toBoolean())
+                    "excludeNameEndsWithCjk" -> d.copy(excludeNameEndsWithCjk = v.toBoolean())
+                    "excludeNameEndsWithDigit" -> d.copy(excludeNameEndsWithDigit = v.toBoolean())
                     else -> d
                 }
             }

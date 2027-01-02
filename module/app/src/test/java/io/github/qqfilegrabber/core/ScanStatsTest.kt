@@ -37,6 +37,21 @@ class ScanStatsTest {
         assertEquals(listOf("无后缀" to 2, "2" to 1, "gz" to 1), ScanStats.topExtensions(list))
     }
 
+    @Test
+    fun v179_topExtensions_followsNfkcSwitch() {
+        val list = listOf(m("报告．ＰＤＦ"), m("报告2.pdf"), m("图．ＰＮＧ"), m("README"))
+        // NFKC 开：全角点 + 全角字母先归一化，报告．ＰＤＦ 归 pdf、图．ＰＮＧ 归 png，无后缀只剩 README
+        assertEquals(
+            listOf("pdf" to 2, "png" to 1, "无后缀" to 1),
+            ScanStats.topExtensions(list, limit = 8, nfkc = true),
+        )
+        // NFKC 关（默认）：全角点不识别，两个全角文件名 + README 都归无后缀，pdf 只剩 1 个
+        assertEquals(
+            listOf("无后缀" to 3, "pdf" to 1),
+            ScanStats.topExtensions(list, limit = 8),
+        )
+    }
+
     // ---------- v1.3.0：上传者 Top ----------
 
     private fun up(name: String, uploader: String) = MatchEntry(

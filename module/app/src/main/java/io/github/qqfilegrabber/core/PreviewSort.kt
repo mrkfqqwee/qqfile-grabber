@@ -30,6 +30,8 @@ object PreviewSort {
     const val CATEGORY_ASC = "category_asc"
     // v1.7.8
     const val GROUP_TIME_DESC = "group_time_desc"
+    // v1.7.10
+    const val NAME_DESC = "name_desc"
 
     data class Option(val key: String, val label: String)
 
@@ -56,6 +58,8 @@ object PreviewSort {
         Option(CATEGORY_ASC, "按类型"),
         // v1.7.8
         Option(GROUP_TIME_DESC, "按群聊→新到旧"),
+        // v1.7.10
+        Option(NAME_DESC, "按名字倒序"),
     )
 
     fun fromKey(raw: String?): Option {
@@ -86,6 +90,11 @@ object PreviewSort {
             )
             NAME_ASC -> matches.sortedWith(
                 compareBy<MatchEntry> { it.name.lowercase(Locale.ROOT) }
+                    .thenBy { it.size },
+            )
+            // v1.7.10：按名字倒序（忽略大小写降序；同名按大小升序）
+            NAME_DESC -> matches.sortedWith(
+                compareByDescending<MatchEntry> { it.name.lowercase(Locale.ROOT) }
                     .thenBy { it.size },
             )
             // v1.6.0：自然顺序（第2课排在 第10课 前；数字段按数值比较，忽略大小写；同名按大小）

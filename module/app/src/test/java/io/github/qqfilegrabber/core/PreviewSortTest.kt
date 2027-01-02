@@ -14,7 +14,7 @@ class PreviewSortTest {
 
     @Test
     fun options_andKeyFallback() {
-        assertEquals(17, PreviewSort.OPTIONS.size) // v1.7.8 新增按群聊→新到旧
+        assertEquals(18, PreviewSort.OPTIONS.size) // v1.7.10 新增按名字倒序
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey(null).key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("").key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("bogus").key)
@@ -200,7 +200,7 @@ class PreviewSortTest {
 
     @Test
     fun v173_optionsAndSortByExtensionFolderGroup_withTieBreakers() {
-        assertEquals(17, PreviewSort.OPTIONS.size)
+        assertEquals(18, PreviewSort.OPTIONS.size)
         assertEquals(PreviewSort.EXT_ASC, PreviewSort.fromKey(" EXT_ASC ").key)
         assertEquals("按扩展名", PreviewSort.fromKey("ext_asc").label)
         assertEquals(PreviewSort.PATH_ASC, PreviewSort.fromKey("PATH_ASC").key)
@@ -386,5 +386,20 @@ class PreviewSortTest {
         assertEquals(PreviewSort.GROUP_TIME_DESC, PreviewSort.fromKey("group_time_desc").key)
         // 不改原列表
         assertEquals("b_old.pdf", list.first().name)
+    }
+
+    // ---------- v1.7.10：按名字倒序 ----------
+
+    @Test
+    fun v1710_nameDesc_ignoresCaseAndTieBreaksBySize() {
+        val list = listOf(m("b.pdf", 2, 0), m("A.pdf", 5, 0), m("a.pdf", 1, 0), m("C.pdf", 3, 0))
+        val sorted = PreviewSort.sort(list, PreviewSort.NAME_DESC)
+        assertEquals(listOf("C.pdf", "b.pdf", "a.pdf", "A.pdf"), sorted.map { it.name })
+        assertEquals(listOf(1L, 5L), sorted.filter { it.name.equals("a.pdf", ignoreCase = true) }.map { it.size })
+        assertEquals("按名字倒序", PreviewSort.fromKey(" NAME_DESC ").label)
+        assertEquals(PreviewSort.NAME_DESC, PreviewSort.fromKey("name_desc").key)
+        // 空列表安全、不改原列表
+        assertTrue(PreviewSort.sort(emptyList(), PreviewSort.NAME_DESC).isEmpty())
+        assertEquals(listOf("b.pdf", "A.pdf", "a.pdf", "C.pdf"), list.map { it.name })
     }
 }

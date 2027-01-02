@@ -599,7 +599,7 @@ class FormatsTest {
         assertTrue(DirLayout.KEYS.contains("weekday"))
         assertEquals(DirLayout.WEEKDAY, DirLayout.fromKey("weekday"))
         assertEquals("按上传星期", DirLayout.labelOf("weekday"))
-        assertEquals(16, DirLayout.KEYS.size) // v1.7.5 新增按类型+扩展名
+        assertEquals(17, DirLayout.KEYS.size) // v1.7.5 新增按类型+扩展名
         // 1700000000 = 北京时间 2023-11-15 14:13:20，周三
         assertEquals("周三", Formats.weekdayOf(1700000000L))
         assertEquals(
@@ -656,7 +656,7 @@ class FormatsTest {
     @Test
     fun v173_dirLayout_extMonth_withNfkcAndUnknownTime() {
         assertTrue(DirLayout.KEYS.contains("ext_month"))
-        assertEquals(16, DirLayout.KEYS.size)
+        assertEquals(17, DirLayout.KEYS.size)
         assertEquals(DirLayout.EXT_MONTH, DirLayout.fromKey("ext_month"))
         assertEquals("按扩展名+年月", DirLayout.labelOf("ext_month"))
         val t = 1700000000L
@@ -739,7 +739,7 @@ class FormatsTest {
         assertTrue(DirLayout.KEYS.contains("type_ext"))
         assertEquals(DirLayout.TYPE_EXT, DirLayout.fromKey("type_ext"))
         assertEquals("按类型+扩展名", DirLayout.labelOf("type_ext"))
-        assertEquals(16, DirLayout.KEYS.size)
+        assertEquals(17, DirLayout.KEYS.size)
         fun epoch(y: Int, m: Int, d: Int) =
             java.time.LocalDateTime.of(y, m, d, 10, 0).toEpochSecond(java.time.ZoneOffset.ofHours(8))
         // 四个季度 + 季度边界（3 月 31 日仍是 Q1，4 月 1 日进入 Q2）
@@ -857,5 +857,44 @@ class FormatsTest {
         assertEquals("未知时间_讲义.pdf", Formats.fileNameFromTemplate("{月日}_{原名}", "讲义.pdf", uploadTimeSec = 0L))
         // 全角大括号也认
         assertEquals("学习群_123456/$md", Formats.relativeDirTemplate("学习群", 123456, FileCategory.DOC, uploadTimeSec = t, template = "｛月日｝"))
+    }
+
+    // ---------- v1.7.10：按上传者+类型目录 / {时分} 占位符 ----------
+
+    @Test
+    fun v1710_uploaderTypeLayout_andHourMinutePlaceholder() {
+        assertTrue(DirLayout.KEYS.contains("uploader_type"))
+        assertEquals(DirLayout.UPLOADER_TYPE, DirLayout.fromKey("uploader_type"))
+        assertEquals("按上传者+类型", DirLayout.labelOf("uploader_type"))
+        // 按上传者+类型：<群名_群号>/<上传者>/<类型>；空上传者用「未知上传者」
+        assertEquals(
+            "学习群_123456/张三/文档",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.UPLOADER_TYPE, uploader = "张三", uploadTimeSec = 1700000000L),
+        )
+        assertEquals(
+            "学习群_123456/未知上传者/其他",
+            Formats.relativeDir("学习群", 123456, FileCategory.OTHER, DirLayout.UPLOADER_TYPE, uploader = "  "),
+        )
+        assertEquals(
+            "学习_群_123456/上传_者/视频",
+            Formats.relativeDir("学习/群", 123456, FileCategory.VIDEO, DirLayout.UPLOADER_TYPE, "上传/者", 1700000000L),
+        )
+        // 1700000000 = 北京时间 2023-11-15 06:13:20 → 时分 06-13
+        assertEquals("06-13", Formats.hourMinuteOf(1700000000L))
+        assertEquals("未知时间", Formats.hourMinuteOf(0L))
+        assertEquals(
+            "学习群_123456/06-13/文档",
+            Formats.relativeDirTemplate("学习群", 123456, FileCategory.DOC, uploadTimeSec = 1700000000L, template = "{时分}/{分类}"),
+        )
+        assertEquals(
+            "06-13_讲义.pdf",
+            Formats.fileNameFromTemplate("{时分}_{原名}", "讲义.pdf", uploadTimeSec = 1700000000L),
+        )
+        assertEquals("学习群_123456/未知时间", Formats.relativeDirTemplate("学习群", 123456, FileCategory.DOC, uploadTimeSec = 0L, template = "{时分}"))
+        assertEquals("未知时间_讲义.pdf", Formats.fileNameFromTemplate("{时分}_{原名}", "讲义.pdf", uploadTimeSec = 0L))
+        assertEquals("学习群_123456/06-13", Formats.relativeDirTemplate("学习群", 123456, FileCategory.DOC, uploadTimeSec = 1700000000L, template = "｛时分｝"))
+        // 零点边界：北京时间 2027-01-02 00:05 → 00-05
+        val t = java.time.LocalDateTime.of(2027, 1, 2, 0, 5).toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        assertEquals("00-05", Formats.hourMinuteOf(t))
     }
 }
