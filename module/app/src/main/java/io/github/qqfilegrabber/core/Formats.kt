@@ -113,6 +113,7 @@ object Formats {
      * - 按类型+大小档（v1.7.24）：<群名_群号>/<类型>/<大小档>
      * - 按大小档+类型（v1.7.25）：<群名_群号>/<大小档>/<类型>
      * - 按年月+大小档（v1.7.27）：<群名_群号>/<yyyy-MM>/<大小档>（上传时间缺失用「未知时间」）
+     * - 按扩展名+大小档（v1.7.35）：<群名_群号>/<扩展名小写或 无后缀>/<大小档>（NFKC 开启时全角点/全角字母先归一；负数按 0 算「小于1MB」）
      * - 不分目录：<群名_群号>
      * - 自定义目录（v1.3.4）：<群名_群号>/<按 [dirTemplate] 展开的各级目录>，空模板/展开为空时退回「按类型」
      */
@@ -215,6 +216,11 @@ object Formats {
             // v1.7.33：按大小档 + 星期两级目录（<大小档>/<周一~周日|未知时间>；负数按 0 算）
             DirLayout.SIZE_WEEKDAY ->
                 "$group/${sizeBucket(sizeBytes)}/${weekdayOf(uploadTimeSec)}"
+            // v1.7.35：按扩展名 + 大小档两级目录（<扩展名小写或 无后缀>/<大小档>；NFKC 时全角点/全角字母先归一）
+            DirLayout.EXT_SIZE -> {
+                val ext = FileClassifier.extensionOf(effName).lowercase(Locale.ROOT).ifEmpty { "无后缀" }
+                "$group/${pathSegment(ext, "无后缀")}/${sizeBucket(sizeBytes)}"
+            }
             DirLayout.FLAT -> group
             DirLayout.TEMPLATE -> relativeDirTemplate(
                 groupName, groupCode, category, uploader, uploadTimeSec, effName, sizeBytes, dirTemplate,

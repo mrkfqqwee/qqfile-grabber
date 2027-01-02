@@ -56,6 +56,10 @@ import java.util.Locale
  *   v1.7.33：`anylettercount:` / `任意字母个数:` 按 Unicode 字母个数（Character.isLetter，含中文/扩展区字母）；
  *   `alnumcount:` / `字母数字个数:` 按 Unicode 字母或数字个数；`markcount:` / `组合记号个数:` 按 Unicode 组合记号（Mn/Mc/Me，如重音、变音符、emoji 组合记号）；
  *   `controlcount:` / `控制字符个数:` 按 Unicode 控制/格式字符（Cc/Cf，如零宽连接符、BOM、换行）；均支持比较符、区间、`-` 排除。
+ *   v1.7.35：`vowelcount:` / `元音个数:` 按文件名里英文字母元音个数（A/E/I/O/U 及其小写、全角 ＡＥＩＯＵ 等）；
+ *   `consonantcount:` / `辅音个数:` 按英文字母里辅音个数（A-Z/a-z/全角英文字母里除元音外的 21 个，中文/带音标字母不算）；
+ *   `wordcount:` / `词段数:` / `字母数字段个数:` 按文件名里连续字母或数字段的个数（Unicode isLetterOrDigit 连续算一段，汉字算字母，标点/空白/下划线断段）；
+ *   `repeatcount:` / `重复字符数:` 按文件名里重复多出来的字符个数（trim 后区分大小写统计每个码点出现次数，出现 k>1 次记 k-1；如 `aaa.pdf` = 2）；均支持比较符、区间、`-` 排除。
  *   `time:7d` / `日期:` / `时间:` / `上传时间:` 按上传时间筛：`7d` / `24h` = 最近 N 天/小时，`unknown` = 时间未知，
  *     `>2026-01-01` / `>=` / `<` / `<=` / `=2026-01-01`（整天）或区间 `2026-01-01..2026-12-31`（含起止当天）；
  *   `re:^第\\d+课` / `正则:` 文件名正则（忽略大小写；语法不对按忽略这个词处理，不会把列表清空）。
@@ -76,6 +80,7 @@ object PreviewFilter {
         UNDERSCORE_COUNT, HYPHEN_COUNT, QUESTION_COUNT, BRACKET_COUNT,
         COLON_COUNT, SEMICOLON_COUNT, COMMA_COUNT, SYMBOL_COUNT,
         ANY_LETTER_COUNT, ALNUM_COUNT, MARK_COUNT, CONTROL_COUNT,
+        VOWEL_COUNT, CONSONANT_COUNT, WORD_COUNT, REPEAT_COUNT,
     }
 
     private data class NumCmp(
@@ -420,6 +425,11 @@ object PreviewFilter {
             "alnumcount", "alnum_count", "alnum", "letterdigitcount", "letter_digit_count", "字母数字个数", "字母数字数量", "字母数字数", "字母和数字个数", "字母或数字个数", "文件名字母数字数" -> Field.ALNUM_COUNT
             "markcount", "mark_count", "marks", "combiningmarkcount", "combining_mark_count", "组合记号个数", "组合记号数量", "组合记号数", "组合符号个数", "变音符个数", "文件名组合记号数" -> Field.MARK_COUNT
             "controlcount", "control_count", "controls", "formatcount", "format_count", "控制字符个数", "控制字符数量", "控制字符数", "格式字符个数", "不可见字符个数", "文件名控制字符数" -> Field.CONTROL_COUNT
+            // v1.7.35
+            "vowelcount", "vowel_count", "vowels", "vowel", "元音个数", "元音数量", "元音数", "元音字母个数", "元音字母数量", "元音字母数", "文件名元音数" -> Field.VOWEL_COUNT
+            "consonantcount", "consonant_count", "consonants", "consonant", "辅音个数", "辅音数量", "辅音数", "辅音字母个数", "辅音字母数量", "辅音字母数", "文件名辅音数" -> Field.CONSONANT_COUNT
+            "wordcount", "word_count", "words", "segmentcount", "segment_count", "segments", "字母数字段个数", "字母数字段数", "词段个数", "词段数", "单词个数", "单词数", "文件名词段数", "文件名单词数" -> Field.WORD_COUNT
+            "repeatcount", "repeat_count", "repeatedcount", "repeated_count", "dupcharcount", "dup_char_count", "重复字符个数", "重复字符数", "重复字符数量", "重复个数", "重复数", "文件名重复字符数" -> Field.REPEAT_COUNT
             else -> Field.ANY
         }
         if (field == Field.ANY) {
@@ -455,7 +465,8 @@ object PreviewFilter {
             Field.PUNCT_COUNT, Field.FULLWIDTH_COUNT, Field.UPPER_COUNT, Field.LOWER_COUNT,
             Field.UNDERSCORE_COUNT, Field.HYPHEN_COUNT, Field.QUESTION_COUNT, Field.BRACKET_COUNT,
             Field.COLON_COUNT, Field.SEMICOLON_COUNT, Field.COMMA_COUNT, Field.SYMBOL_COUNT,
-            Field.ANY_LETTER_COUNT, Field.ALNUM_COUNT, Field.MARK_COUNT, Field.CONTROL_COUNT ->
+            Field.ANY_LETTER_COUNT, Field.ALNUM_COUNT, Field.MARK_COUNT, Field.CONTROL_COUNT,
+            Field.VOWEL_COUNT, Field.CONSONANT_COUNT, Field.WORD_COUNT, Field.REPEAT_COUNT ->
                 parseNumCmp(value, isSize = false)?.let { Term(Rule.Number(field, it)) }
             Field.HOUR, Field.YEAR, Field.MONTH, Field.DAY, Field.QUARTER ->
                 parseBoundedNumCmp(value, field)?.let { Term(Rule.Number(field, it)) }
@@ -561,6 +572,10 @@ object PreviewFilter {
                     val t = Character.getType(it)
                     t == Character.CONTROL.toInt() || t == Character.FORMAT.toInt()
                 }
+                Field.VOWEL_COUNT -> countCodePoints(m.name.trim()) { isLatinVowelCodePoint(it) }
+                Field.CONSONANT_COUNT -> countCodePoints(m.name.trim()) { isLatinConsonantCodePoint(it) }
+                Field.WORD_COUNT -> countWordSegments(m.name.trim())
+                Field.REPEAT_COUNT -> countRepeatedExcessCodePoints(m.name.trim())
                 Field.HOUR -> if (m.uploadTimeSec > 0L) ScanConfig.beijingHour(m.uploadTimeSec).toLong() else null
                 Field.YEAR -> if (m.uploadTimeSec > 0L) ScanConfig.beijingYear(m.uploadTimeSec).toLong() else null
                 Field.MONTH -> if (m.uploadTimeSec > 0L) ScanConfig.beijingMonth(m.uploadTimeSec).toLong() else null
@@ -658,6 +673,49 @@ object PreviewFilter {
         Character.OTHER_SYMBOL.toInt(),
         -> true
         else -> false
+    }
+
+    /** v1.7.35：英文字母元音（A/E/I/O/U 大小写与全角 ＡＥＩＯＵ／ａｅｉｏｕ）。 */
+    private fun isLatinVowelCodePoint(cp: Int): Boolean = when (cp) {
+        0x41, 0x45, 0x49, 0x4F, 0x55,
+        0x61, 0x65, 0x69, 0x6F, 0x75,
+        0xFF21, 0xFF25, 0xFF29, 0xFF2F, 0xFF35,
+        0xFF41, 0xFF45, 0xFF49, 0xFF4F, 0xFF55 -> true
+        else -> false
+    }
+
+    /** v1.7.35：英文字母辅音（A-Z / a-z / 全角 Ａ-Ｚ ａ-ｚ 里去掉元音；中文、带音标字母不算）。 */
+    private fun isLatinConsonantCodePoint(cp: Int): Boolean =
+        (cp in 0x41..0x5A || cp in 0x61..0x7A || cp in 0xFF21..0xFF3A || cp in 0xFF41..0xFF5A) &&
+            !isLatinVowelCodePoint(cp)
+
+    /** v1.7.35：连续「Unicode 字母或数字」段数（汉字算字母；标点 / 空白 / 下划线断段）。 */
+    private fun countWordSegments(s: String): Long {
+        var n = 0L
+        var inWord = false
+        var i = 0
+        while (i < s.length) {
+            val cp = Character.codePointAt(s, i)
+            val isWord = Character.isLetterOrDigit(cp)
+            if (isWord && !inWord) n++
+            inWord = isWord
+            i += Character.charCount(cp)
+        }
+        return n
+    }
+
+    /** v1.7.35：重复多出来的字符数：区分大小写统计每个码点频次，k>1 次记 k-1，再求和。 */
+    private fun countRepeatedExcessCodePoints(s: String): Long {
+        val freq = HashMap<Int, Int>()
+        var i = 0
+        while (i < s.length) {
+            val cp = Character.codePointAt(s, i)
+            freq[cp] = (freq[cp] ?: 0) + 1
+            i += Character.charCount(cp)
+        }
+        var n = 0L
+        for (c in freq.values) if (c > 1) n += (c - 1)
+        return n
     }
 
     private inline fun countCodePoints(s: String, pred: (Int) -> Boolean): Long {

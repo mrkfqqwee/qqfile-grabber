@@ -9,7 +9,7 @@ import java.util.Locale
  * v1.4.6 新增按文件名长度升序 / 降序；v1.4.8 新增冷门优先（下载少优先）/ 文件名自然倒序；
  * v1.7.14 新增按群聊→旧到新；v1.7.16 新增按群聊→新到旧；v1.7.18 新增按上传者→新到旧；
  * v1.7.21 新增按扩展名→旧到新；v1.7.22 修复扩展名排序未跟随 NFKC 开关；v1.7.27 新增按上传者→旧到新；
- * v1.7.29 新增按类型→旧到新）。
+ * v1.7.29 新增按类型→旧到新；v1.7.35 新增按类型→大到小）。
  */
 enum class SortMode(val key: String, val label: String) {
     DEFAULT("", "默认顺序"),
@@ -54,7 +54,9 @@ enum class SortMode(val key: String, val label: String) {
     // ---- v1.7.31 新增 ----
     WEEKDAY_TIME_ASC("weekday_time_asc", "按星期→旧到新"),
     // ---- v1.7.33 新增 ----
-    WEEKDAY_TYPE_ASC("weekday_type_asc", "按星期→类型");
+    WEEKDAY_TYPE_ASC("weekday_type_asc", "按星期→类型"),
+    // ---- v1.7.35 新增 ----
+    TYPE_SIZE_DESC("type_size_desc", "按类型→大到小");
 
     companion object {
         val KEYS: List<String> = values().map { it.key }
@@ -264,6 +266,15 @@ object JobPlanner {
                 if (it.uploadTimeSec <= 0L) 8 else ScanConfig.beijingWeekday(it.uploadTimeSec).coerceIn(1, 7)
             }
                 .thenBy { it.category.ordinal }
+                .thenBy { it.name.lowercase(Locale.ROOT) }
+                .thenBy { it.size },
+        )
+        // v1.7.35 按类型→大到小：类型顺序（文档→图片→视频→音频→压缩包→安装包→其他）；
+        // 同类型内大小降序；同大小内上传时间降序（未知时间最后）；再按文件名忽略大小写，再按大小
+        SortMode.TYPE_SIZE_DESC -> matches.sortedWith(
+            compareBy<MatchEntry> { it.category.ordinal }
+                .thenByDescending { it.size }
+                .thenByDescending { if (it.uploadTimeSec <= 0L) Long.MIN_VALUE else it.uploadTimeSec }
                 .thenBy { it.name.lowercase(Locale.ROOT) }
                 .thenBy { it.size },
         )

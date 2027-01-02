@@ -960,4 +960,68 @@ class PreviewFilterTest {
         assertEquals(setOf("e"), hit("size:1,234.5kb"))
     }
 
+
+    @Test
+    fun v1735_vowelConsonantWordRepeatCounts() {
+        val items = listOf(
+            m("a", "AEIOUabc中.pdf"),      // 元音 6 / 辅音 5 / 词段 2 / 重复 0
+            m("c", "BCDFGbcdfg.txt"),      // 元音 0 / 辅音 13（含 txt）/ 词段 2 / 重复 1（t×2）
+            m("v", "AEIOUaeiou.pdf"),      // 元音 10 / 辅音 3（pdf）/ 词段 2 / 重复 0
+            m("w", "第12课-数学 a_b.pdf"), // 元音 1 / 辅音 4 / 词段 5 / 重复 0
+            m("r", "2026-2026.pdf"),       // 元音 0 / 辅音 3 / 词段 3 / 重复 5（2×4→3，0 和 6 各×2→2）
+            m("f", "ＡＥａｅ辅音．ＰＤＦ"),       // 元音 4（全角）/ 辅音 3（ＰＤＦ）/ 词段 2 / 重复 0
+            m("mix", "Aa报告 报告.pdf"),    // 元音 2 / 辅音 3 / 词段 3 / 重复 2（报告 各多 1；Aa 区分大小写）
+            m("cs", "Aa.pdf"),             // 元音 2 / 辅音 3 / 词段 2 / 重复 0（Aa 不算重复）
+        )
+        val hit = { q: String -> PreviewFilter.filter(items, q).map { it.fileId }.toSet() }
+        val all = setOf("a", "c", "v", "w", "r", "f", "mix", "cs")
+
+        // 元音：v=10 / a=6 / f=4 / mix=cs=2 / w=1 / c=r=0
+        assertEquals(setOf("v"), hit("vowelcount:10"))
+        assertEquals(setOf("v"), hit("元音个数:10"))
+        assertEquals(setOf("v"), hit("元音字母数:10"))
+        assertEquals(setOf("v"), hit("vowel_count:10"))
+        assertEquals(setOf("v", "a", "f"), hit("vowelcount:>=4"))
+        assertEquals(setOf("c", "w", "r"), hit("-vowelcount:>=2"))
+        assertEquals(all, hit("vowelcount:"))
+        assertEquals(all, hit("vowelcount:abc"))
+
+        // 辅音（含扩展名）：c=13 / a=5 / w=4 / r=f=mix=cs=v=3
+        assertEquals(setOf("c"), hit("consonantcount:13"))
+        assertEquals(setOf("c"), hit("辅音个数:13"))
+        assertEquals(setOf("c"), hit("辅音字母数:13"))
+        assertEquals(setOf("c"), hit("文件名辅音数:13"))
+        assertEquals(setOf("c"), hit("consonant_count:13"))
+        assertEquals(setOf("a", "c"), hit("consonantcount:>=5"))
+        assertEquals(setOf("v", "r", "f", "mix", "cs"), hit("-consonantcount:>=4"))
+        assertEquals(all, hit("consonantcount:"))
+        assertEquals(all, hit("consonantcount:abc"))
+
+        // 词段：w=5 / r=mix=3 / a=c=v=f=cs=2
+        assertEquals(setOf("w"), hit("wordcount:5"))
+        assertEquals(setOf("w"), hit("词段数:5"))
+        assertEquals(setOf("w"), hit("单词个数:5"))
+        assertEquals(setOf("w"), hit("文件名词段数:5"))
+        assertEquals(setOf("w"), hit("word_count:5"))
+        assertEquals(setOf("a", "c", "v", "f", "cs"), hit("wordcount:2"))
+        assertEquals(setOf("a", "c", "v", "f", "cs"), hit("-wordcount:>=3"))
+        assertEquals(setOf("a", "c", "v", "f", "cs"), hit("wordcount:1-2"))
+        assertEquals(all, hit("wordcount:"))
+        assertEquals(all, hit("wordcount:abc"))
+
+        // 重复字符（区分大小写）：r=5 / mix=2 / c=1（t×2）/ 其余 0
+        assertEquals(setOf("r"), hit("repeatcount:5"))
+        assertEquals(setOf("r"), hit("重复字符数:5"))
+        assertEquals(setOf("r"), hit("repeat_count:5"))
+        assertEquals(setOf("mix"), hit("repeatcount:2"))
+        assertEquals(setOf("mix"), hit("重复个数:2"))
+        assertEquals(setOf("mix"), hit("文件名重复字符数:2"))
+        assertEquals(setOf("c"), hit("repeatcount:1"))
+        assertEquals(setOf("a", "v", "w", "f", "cs"), hit("repeatcount:0"))
+        assertEquals(setOf("r", "mix"), hit("repeatcount:>=2"))
+        assertEquals(setOf("a", "v", "w", "f", "cs"), hit("-repeatcount:>=1"))
+        assertEquals(all, hit("repeatcount:"))
+        assertEquals(all, hit("repeatcount:abc"))
+    }
+
 }
