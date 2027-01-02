@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.7.25"
+    const val VERSION = "1.7.26"
 
     private val started = AtomicBoolean(false)
 

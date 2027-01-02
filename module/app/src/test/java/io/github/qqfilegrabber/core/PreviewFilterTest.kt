@@ -691,4 +691,22 @@ class PreviewFilterTest {
         assertEquals(all, hit("spacecount:abc"))
     }
 
+@Test
+    fun v1726_basePreviewAndCounts_alignWithTrailingDotAndCjkExtH_I() {
+        val extH = String(Character.toChars(0x31350))
+        val extI = String(Character.toChars(0x2EBF0))
+        val files = listOf(
+            m("dot", "纪要."),
+            m("pdf", "纪要.pdf"),
+            m("rareH", "$extH.pdf"),
+            m("rareI", "$extI.pdf"),
+            m("plain", "abcd.txt"),
+        )
+        assertEquals(listOf("dot"), PreviewFilter.filter(files, "baselen:3").map { it.fileId })
+        assertEquals(listOf("dot"), PreviewFilter.filter(files, "extlen:0").map { it.fileId })
+        assertEquals(listOf("dot", "pdf"), PreviewFilter.filter(files, "cjkcount:2").map { it.fileId })
+        assertEquals(listOf("rareH", "rareI"), PreviewFilter.filter(files, "cjkcount:1").map { it.fileId })
+        assertEquals(listOf("plain"), PreviewFilter.filter(files, "cjkcount:0").map { it.fileId })
+        assertEquals(listOf("dot", "pdf"), PreviewFilter.filter(files, "base:纪要").map { it.fileId })
+    }
 }

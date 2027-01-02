@@ -28,7 +28,9 @@ object ExtSizeCsv {
     )
 
     private class Acc(
+        val rawExt: String,
         val ext: String,
+        val noExt: Boolean,
         var total: Int = 0,
         var totalBytes: Long = 0L,
     ) {
@@ -40,8 +42,9 @@ object ExtSizeCsv {
         val map = HashMap<String, Acc>()
         for (m in matches) {
             val name = if (nfkc) Normalizer.normalize(m.name, Normalizer.Form.NFKC) else m.name
-            val ext = FileClassifier.extensionOf(name).lowercase(Locale.ROOT).ifEmpty { NO_EXT }
-            val a = map.getOrPut(ext) { Acc(ext) }
+            // v1.7.26 修复：按真实扩展名分组，真实扩展名「无后缀」不再和无后缀文件合并
+            val rawExt = FileClassifier.extensionOf(name).lowercase(Locale.ROOT)
+            val a = map.getOrPut(rawExt) { Acc(rawExt, rawExt.ifEmpty { NO_EXT }, rawExt.isEmpty()) }
             val sz = m.size.coerceAtLeast(0L)
             val bucket = Formats.sizeBucket(sz)
             a.total++
@@ -56,7 +59,7 @@ object ExtSizeCsv {
                 total = a.total,
                 totalBytes = a.totalBytes,
                 percent = String.format(Locale.US, "%.1f%%", a.total * 100.0 / totalCount),
-                noExt = a.ext == NO_EXT,
+                noExt = a.noExt,
             )
         }.sortedWith(
             compareByDescending<Row> { it.total }

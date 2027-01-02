@@ -2,6 +2,7 @@ package io.github.qqfilegrabber.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class GroupExtCsvTest {
@@ -116,5 +117,25 @@ class GroupExtCsvTest {
         assertEquals(GroupExtCsv.HEADER, header)
         assertEquals("1001,\"学习,群\"\"一\"\"\",pdf,2,30,100.0%", lines[1])
         assertTrue(csv.endsWith("\n"))
+    }
+
+@Test
+    fun v1726_realExtNamedNoExtSentinel_notMergedWithNoExt() {
+        val list = listOf(
+            m("a", 1001L, "学习群", "a.无后缀", 100),
+            m("b", 1001L, "学习群", "README", 300),
+        )
+        val rows = GroupExtCsv.rows(list)
+        assertEquals(2, rows.size)
+        val real = rows.first { !it.noExt }
+        assertEquals("无后缀", real.ext)
+        assertEquals(1, real.count)
+        assertEquals(100L, real.totalBytes)
+        assertEquals("50.0%", real.percent)
+        val none = rows.first { it.noExt }
+        assertEquals("无后缀", none.ext)
+        assertEquals(1, none.count)
+        assertEquals(300L, none.totalBytes)
+        assertEquals("50.0%", none.percent)
     }
 }

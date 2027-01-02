@@ -7,6 +7,14 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
+ * v1.7.26：后缀匹配时取「去扩展名后的主体」的候选串。
+ * 和 [FileClassifier.extensionOf] / [ScanConfig.baseNameWithoutExt] 同口径：结尾孤点（如「纪要.」）算无后缀，
+ * 不能把末尾孤点当扩展名分隔符去掉，否则「纪要」的结尾匹配会误命中「纪要.」。
+ */
+private fun baseForSuffix(name: String): String =
+    if (FileClassifier.extensionOf(name).isEmpty()) name else name.substringBeforeLast('.', name)
+
+/**
  * 一次扫描/抓取的完整筛选配置。
  *
  * @param types 勾选的文件大类；与 [customExts]、[noExt] 同时为空/关闭时表示「不限类型」（方便只按名称关键词搜）
@@ -433,7 +441,7 @@ data class ScanConfig(
                 NameMatchMode.CONTAINS -> name.contains(token)
                 NameMatchMode.PREFIX -> name.startsWith(token)
                 NameMatchMode.SUFFIX -> name.endsWith(token) ||
-                    (!baseOnly && name.substringBeforeLast('.', name).endsWith(token))
+                    (!baseOnly && baseForSuffix(name).endsWith(token))
                 NameMatchMode.EXACT -> name == token
             }
         }
@@ -443,7 +451,7 @@ data class ScanConfig(
             // 结尾：整个文件名以它结尾，或去掉扩展名后的文件名以它结尾（如「答案」能命中「数学答案.pdf」）；
             // v1.4.8 勾了「只匹配文件名主体」时传进来的已经是去掉扩展名的主体，直接 endsWith
             NameMatchMode.SUFFIX -> name.endsWith(token) ||
-                (!baseOnly && name.substringBeforeLast('.', name).endsWith(token))
+                (!baseOnly && baseForSuffix(name).endsWith(token))
             NameMatchMode.EXACT -> name == token
         }
     }
@@ -931,13 +939,13 @@ data class ScanConfig(
             if (token.isEmpty()) return false
             if (extLower.isNotEmpty() && extLower == token) return true
             if (lowerName.endsWith(token)) return true
-            val base = if (lowerName.contains('.')) lowerName.substringBeforeLast('.') else lowerName
-            return base.endsWith(token)
+            return baseForSuffix(lowerName).endsWith(token)
         }
 
         /**
-         * 是否包含中文（CJK 统一表意文字：基本区 4E00-9FFF、扩展 A 3400-4DBF、兼容表意 F900-FAFF；
-         * v1.4.5 起按 Unicode 码点遍历，扩展 B 及以后（如「𠮷」U+20BB7）也能识别，不再漏判生僻字）。
+         * 是否包含中文（CJK 统一表意文字：基本区 4E00-9FFF、扩展 A~I、兼容表意 F900-FAFF 及补充区 2F800-2FA1F；
+         * v1.4.5 起按 Unicode 码点遍历，扩展 B 及以后（如「𠮷」U+20BB7）也能识别，不再漏判生僻字；
+         * v1.7.26 补齐 Unicode 15 扩展 H（31350-323AF）、扩展 I（2EBF0-2EE5F）和兼容表意补充区（2F800-2FA1F））。
          */
         fun containsCjk(s: String): Boolean {
             var i = 0
@@ -949,11 +957,16 @@ data class ScanConfig(
             return false
         }
 
-        /** v1.7.24：单个 Unicode 码点是否中文汉字（CJK 统一表意文字，含扩展 A~G 等区段；和 containsCjk 同口径）。 */
+        /**
+         * v1.7.24：单个 Unicode 码点是否中文汉字（CJK 统一表意文字，含扩展 A~I、兼容表意及其补充区；和 containsCjk 同口径）。
+         * v1.7.26：补齐扩展 H（31350-323AF）、扩展 I（2EBF0-2EE5F）、兼容表意补充区（2F800-2FA1F）。
+         */
         fun isCjkCodePoint(cp: Int): Boolean =
             cp in 0x4E00..0x9FFF || cp in 0x3400..0x4DBF || cp in 0xF900..0xFAFF ||
+                cp in 0x2F800..0x2FA1F ||
                 cp in 0x20000..0x2A6DF || cp in 0x2A700..0x2B73F || cp in 0x2B740..0x2B81F ||
-                cp in 0x2B820..0x2CEAF || cp in 0x2CEB0..0x2EBEF || cp in 0x30000..0x3134F
+                cp in 0x2B820..0x2CEAF || cp in 0x2CEB0..0x2EBEF || cp in 0x2EBF0..0x2EE5F ||
+                cp in 0x30000..0x3134F || cp in 0x31350..0x323AF
 
         /** v1.7.24：字符串非空且每个码点都是中文汉字（不含标点、空格、字母、数字）。 */
         fun isAllCjk(s: String): Boolean {
@@ -1196,8 +1209,15 @@ data class ScanConfig(
         }
 
         /** 文件名主体（v1.4.6）：去掉最后一个点后面的扩展名；没有点或点在开头时原样返回（已去首尾空白）。 */
+        /**
+         * 取文件名主体（去掉最后一个扩展名并 trim）。
+         * v1.7.26 修复：和 [FileClassifier.extensionOf] 同口径——结尾孤点（如「123.」「纪要.」）算无后缀，
+         * 整个 trim 后的名字都是主体，不再把末尾孤点当扩展名分隔符；
+         * 之前只有「主体构成」筛选单独按这个口径处理，主体长度 / 主体关键词 / 预览 base: 等处仍会把点去掉。
+         */
         fun baseNameWithoutExt(name: String): String {
             val trimmed = name.trim()
+            if (FileClassifier.extensionOf(trimmed).isEmpty()) return trimmed
             val dot = trimmed.lastIndexOf('.')
             return if (dot > 0) trimmed.substring(0, dot) else trimmed
         }

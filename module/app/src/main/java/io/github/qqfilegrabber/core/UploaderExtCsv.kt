@@ -26,7 +26,9 @@ object UploaderExtCsv {
 
     private class Acc(
         val uploader: String,
+        val rawExt: String,
         val ext: String,
+        val noExt: Boolean,
         var count: Int = 0,
         var totalBytes: Long = 0L,
     )
@@ -38,9 +40,12 @@ object UploaderExtCsv {
         for (m in matches) {
             val uploader = m.uploader.trim().ifEmpty { UNKNOWN_UPLOADER }
             val name = if (nfkc) Normalizer.normalize(m.name, Normalizer.Form.NFKC) else m.name
-            val ext = FileClassifier.extensionOf(name).lowercase(Locale.ROOT).ifEmpty { NO_EXT }
-            val key = uploader to ext
-            val a = map.getOrPut(key) { Acc(uploader, ext) }
+            // v1.7.26 修复：按真实扩展名（无后缀为空串）分组，真实扩展名「无后缀」不再和无后缀文件合并
+            val rawExt = FileClassifier.extensionOf(name).lowercase(Locale.ROOT)
+            val key = uploader to rawExt
+            val a = map.getOrPut(key) {
+                Acc(uploader, rawExt, rawExt.ifEmpty { NO_EXT }, rawExt.isEmpty())
+            }
             a.count++
             a.totalBytes += m.size.coerceAtLeast(0L)
             uploaderTotals[uploader] = (uploaderTotals[uploader] ?: 0) + 1
@@ -54,7 +59,7 @@ object UploaderExtCsv {
                 count = a.count,
                 totalBytes = a.totalBytes,
                 percent = String.format(Locale.US, "%.1f%%", pct),
-                noExt = a.ext == NO_EXT,
+                noExt = a.noExt,
             )
         }.sortedWith(
             compareByDescending<Row> { uploaderTotals[it.uploader] ?: it.count }

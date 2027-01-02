@@ -28,7 +28,9 @@ object ExtMonthCsv {
     )
 
     private class Acc(
+        val rawExt: String,
         val ext: String,
+        val noExt: Boolean,
         val month: String,
         var count: Int = 0,
         var totalBytes: Long = 0L,
@@ -37,18 +39,23 @@ object ExtMonthCsv {
     fun rows(matches: List<MatchEntry>, nfkc: Boolean = false): List<Row> {
         if (matches.isEmpty()) return emptyList()
         val map = HashMap<Pair<String, String>, Acc>()
-        val extTotals = HashMap<String, Int>()
+        // v1.7.26 修复：按真实扩展名（无后缀为空串）分组，不再用显示名「无后缀」当分组键，
+        // 否则真实扩展名恰好叫「无后缀」的文件（如 a.无后缀）会和无后缀文件混在一起、noExt 标志与占比都算错
+        val extTotals = HashMap<Pair<String, Boolean>, Int>()
         for (m in matches) {
             val name = if (nfkc) Normalizer.normalize(m.name, Normalizer.Form.NFKC) else m.name
-            val ext = FileClassifier.extensionOf(name).lowercase(Locale.ROOT).ifEmpty { NO_EXT }
+            val rawExt = FileClassifier.extensionOf(name).lowercase(Locale.ROOT)
+            val noExt = rawExt.isEmpty()
+            val ext = rawExt.ifEmpty { NO_EXT }
             val month = Formats.monthOf(m.uploadTimeSec)
-            val a = map.getOrPut(ext to month) { Acc(ext, month) }
+            val a = map.getOrPut(rawExt to month) { Acc(rawExt, ext, noExt, month) }
             a.count++
             a.totalBytes += m.size.coerceAtLeast(0L)
-            extTotals[ext] = (extTotals[ext] ?: 0) + 1
+            val bucketKey = ext to noExt
+            extTotals[bucketKey] = (extTotals[bucketKey] ?: 0) + 1
         }
         return map.values.map { a ->
-            val total = extTotals[a.ext] ?: a.count
+            val total = extTotals[a.ext to a.noExt] ?: a.count
             val pct = if (total > 0) a.count * 100.0 / total else 0.0
             Row(
                 ext = a.ext,
@@ -56,11 +63,11 @@ object ExtMonthCsv {
                 count = a.count,
                 totalBytes = a.totalBytes,
                 percent = String.format(Locale.US, "%.1f%%", pct),
-                noExt = a.ext == NO_EXT,
+                noExt = a.noExt,
                 unknownMonth = a.month == UNKNOWN_MONTH,
             )
         }.sortedWith(
-            compareByDescending<Row> { extTotals[it.ext] ?: it.count }
+            compareByDescending<Row> { extTotals[it.ext to it.noExt] ?: it.count }
                 .thenBy { it.noExt }
                 .thenBy { it.ext }
                 .thenBy { it.unknownMonth }

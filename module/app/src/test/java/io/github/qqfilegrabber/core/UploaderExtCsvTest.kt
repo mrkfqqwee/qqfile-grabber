@@ -2,6 +2,7 @@ package io.github.qqfilegrabber.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class UploaderExtCsvTest {
@@ -122,5 +123,25 @@ class UploaderExtCsvTest {
         val rows = UploaderExtCsv.rows(list)
         // 合计都是 1 个：忽略大小写同键后再按原始上传者名升序（Alice 在 alice 前），不依赖 HashMap 遍历顺序
         assertEquals(listOf("Alice", "alice"), rows.map { it.uploader })
+    }
+
+@Test
+    fun v1726_realExtNamedNoExtSentinel_notMergedWithNoExt() {
+        val list = listOf(
+            m("a", "张三", "a.无后缀", 100),
+            m("b", "张三", "README", 300),
+        )
+        val rows = UploaderExtCsv.rows(list)
+        assertEquals(2, rows.size)
+        val real = rows.first { !it.noExt }
+        assertEquals("无后缀", real.ext)
+        assertEquals(1, real.count)
+        assertEquals(100L, real.totalBytes)
+        assertEquals("50.0%", real.percent)
+        val none = rows.first { it.noExt }
+        assertEquals("无后缀", none.ext)
+        assertEquals(1, none.count)
+        assertEquals(300L, none.totalBytes)
+        assertEquals("50.0%", none.percent)
     }
 }

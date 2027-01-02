@@ -28,7 +28,9 @@ object GroupExtCsv {
     private class Acc(
         val groupCode: Long,
         val groupName: String,
+        val rawExt: String,
         val ext: String,
+        val noExt: Boolean,
         var count: Int = 0,
         var totalBytes: Long = 0L,
     )
@@ -48,9 +50,12 @@ object GroupExtCsv {
         for (m in matches) {
             val code = m.groupCode
             val name = if (nfkc) Normalizer.normalize(m.name, Normalizer.Form.NFKC) else m.name
-            val ext = FileClassifier.extensionOf(name).lowercase(Locale.ROOT).ifEmpty { NO_EXT }
-            val key = code to ext
-            val a = map.getOrPut(key) { Acc(code, groupNames[code] ?: UNKNOWN_GROUP, ext) }
+            // v1.7.26 修复：按真实扩展名（无后缀为空串）分组，真实扩展名「无后缀」不再和无后缀文件合并
+            val rawExt = FileClassifier.extensionOf(name).lowercase(Locale.ROOT)
+            val key = code to rawExt
+            val a = map.getOrPut(key) {
+                Acc(code, groupNames[code] ?: UNKNOWN_GROUP, rawExt, rawExt.ifEmpty { NO_EXT }, rawExt.isEmpty())
+            }
             a.count++
             a.totalBytes += m.size.coerceAtLeast(0L)
             groupTotals[code] = (groupTotals[code] ?: 0) + 1
@@ -65,7 +70,7 @@ object GroupExtCsv {
                 count = a.count,
                 totalBytes = a.totalBytes,
                 percent = String.format(Locale.US, "%.1f%%", pct),
-                noExt = a.ext == NO_EXT,
+                noExt = a.noExt,
             )
         }.sortedWith(
             compareBy<Row> { it.groupCode }

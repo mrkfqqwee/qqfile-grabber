@@ -2292,4 +2292,51 @@ class ScanConfigTest {
         assertFalse(ScanConfig.isAllCjkOrLatin(""))
     }
 
+@Test
+    fun v1726_cjkExtensionH_I_andCompatSupplement() {
+        for (cp in listOf(0x31350, 0x323AF, 0x2EBF0, 0x2EE5F, 0x2F800, 0x2FA1F)) {
+            assertTrue("U+%04X".format(cp), ScanConfig.isCjkCodePoint(cp))
+        }
+        for (cp in listOf(0x323B0, 0x2EE60, 0x2F7FF, 0x2FA20)) {
+            assertFalse("U+%04X".format(cp), ScanConfig.isCjkCodePoint(cp))
+        }
+        val extH = String(Character.toChars(0x31350))
+        val extI = String(Character.toChars(0x2EBF0))
+        val compat = String(Character.toChars(0x2F800))
+        assertTrue(ScanConfig.containsCjk("a${extH}b"))
+        assertTrue(ScanConfig.isAllCjk("$extH$extI$compat"))
+        assertTrue(ScanConfig(types = emptySet(), nameBaseAllCjk = true).matches(entry("$extH$extI.pdf"), now))
+        assertTrue(ScanConfig(types = emptySet(), nameBaseAllCjkLetter = true).matches(entry("${extH}Report.pdf"), now))
+        assertFalse(ScanConfig(types = emptySet(), nameBaseAllCjk = true).matches(entry("${extH}Report.pdf"), now))
+    }
+
+    @Test
+    fun v1726_baseNameWithoutExt_trailingDot_isConsistentWithExtensionOf() {
+        assertEquals("123.", ScanConfig.baseNameWithoutExt(" 123. "))
+        assertEquals("纪要.", ScanConfig.baseNameWithoutExt("纪要."))
+        assertEquals("a.b.", ScanConfig.baseNameWithoutExt("a.b."))
+        assertEquals(".hidden", ScanConfig.baseNameWithoutExt(".hidden"))
+        assertEquals("a", ScanConfig.baseNameWithoutExt("a.PDF"))
+        assertEquals("a.b", ScanConfig.baseNameWithoutExt("a.b.c"))
+        // 结尾孤点文件按无后缀处理：整个名字都是主体，数字/中文等结尾筛选不再把孤点忽略掉
+        assertFalse(ScanConfig(types = emptySet(), nameEndsWithDigit = true).matches(entry("123."), now))
+        assertTrue(ScanConfig(types = emptySet(), nameEndsWithDigit = true).matches(entry("123.pdf"), now))
+        assertFalse(ScanConfig(types = emptySet(), nameEndsWithCjk = true).matches(entry("纪要."), now))
+        assertTrue(ScanConfig(types = emptySet(), nameEndsWithCjk = true).matches(entry("纪要.pdf"), now))
+        assertTrue(ScanConfig(types = emptySet(), minBaseNameLen = 3, maxBaseNameLen = 3).matches(entry("纪要."), now))
+        assertFalse(ScanConfig(types = emptySet(), minBaseNameLen = 3, maxBaseNameLen = 3).matches(entry("纪要.pdf"), now))
+        val kwDot = ScanConfig(keyword = ".", keywordBaseNameOnly = true)
+        assertTrue(kwDot.matches(entry("纪要."), now))
+        assertFalse(kwDot.matches(entry("纪要.pdf"), now))
+        val kwFull = ScanConfig(keyword = "纪要.", keywordBaseNameOnly = true)
+        assertTrue(kwFull.matches(entry("纪要."), now))
+        assertFalse(kwFull.matches(entry("纪要.pdf"), now))
+        // 后缀模式 / 自定义后缀也同口径：「纪要.」不再被剥掉结尾孤点后误命中「纪要」结尾
+        val suffix = ScanConfig(types = emptySet(), keyword = "纪要", keywordMode = NameMatchMode.SUFFIX.key)
+        assertFalse(suffix.matches(entry("纪要."), now))
+        assertTrue(suffix.matches(entry("纪要.pdf"), now))
+        val customSuffix = ScanConfig(types = emptySet(), customExts = setOf("纪要"))
+        assertFalse(customSuffix.matches(entry("纪要."), now))
+        assertTrue(customSuffix.matches(entry("纪要.pdf"), now))
+    }
 }
