@@ -1,10 +1,11 @@
 package io.github.qqfilegrabber.core
 
+import java.text.Normalizer
 import java.util.Locale
 
 /**
  * 命中预览排序（v1.5.0；v1.6.0 新增自然顺序；v1.7.0 新增按上传者 / 下载最多；
- * v1.7.1 新增旧到新 / 冷门优先）：
+ * v1.7.1 新增旧到新 / 冷门优先；v1.7.3 新增按扩展名 / 按文件夹 / 按群聊）：
  * 只改「命中文件预览」列表的展示顺序，不改扫描结果和下载顺序。
  * 空 / 不认识的 key 一律按默认（扫描原顺序）。
  */
@@ -19,6 +20,9 @@ object PreviewSort {
     const val DOWNLOADS_DESC = "downloads_desc"
     const val TIME_ASC = "time_asc"
     const val DOWNLOADS_ASC = "downloads_asc"
+    const val EXT_ASC = "ext_asc"
+    const val PATH_ASC = "path_asc"
+    const val GROUP_ASC = "group_asc"
 
     data class Option(val key: String, val label: String)
 
@@ -34,6 +38,10 @@ object PreviewSort {
         // v1.7.1
         Option(TIME_ASC, "旧到新"),
         Option(DOWNLOADS_ASC, "冷门优先"),
+        // v1.7.3
+        Option(EXT_ASC, "按扩展名"),
+        Option(PATH_ASC, "按文件夹"),
+        Option(GROUP_ASC, "按群聊"),
     )
 
     fun fromKey(raw: String?): Option {
@@ -43,7 +51,12 @@ object PreviewSort {
 
     fun keyOf(raw: String?): String = fromKey(raw).key
 
-    fun sort(matches: List<MatchEntry>, key: String?): List<MatchEntry> {
+    /**
+     * v1.7.4 修复：新增 [nfkc] 开关（和扫描的「全角转半角（NFKC）」保持一致）；
+     * 开启时「按扩展名」先把文件名做 NFKC 归一化再取扩展名，全角点「报告．ＰＤＦ」也能按 pdf 参与排序，
+     * 不再被当成无后缀排到最后（和 v1.7.1 的目录/统计口径一致）。
+     */
+    fun sort(matches: List<MatchEntry>, key: String?, nfkc: Boolean = false): List<MatchEntry> {
         return when (fromKey(key).key) {
             SIZE_DESC -> matches.sortedWith(
                 compareByDescending<MatchEntry> { it.size }
@@ -89,6 +102,28 @@ object PreviewSort {
             // v1.7.1：冷门优先（下载次数少到多；同次数按名字忽略大小写、再按大小）
             DOWNLOADS_ASC -> matches.sortedWith(
                 compareBy<MatchEntry> { it.downloadTimes }
+                    .thenBy { it.name.lowercase(Locale.ROOT) }
+                    .thenBy { it.size },
+            )
+            // v1.7.3：按扩展名（小写升序，无后缀排最后；同扩展名按名字忽略大小写、再按大小）
+            EXT_ASC -> matches.sortedWith(
+                compareBy<MatchEntry> {
+                    val n = if (nfkc) Normalizer.normalize(it.name, Normalizer.Form.NFKC) else it.name
+                    FileClassifier.extensionOf(n).lowercase(Locale.ROOT).ifEmpty { "\uFFFF" }
+                }
+                    .thenBy { it.name.lowercase(Locale.ROOT) }
+                    .thenBy { it.size },
+            )
+            // v1.7.3：按文件夹（所在文件夹路径忽略大小写升序，根目录 "" 排最前；同目录按名字、再按大小）
+            PATH_ASC -> matches.sortedWith(
+                compareBy<MatchEntry> { it.folderPath.trim().lowercase(Locale.ROOT) }
+                    .thenBy { it.name.lowercase(Locale.ROOT) }
+                    .thenBy { it.size },
+            )
+            // v1.7.3：按群聊（群名忽略大小写升序，空群名排最后；同群按群号、再按名字、大小）
+            GROUP_ASC -> matches.sortedWith(
+                compareBy<MatchEntry> { it.groupName.trim().lowercase(Locale.ROOT).ifEmpty { "\uFFFF" } }
+                    .thenBy { it.groupCode }
                     .thenBy { it.name.lowercase(Locale.ROOT) }
                     .thenBy { it.size },
             )

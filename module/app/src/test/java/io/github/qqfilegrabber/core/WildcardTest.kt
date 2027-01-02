@@ -56,4 +56,20 @@ class WildcardTest {
         assertTrue(re.matches("高数答案.pdf"))
         assertFalse(re.matches("高数.pdf"))
     }
+
+    @Test
+    fun v173_matches_ignoreCaseToggle() {
+        // 默认忽略大小写保持旧行为
+        assertTrue(Wildcard.matches("A.PDF", "*.pdf"))
+        assertTrue(Wildcard.matches("Report.PDF", "report"))
+        // ignoreCase = false：普通包含和通配符都区分大小写
+        assertTrue(Wildcard.matches("A.PDF", "*.PDF", ignoreCase = false))
+        assertFalse(Wildcard.matches("A.PDF", "*.pdf", ignoreCase = false))
+        assertFalse(Wildcard.matches("Report.PDF", "report", ignoreCase = false))
+        assertTrue(Wildcard.matches("Report.PDF", "Report", ignoreCase = false))
+        // 空词永远不命中
+        assertFalse(Wildcard.matches("a.pdf", "", ignoreCase = false))
+    }
+
+
 }

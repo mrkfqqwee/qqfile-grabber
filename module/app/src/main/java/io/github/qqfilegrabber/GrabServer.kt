@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.7.2"
+    const val VERSION = "1.7.4"
 
     private val started = AtomicBoolean(false)
 
@@ -179,6 +179,12 @@ object GrabServer {
             val path = GrabController.exportUndoneCsv()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("没有未下载的命中文件，或写不进保存目录")
+        }
+        // v1.7.3：导出已下载清单 CSV（只列本地已有的命中）
+        "exportDoneCsv" -> {
+            val path = GrabController.exportDoneCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有已下载的命中文件，或写不进保存目录")
         }
         "exportFolderStats" -> {
             val path = GrabController.exportFolderStatsCsv()
@@ -464,6 +470,10 @@ object GrabServer {
             excludeBeforeDate = c.optString("excludeBeforeDate", "").trim(),
             excludeMinNameLen = c.optInt("excludeMinNameLen", 0),
             excludeMaxNameLen = c.optInt("excludeMaxNameLen", 0),
+            // ---- v1.7.3 新增 ----
+            strictExtMatch = c.optBoolean("strictExtMatch", false),
+            keywordCaseSensitive = c.optBoolean("keywordCaseSensitive", false),
+            excludeKeywordAll = c.optBoolean("excludeKeywordAll", false),
         )
     }
 
@@ -645,7 +655,8 @@ object GrabServer {
         // v1.4.9：预览关键词筛选（在「只看未下载/只看已下载」之后过滤；total 是筛选后的数量）
         val filtered = PreviewFilter.filter(base, req.optString("query", ""))
         // v1.5.0：命中预览排序（只改展示顺序，在筛选之后排；空 / 不认识的 sort 保持默认原顺序）
-        val list = PreviewSort.sort(filtered, req.optString("sort", ""))
+        // v1.7.4 修复：「按扩展名」排序传入上次扫描的 NFKC 开关，全角点/全角后缀文件名和筛选/目录口径一致
+        val list = PreviewSort.sort(filtered, req.optString("sort", ""), GrabController.lastConfig?.nfkc == true)
         val end = minOf(list.size, offset + limit)
         for (i in offset until end) {
             val m = list[i]

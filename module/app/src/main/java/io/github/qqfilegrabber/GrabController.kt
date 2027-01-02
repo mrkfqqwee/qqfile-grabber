@@ -2,6 +2,7 @@ package io.github.qqfilegrabber
 
 import io.github.qqfilegrabber.core.CategoryStatsCsv
 import io.github.qqfilegrabber.core.DirLayout
+import io.github.qqfilegrabber.core.DoneCsv
 import io.github.qqfilegrabber.core.DownloadFailure
 import io.github.qqfilegrabber.core.FailureCsv
 import io.github.qqfilegrabber.core.DownloadQueue
@@ -834,6 +835,26 @@ object GrabController {
             // v1.5.1 修复：用上面已经算好的 undoneRows 直接拼 CSV，不再查第二遍台账（避免两次判定不一致）
             val path = sink.writeText("未下载清单_$ts.csv", UndoneCsv.buildRows(undoneRows))
             if (path != null) GrabLog.i("未下载清单已导出：$path（${undoneRows.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出已下载清单 CSV（v1.7.3）：把当前命中里本地已经下载过的文件写到 保存根目录/已下载清单_时间.csv；
+     * 已下载判定和「预览只看已下载」「未下载清单」同一套只读台账口径，和未下载清单互补。
+     * 没有命中、全部未下载或写盘失败返回 null。
+     */
+    fun exportDoneCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val doneRows = DoneCsv.rows(list) { m -> AndroidFileSink.isDownloadedReadOnly(ctx, m.fileId) }
+            if (doneRows.isEmpty()) return null
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val path = sink.writeText("已下载清单_$ts.csv", DoneCsv.buildRows(doneRows))
+            if (path != null) GrabLog.i("已下载清单已导出：$path（${doneRows.size} 个文件）")
             path
         }.getOrNull()
     }

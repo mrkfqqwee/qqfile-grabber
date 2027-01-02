@@ -82,6 +82,7 @@ class MainActivity : Activity() {
         const val KEY_PREVIEW_DOWNLOADED = "preview_only_downloaded"
         const val KEY_PREVIEW_SORT = "preview_sort_key"
         const val KEY_PREVIEW_LIMIT = "preview_limit"
+        const val KEY_GROUP_SORT = "group_sort_mode"
     }
 
     private data class GroupItem(val code: Long, val name: String, val remark: String) {
@@ -125,6 +126,10 @@ class MainActivity : Activity() {
     // v1.3.2：群列表只看已勾选 / 只看星标
     private lateinit var cbGroupOnlyChecked: CheckBox
     private lateinit var cbGroupOnlyFav: CheckBox
+    // v1.7.3：群列表只看未勾选 / 排序
+    private lateinit var cbGroupOnlyUnchecked: CheckBox
+    private lateinit var btnGroupSort: Button
+    private var groupSortMode: String = GroupListFilter.SortMode.DEFAULT.key
     private lateinit var groupScroll: ScrollView
     private lateinit var groupListBox: LinearLayout
     private lateinit var btnSelectAll: Button
@@ -248,6 +253,10 @@ class MainActivity : Activity() {
     private lateinit var etExcludeHourEnd: EditText
     private lateinit var etExcludeMinNameLen: EditText
     private lateinit var etExcludeMaxNameLen: EditText
+    // ---- v1.7.3 新增控件 ----
+    private lateinit var cbStrictExtMatch: CheckBox
+    private lateinit var cbKeywordCaseSensitive: CheckBox
+    private lateinit var cbExcludeKeywordAll: CheckBox
     private var previewLimit: Int = PreviewLimit.DEFAULT
     private val previewLimitButtons = LinkedHashMap<Int, Button>()
     private lateinit var filePrefixFavRow: LinearLayout
@@ -371,10 +380,16 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) = applyGroupFilter()
         })
-        // v1.3.2：群很多时只看已勾选 / 只看星标（多选/核对更方便）
+        // v1.3.2：群很多时只看已勾选 / 只看星标（多选/核对更方便）；v1.7.3 新增「只看未勾选」和排序
         val rowGroupView = row(c1)
         cbGroupOnlyChecked = CheckBox(this).apply {
             text = "只看已勾选"
+            textSize = 13f
+            setTextColor(getColor(R.color.text_primary))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        cbGroupOnlyUnchecked = CheckBox(this).apply {
+            text = "只看未勾选"
             textSize = 13f
             setTextColor(getColor(R.color.text_primary))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -385,9 +400,17 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        cbGroupOnlyChecked.setOnCheckedChangeListener { _, _ -> applyGroupFilter() }
+        cbGroupOnlyChecked.setOnCheckedChangeListener { _, checked ->
+            if (checked && cbGroupOnlyUnchecked.isChecked) cbGroupOnlyUnchecked.isChecked = false
+            applyGroupFilter()
+        }
+        cbGroupOnlyUnchecked.setOnCheckedChangeListener { _, checked ->
+            if (checked && cbGroupOnlyChecked.isChecked) cbGroupOnlyChecked.isChecked = false
+            applyGroupFilter()
+        }
         cbGroupOnlyFav.setOnCheckedChangeListener { _, _ -> applyGroupFilter() }
         rowGroupView.addView(cbGroupOnlyChecked)
+        rowGroupView.addView(cbGroupOnlyUnchecked)
         rowGroupView.addView(cbGroupOnlyFav)
         val rowRefresh = row(c1)
         btnSelectAll = button(rowRefresh, "全选", primary = false)
@@ -399,6 +422,17 @@ class MainActivity : Activity() {
         val rowRefresh2 = row(c1)
         val btnRefresh = button(rowRefresh2, "刷新群列表", primary = false)
         btnRefresh.setOnClickListener { loadGroups() }
+        // v1.7.3：群列表排序（默认顺序 → 按群名 → 按群号 → 默认顺序，点了记住）
+        groupSortMode = GroupListFilter.SortMode.fromKey(appPrefs().getString(KEY_GROUP_SORT, "")).key
+        btnGroupSort = button(rowRefresh2, groupSortButtonText(), primary = false)
+        btnGroupSort.setOnClickListener {
+            val next = GroupListFilter.SortMode.next(groupSortMode)
+            groupSortMode = next.key
+            appPrefs().edit().putString(KEY_GROUP_SORT, groupSortMode).apply()
+            btnGroupSort.text = groupSortButtonText()
+            applyGroupFilter()
+            toast("群列表排序已设为：${next.label}")
+        }
 
         groupScroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(4) }
@@ -534,6 +568,14 @@ class MainActivity : Activity() {
             if (applyingDraft) return@setOnCheckedChangeListener
             if (checked && cbNoExt.isChecked) cbNoExt.isChecked = false
         }
+        // v1.7.3：后缀严格模式（自定义后缀 / 排除后缀只用「扩展名完全相等」匹配，不再按文件名/基名结尾泛匹配）
+        cbStrictExtMatch = CheckBox(this).apply {
+            text = "后缀严格模式：自定义后缀 / 排除后缀只按扩展名完全相等匹配（如只填 pdf 就只命中 .pdf，不再匹配 mypdf.txt / 名字以 pdf 结尾；空白后缀仍由上面两项单独控制）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c2.addView(cbStrictExtMatch)
         // 常用后缀快捷词（v1.1.0）：和常用关键词一样，点一下直接填进上面的自定义后缀框，长按删除
         c2.addView(TextView(this).apply {
             text = "常用后缀（点一下直接填进上面的自定义后缀框；长按某个删除；最多 ${ExtFavorites.MAX_COUNT} 个）"
@@ -615,6 +657,31 @@ class MainActivity : Activity() {
         }
         rowKwRules.addView(cbWildcard)
         rowKwRules.addView(cbKeywordAll)
+        // v1.7.3：关键词大小写敏感 / 排除词全部命中才排除
+        val rowKwRules2 = row(c3)
+        cbKeywordCaseSensitive = CheckBox(this).apply {
+            text = "关键词大小写敏感"
+            textSize = 13f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        cbExcludeKeywordAll = CheckBox(this).apply {
+            text = "排除词全部命中才排除"
+            textSize = 13f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        rowKwRules2.addView(cbKeywordCaseSensitive)
+        rowKwRules2.addView(cbExcludeKeywordAll)
+        c3.addView(rowKwRules2)
+        c3.addView(TextView(this).apply {
+            text = "v1.7.3：大小写敏感对「自定义名称」和「排除词」都生效（通配符也按原大小写匹配，默认关 = 忽略大小写）；「排除词全部命中才排除」开启后，多个排除词要同时命中才排除（比如填 旧版 备份 = 同时含旧版和备份才排除），默认关 = 任意一个排除词命中就排除。"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(2), 0, dp(2))
+        })
         c3.addView(TextView(this).apply {
             text = "通配符：勾上后，带 * 或 ? 的词按整个文件名匹配（* = 任意多个字符，? = 单个字符，例：*答案*、第?课*、*.pdf）；不带 * ? 的词仍按包含匹配。「全部命中」只作用于自定义名称；排除词不勾也支持通配符。"
             textSize = 12f
@@ -1278,7 +1345,7 @@ class MainActivity : Activity() {
         rebuildFavPrefixChips()
         // v1.4.0：保存文件名模板（支持占位符，一次替换不二次展开）
         c4.addView(TextView(this).apply {
-            text = "保存文件名模板（可选：给保存的每个文件重新起名；支持 {原名} {基名} {扩展名} {群名} {群号} {上传者} {日期} {序号} {分类} {年月} {大小档} {星期} {下载次数} {MD5前8}；模板里没写 {原名} / {扩展名} 时自动补原扩展名；如 {日期}_{上传者}_{原名} 或 {年月}_{分类}_{序号}_{基名}；留空 = 用原文件名；上面的文件名前缀会加在模板结果最前面）"
+            text = "保存文件名模板（可选：给保存的每个文件重新起名；支持 {原名} {基名} {扩展名} {群名} {群号} {上传者} {日期} {年} {月} {日} {时} {序号} {分类} {年月} {大小档} {星期} {下载次数} {MD5前8}（{月}/{日}/{时} 两位补零，{时} 北京时间）；模板里没写 {原名} / {扩展名} 时自动补原扩展名；如 {日期}_{上传者}_{原名} 或 {年月}_{分类}_{序号}_{基名}；留空 = 用原文件名；上面的文件名前缀会加在模板结果最前面）"
             textSize = 12f
             setTextColor(getColor(R.color.text_secondary))
             setPadding(0, dp(4), 0, dp(2))
@@ -1330,7 +1397,7 @@ class MainActivity : Activity() {
         }
         // v1.3.4：自定义目录模板（保存目录结构选「自定义目录」时生效）
         c4.addView(TextView(this).apply {
-            text = "自定义目录模板（上面选「自定义目录」时生效）：用 / 分多级，支持 {群名} {群号} {分类} {扩展名} {上传者} {年月} {日期} {大小档} {星期} {下载次数} {MD5前8}；例如 {分类}/{年月} 或 资料/{上传者}；留空 = 按类型分目录"
+            text = "自定义目录模板（上面选「自定义目录」时生效）：用 / 分多级，支持 {群名} {群号} {分类} {扩展名} {上传者} {年月} {日期} {年} {月} {日} {时} {大小档} {星期} {下载次数} {MD5前8}（{月}/{日}/{时} 两位补零，{时} 北京时间）；例如 {分类}/{年月} 或 资料/{上传者}；留空 = 按类型分目录"
             textSize = 12f
             setTextColor(getColor(R.color.text_secondary))
             setPadding(0, dp(4), 0, dp(2))
@@ -1593,6 +1660,10 @@ class MainActivity : Activity() {
         btnExportYearStats.setOnClickListener { exportYearStats() }
         val btnExportLargestFiles = button(rowTools13, "导出最大文件 Top50 CSV", primary = false)
         btnExportLargestFiles.setOnClickListener { exportLargestFiles() }
+        // v1.7.3：导出已下载清单 CSV（只列本地已下载的命中）
+        val rowTools14 = row(c4)
+        val btnExportDoneCsv = button(rowTools14, "导出已下载清单 CSV", primary = false)
+        btnExportDoneCsv.setOnClickListener { exportDoneCsv() }
 
         // ---- 5. 命中预览 ----
         val c5 = card(root, "5. 命中文件预览（条数可选 100/200/500/1000）")
@@ -1921,6 +1992,10 @@ class MainActivity : Activity() {
             excludeBeforeDate = etExcludeBeforeDate.text.toString(),
             excludeMinNameLen = etExcludeMinNameLen.text.toString(),
             excludeMaxNameLen = etExcludeMaxNameLen.text.toString(),
+            // v1.7.3 新字段
+            strictExtMatch = cbStrictExtMatch.isChecked,
+            keywordCaseSensitive = cbKeywordCaseSensitive.isChecked,
+            excludeKeywordAll = cbExcludeKeywordAll.isChecked,
         )
     }
 
@@ -2048,6 +2123,10 @@ class MainActivity : Activity() {
         etExcludeBeforeDate.setText(d.excludeBeforeDate)
         etExcludeMinNameLen.setText(d.excludeMinNameLen)
         etExcludeMaxNameLen.setText(d.excludeMaxNameLen)
+        // v1.7.3 新字段
+        cbStrictExtMatch.isChecked = d.strictExtMatch
+        cbKeywordCaseSensitive.isChecked = d.keywordCaseSensitive
+        cbExcludeKeywordAll.isChecked = d.excludeKeywordAll
         } finally {
             applyingDraft = false
         }
@@ -3487,11 +3566,16 @@ class MainActivity : Activity() {
         applyGroupFilter()
     }
 
+    private fun groupSortButtonText(): String =
+        "排序：${GroupListFilter.SortMode.fromKey(groupSortMode).label}"
+
     private fun applyGroupFilter() {
         val q = etSearch.text.toString().trim()
         val onlyChecked = ::cbGroupOnlyChecked.isInitialized && cbGroupOnlyChecked.isChecked
+        val onlyUnchecked = ::cbGroupOnlyUnchecked.isInitialized && cbGroupOnlyUnchecked.isChecked
         val onlyStarred = ::cbGroupOnlyFav.isInitialized && cbGroupOnlyFav.isChecked
-        // v1.3.2：群过滤抽成纯逻辑 GroupListFilter（搜索 + 只看已勾选 + 只看星标）
+        // v1.3.2：群过滤抽成纯逻辑 GroupListFilter（搜索 + 只看已勾选 + 只看星标）；
+        // v1.7.3：新增只看未勾选 + 排序（默认/按群名/按群号）
         val items = groupsAll.map {
             GroupFilterItem(
                 code = it.code,
@@ -3501,9 +3585,11 @@ class MainActivity : Activity() {
                 starred = favGroups.contains(it.code),
             )
         }
-        val shownCodes = GroupListFilter.filter(items, q, onlyChecked, onlyStarred).mapTo(HashSet()) { it.code }
-        val matched = groupsAll.filter { it.code in shownCodes }
-        // v1.1.0：星标的常用群排在最前面（两组内部保持原顺序）
+        val filtered = GroupListFilter.filter(items, q, onlyChecked, onlyStarred, onlyUnchecked)
+        val sortedCodes = GroupListFilter.sort(filtered, groupSortMode).map { it.code }
+        val byCode = groupsAll.associateBy { it.code }
+        val matched = sortedCodes.mapNotNull { byCode[it] }
+        // v1.1.0：星标的常用群排在最前面（两组内部保持选定排序的先后顺序）
         groupsShown.clear()
         groupsShown.addAll(FavoriteGroups.order(matched, favGroups) { it.code })
         rebuildGroupList()
@@ -3523,11 +3609,12 @@ class MainActivity : Activity() {
         groupScroll.layoutParams = groupScroll.layoutParams.apply { height = h }
         if (rows == 0) {
             val filteredOut = (::cbGroupOnlyChecked.isInitialized && cbGroupOnlyChecked.isChecked) ||
+                (::cbGroupOnlyUnchecked.isInitialized && cbGroupOnlyUnchecked.isChecked) ||
                 (::cbGroupOnlyFav.isInitialized && cbGroupOnlyFav.isChecked)
             groupListBox.addView(TextView(this).apply {
                 text = when {
                     groupsAll.isEmpty() -> "（群列表还没加载：稍等，或点「刷新群列表」）"
-                    filteredOut -> "（没有符合过滤条件的群：可取消「只看已勾选 / 只看星标」或清空搜索）"
+                    filteredOut -> "（没有符合过滤条件的群：可取消「只看已勾选 / 只看未勾选 / 只看星标」或清空搜索）"
                     else -> "（没有匹配「${etSearch.text}」的群）"
                 }
                 textSize = 12f
@@ -3552,8 +3639,11 @@ class MainActivity : Activity() {
             cb.setOnCheckedChangeListener { _, checked ->
                 if (checked) groupChecked.add(g.code) else groupChecked.remove(g.code)
                 updateSelectedText()
-                // v1.3.3：「只看已勾选」开着时取消勾选，这一行要立刻从列表里消失
-                if (!checked && ::cbGroupOnlyChecked.isInitialized && cbGroupOnlyChecked.isChecked) {
+                // v1.3.3：「只看已勾选」开着时取消勾选，这一行要立刻从列表里消失；
+                // v1.7.4 修复：「只看未勾选」开着时勾选，这一行也要立刻消失（统一走 GroupListFilter.shouldRefreshAfterToggle）
+                val onlyCheckedNow = ::cbGroupOnlyChecked.isInitialized && cbGroupOnlyChecked.isChecked
+                val onlyUncheckedNow = ::cbGroupOnlyUnchecked.isInitialized && cbGroupOnlyUnchecked.isChecked
+                if (GroupListFilter.shouldRefreshAfterToggle(checked, onlyCheckedNow, onlyUncheckedNow)) {
                     applyGroupFilter()
                 }
             }
@@ -3568,8 +3658,9 @@ class MainActivity : Activity() {
 
     private fun emptyGroupsHint(): String {
         val filtered = (::cbGroupOnlyChecked.isInitialized && cbGroupOnlyChecked.isChecked) ||
+            (::cbGroupOnlyUnchecked.isInitialized && cbGroupOnlyUnchecked.isChecked) ||
             (::cbGroupOnlyFav.isInitialized && cbGroupOnlyFav.isChecked)
-        return if (filtered) "当前列表没有群：先取消「只看已勾选 / 只看星标」或清空搜索" else "列表里没有群：先点「刷新群列表」"
+        return if (filtered) "当前列表没有群：先取消「只看已勾选 / 只看未勾选 / 只看星标」或清空搜索" else "列表里没有群：先点「刷新群列表」"
     }
 
     private fun selectAllShownGroups() {
@@ -4141,6 +4232,10 @@ class MainActivity : Activity() {
             put("excludeBeforeDate", excludeBeforeRaw)
             put("excludeMinNameLen", excludeMinNameLen)
             put("excludeMaxNameLen", excludeMaxNameLen)
+            // v1.7.3 新增
+            put("strictExtMatch", cbStrictExtMatch.isChecked)
+            put("keywordCaseSensitive", cbKeywordCaseSensitive.isChecked)
+            put("excludeKeywordAll", cbExcludeKeywordAll.isChecked)
         }
     }
 
@@ -4271,6 +4366,14 @@ class MainActivity : Activity() {
     private fun exportUndoneCsv() {
         asyncCall(JSONObject().put("cmd", "exportUndoneCsv"), 8000) { r ->
             if (r != null && r.optBoolean("ok")) toast("未下载清单已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.3：导出已下载清单 CSV（只列本地已下载的命中，和未下载清单互补）。 */
+    private fun exportDoneCsv() {
+        asyncCall(JSONObject().put("cmd", "exportDoneCsv"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("已下载清单已导出：${r.optString("path")}")
             else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }

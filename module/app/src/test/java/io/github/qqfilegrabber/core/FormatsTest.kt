@@ -599,7 +599,7 @@ class FormatsTest {
         assertTrue(DirLayout.KEYS.contains("weekday"))
         assertEquals(DirLayout.WEEKDAY, DirLayout.fromKey("weekday"))
         assertEquals("按上传星期", DirLayout.labelOf("weekday"))
-        assertEquals(12, DirLayout.KEYS.size)
+        assertEquals(13, DirLayout.KEYS.size) // v1.7.3 新增按扩展名+年月
         // 1700000000 = 北京时间 2023-11-15 14:13:20，周三
         assertEquals("周三", Formats.weekdayOf(1700000000L))
         assertEquals(
@@ -648,5 +648,87 @@ class FormatsTest {
         assertEquals("报告.pdf", Formats.fileNameFromTemplate("{基名}", name, nfkc = true))
         assertEquals("pdf", Formats.fileNameFromTemplate("{扩展名}", name, nfkc = true))
         assertEquals(name, Formats.fileNameFromTemplate("{原名}", name, nfkc = true))
+    }
+
+
+    // ---------- v1.7.3：目录结构「按扩展名+年月」 / 模板时间占位符 {年}{月}{日}{时} ----------
+
+    @Test
+    fun v173_dirLayout_extMonth_withNfkcAndUnknownTime() {
+        assertTrue(DirLayout.KEYS.contains("ext_month"))
+        assertEquals(13, DirLayout.KEYS.size)
+        assertEquals(DirLayout.EXT_MONTH, DirLayout.fromKey("ext_month"))
+        assertEquals("按扩展名+年月", DirLayout.labelOf("ext_month"))
+        val t = 1700000000L
+        assertEquals(
+            "学习群_123456/pdf/${Formats.monthOf(t)}",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.EXT_MONTH, uploadTimeSec = t, fileName = "笔记.pdf"),
+        )
+        assertEquals(
+            "学习群_123456/无后缀/${Formats.monthOf(t)}",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.EXT_MONTH, uploadTimeSec = t, fileName = "README"),
+        )
+        assertEquals(
+            "学习群_123456/pdf/未知时间",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.EXT_MONTH, uploadTimeSec = 0L, fileName = "a.pdf"),
+        )
+        // NFKC 开启时全角点/全角字母也能归到 pdf，关闭时归「无后缀」
+        assertEquals(
+            "学习群_123456/pdf/${Formats.monthOf(t)}",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.EXT_MONTH, uploadTimeSec = t, fileName = "报告．ＰＤＦ", nfkc = true),
+        )
+        assertEquals(
+            "学习群_123456/无后缀/${Formats.monthOf(t)}",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.EXT_MONTH, uploadTimeSec = t, fileName = "报告．ＰＤＦ"),
+        )
+    }
+
+    @Test
+    fun v173_timePlaceholders_inFileNameAndDirTemplate() {
+        // 固定北京时间 2027-01-02 09:05（UTC+8）→ {时}=09；{年}/{月}/{日} 跟随 dateOf（与 {日期} 同一套本地时区口径）
+        val t9 = java.time.LocalDateTime.of(2027, 1, 2, 9, 5).toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        assertEquals("09", Formats.hourOf(t9))
+        val t18 = java.time.LocalDateTime.of(2027, 1, 2, 18, 0).toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        assertEquals("18", Formats.hourOf(t18))
+        val t0 = java.time.LocalDateTime.of(2027, 1, 2, 0, 0).toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        assertEquals("00", Formats.hourOf(t0))
+        val d = Formats.dateOf(t9)
+        assertEquals(d.take(4), Formats.yearOf(t9))
+        assertEquals(d.substring(5, 7), Formats.monthNumOf(t9))
+        assertEquals(d.substring(8, 10), Formats.dayOf(t9))
+        // 文件名模板：{年}-{月}-{日}_{时}
+        assertEquals(
+            "${d.take(4)}-${d.substring(5, 7)}-${d.substring(8, 10)}_09_笔记.pdf",
+            Formats.fileNameFromTemplate("{年}-{月}-{日}_{时}_{原名}", "笔记.pdf", uploadTimeSec = t9),
+        )
+        // 目录模板：用 / 分层，占位符值各自成段
+        assertEquals(
+            "学习群_123456/${d.take(4)}/${d.substring(5, 7)}/${d.substring(8, 10)}/09",
+            Formats.relativeDirTemplate("学习群", 123456, FileCategory.DOC, uploadTimeSec = t9, template = "{年}/{月}/{日}/{时}"),
+        )
+        // 全角大括号也认
+        assertEquals(
+            "学习群_123456/${d.take(4)}/09",
+            Formats.relativeDirTemplate("学习群", 123456, FileCategory.DOC, uploadTimeSec = t9, template = "｛年｝/｛时｝"),
+        )
+        // 上传时间缺失：四个新占位符都返回「未知时间」
+        assertEquals("未知时间", Formats.yearOf(0L))
+        assertEquals("未知时间", Formats.monthNumOf(0L))
+        assertEquals("未知时间", Formats.dayOf(0L))
+        assertEquals("未知时间", Formats.hourOf(0L))
+        assertEquals("未知时间", Formats.hourOf(-5L))
+        assertEquals(
+            "未知时间_未知时间_未知时间_未知时间_a.txt",
+            Formats.fileNameFromTemplate("{年}_{月}_{日}_{时}_{原名}", "a.txt", uploadTimeSec = 0L),
+        )
+        assertEquals(
+            "学习群_123456/未知时间/未知时间/未知时间/未知时间",
+            Formats.relativeDirTemplate("学习群", 123456, FileCategory.DOC, uploadTimeSec = 0L, template = "{年}/{月}/{日}/{时}"),
+        )
+        // 同一条模板里多个时间占位符互不干扰
+        assertEquals(
+            "学习群_123456/${d.take(4)}/$d",
+            Formats.relativeDirTemplate("学习群", 123456, FileCategory.DOC, uploadTimeSec = t9, template = "{年}/{日期}"),
+        )
     }
 }

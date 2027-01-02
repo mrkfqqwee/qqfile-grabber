@@ -113,6 +113,10 @@ data class FilterDraft(
     val excludeBeforeDate: String = "",
     val excludeMinNameLen: String = "",
     val excludeMaxNameLen: String = "",
+    // ---- v1.7.3 新增 ----
+    val strictExtMatch: Boolean = false,
+    val keywordCaseSensitive: Boolean = false,
+    val excludeKeywordAll: Boolean = false,
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -211,6 +215,10 @@ data class FilterDraft(
         append("excludeBeforeDate=").append(sanitize(excludeBeforeDate)).append('\n')
         append("excludeMinNameLen=").append(sanitize(excludeMinNameLen)).append('\n')
         append("excludeMaxNameLen=").append(sanitize(excludeMaxNameLen)).append('\n')
+        // v1.7.3
+        append("strictExtMatch=").append(strictExtMatch).append('\n')
+        append("keywordCaseSensitive=").append(keywordCaseSensitive).append('\n')
+        append("excludeKeywordAll=").append(excludeKeywordAll).append('\n')
     }
 
     companion object {
@@ -321,6 +329,9 @@ data class FilterDraft(
                     "excludeBeforeDate" -> d.copy(excludeBeforeDate = v)
                     "excludeMinNameLen" -> d.copy(excludeMinNameLen = v)
                     "excludeMaxNameLen" -> d.copy(excludeMaxNameLen = v)
+                    "strictExtMatch" -> d.copy(strictExtMatch = v.toBoolean())
+                    "keywordCaseSensitive" -> d.copy(keywordCaseSensitive = v.toBoolean())
+                    "excludeKeywordAll" -> d.copy(excludeKeywordAll = v.toBoolean())
                     else -> d
                 }
             }

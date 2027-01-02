@@ -97,6 +97,11 @@ import java.util.TimeZone
  * @param excludeWeekdays 排除上传星期（v1.7.0，空 = 不排除）：北京时间星期（1=周一…7=周日）命中掩码的不要，支持 1,3,5 / 1-5 / 周一~周五；上传时间未知不过滤
  * @param excludeNameLetter 排除文件名含英文字母（v1.7.0）：去掉扩展名后的名字主体含 A-Z/a-z（含全角字母）就排除；和 nameHasLetter 互斥
  * @param autoExportHtmlReport 任务结束后自动导出 HTML 报告（v1.7.0）：下载/重试完成且未取消、有命中时写 扫描报告_时间.html 到保存根目录
+ * @param strictExtMatch 后缀严格模式（v1.7.3）：开 = 自定义后缀 / 排除后缀只按「扩展名完全相等」匹配（不再匹配文件名结尾 / 基名结尾）；
+ *   例如只填 pdf 时开启后只命中 xx.pdf，不会误命中 mypdf.txt / word文档
+ * @param keywordCaseSensitive 关键词大小写敏感（v1.7.3）：开 = 自定义名称关键词和排除词区分大小写（包含/开头/结尾/精确/通配符都按原大小写）；
+ *   默认关（忽略大小写，和旧版一致）
+ * @param excludeKeywordAll 排除词全部命中才排除（v1.7.3）：开 = 多个排除词必须全部命中才排除（默认任意一个命中就排除）
  */
 data class ScanConfig(
     val groupCode: Long = 0,
@@ -210,6 +215,13 @@ data class ScanConfig(
     /** 排除文件名长度范围（按码点，含边界；只填一边时另一边不限；0/空 = 不排除）。 */
     val excludeMinNameLen: Int = 0,
     val excludeMaxNameLen: Int = 0,
+    // ---- v1.7.3 新增 ----
+    /** 后缀严格模式：自定义后缀 / 排除后缀只按扩展名完全相等匹配（不再匹配文件名结尾 / 基名结尾）。 */
+    val strictExtMatch: Boolean = false,
+    /** 关键词大小写敏感：自定义名称关键词和排除词都区分大小写（默认 false = 忽略大小写）。 */
+    val keywordCaseSensitive: Boolean = false,
+    /** 排除词全部命中才排除：true = 排除词 AND，false = 任意一个命中就排除。 */
+    val excludeKeywordAll: Boolean = false,
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
@@ -267,6 +279,10 @@ data class ScanConfig(
     private fun tokensOf(raw: String): List<String> =
         splitTokens(if (nfkc) Normalizer.normalize(raw, Normalizer.Form.NFKC) else raw)
 
+    /** v1.7.3：拆分关键词词条但保留原大小写（关键词大小写敏感时用）；nfkc 开启时同样先整串 NFKC 归一化。 */
+    private fun tokensOfRaw(raw: String): List<String> =
+        splitTokensRaw(if (nfkc) Normalizer.normalize(raw, Normalizer.Form.NFKC) else raw)
+
     /** 跳过目录关键词拆分后的词列表（小写）。 */
     fun pruneTokens(): List<String> = tokensOf(pruneKeywords)
 
@@ -286,16 +302,26 @@ data class ScanConfig(
      * 单个关键词是否命中：wildcard 开启时支持 * / ? 通配符（v1.1.0）；
      * 否则按 keywordMode 走 包含 / 开头 / 结尾 / 完全相等（v1.3.4），对自定义名称和排除词都生效。
      */
-    private fun tokenHit(nameLower: String, token: String, baseOnly: Boolean = false): Boolean {
-        if (wildcard) return Wildcard.matches(nameLower, token)
+    private fun tokenHit(name: String, token: String, baseOnly: Boolean = false, caseSensitive: Boolean = false): Boolean {
+        // v1.7.3：大小写敏感时按原大小写匹配（通配符也区分大小写）；默认忽略大小写保持旧行为
+        if (wildcard) return Wildcard.matches(name, token, ignoreCase = !caseSensitive)
+        if (caseSensitive) {
+            return when (matchMode) {
+                NameMatchMode.CONTAINS -> name.contains(token)
+                NameMatchMode.PREFIX -> name.startsWith(token)
+                NameMatchMode.SUFFIX -> name.endsWith(token) ||
+                    (!baseOnly && name.substringBeforeLast('.', name).endsWith(token))
+                NameMatchMode.EXACT -> name == token
+            }
+        }
         return when (matchMode) {
-            NameMatchMode.CONTAINS -> nameLower.contains(token)
-            NameMatchMode.PREFIX -> nameLower.startsWith(token)
+            NameMatchMode.CONTAINS -> name.contains(token)
+            NameMatchMode.PREFIX -> name.startsWith(token)
             // 结尾：整个文件名以它结尾，或去掉扩展名后的文件名以它结尾（如「答案」能命中「数学答案.pdf」）；
             // v1.4.8 勾了「只匹配文件名主体」时传进来的已经是去掉扩展名的主体，直接 endsWith
-            NameMatchMode.SUFFIX -> nameLower.endsWith(token) ||
-                (!baseOnly && nameLower.substringBeforeLast('.', nameLower).endsWith(token))
-            NameMatchMode.EXACT -> nameLower == token
+            NameMatchMode.SUFFIX -> name.endsWith(token) ||
+                (!baseOnly && name.substringBeforeLast('.', name).endsWith(token))
+            NameMatchMode.EXACT -> name == token
         }
     }
 
@@ -366,7 +392,15 @@ data class ScanConfig(
         val category = FileClassifier.categoryOf(lower)
 
         // 1) 排除后缀：后缀 / 去掉扩展名后的名字结尾 / 扩展名命中任意一个 → 直接排除
-        if (excludeExts.isNotEmpty() && excludeExts.any { token -> matchesSuffix(lower, ext, extToken(token)) }) return false
+        // v1.7.3：strictExtMatch 开启时只按扩展名完全相等匹配（排除空白后缀仍由 excludeNoExt 单独控制）
+        if (excludeExts.isNotEmpty()) {
+            val hit = if (strictExtMatch) {
+                ext.isNotEmpty() && excludeExts.any { token -> ext == extToken(token) }
+            } else {
+                excludeExts.any { token -> matchesSuffix(lower, ext, extToken(token)) }
+            }
+            if (hit) return false
+        }
         // 1a) v1.4.2：排除空白后缀（只要带扩展名的文件）
         if (excludeNoExt && ext.isEmpty()) return false
 
@@ -442,24 +476,36 @@ data class ScanConfig(
 
         // 2) 类型：大类勾选 ∪ 自定义后缀 ∪ 空白后缀；三者都没填 = 不限类型（只靠名称/大小/时间过滤）
         val noTypeFilter = types.isEmpty() && customExts.isEmpty() && !noExt
-        val suffixHit = (noExt && ext.isEmpty()) || customExts.any { token -> matchesSuffix(lower, ext, extToken(token)) }
+        // v1.7.3：strictExtMatch 开启时自定义后缀也只按扩展名完全相等匹配（空白后缀按上面的 noExt 单独算）
+        val suffixHit = (noExt && ext.isEmpty()) || customExts.any { token ->
+            val t = extToken(token)
+            if (strictExtMatch) ext.isNotEmpty() && ext == t else matchesSuffix(lower, ext, t)
+        }
         val typeOk = noTypeFilter || category in types || suffixHit
         if (!typeOk) return false
 
         // 3) 自定义名称：多个关键词，默认命中任意一个即可；keywordAll 开启时要求全部命中（v1.1.0）
         //    wildcard 开启时带 * / ? 的词按通配符匹配（v1.1.0）
         //    v1.4.8：keywordBaseNameOnly 勾上后，关键词和排除词都只匹配去掉扩展名后的名字主体
-        val kwTarget = if (keywordBaseNameOnly) baseNameWithoutExt(lower) else lower
-        val kw = keywordTokens()
+        //    v1.7.3：keywordCaseSensitive 开启时自定义名称和排除词都按原大小写匹配
+        val kwCase = keywordCaseSensitive
+        val kwName = if (kwCase) rawNorm else lower
+        val kwTarget = if (keywordBaseNameOnly) baseNameWithoutExt(kwName) else kwName
+        val kw = if (kwCase) tokensOfRaw(keyword) else keywordTokens()
         if (kw.isNotEmpty()) {
-            val ok = if (keywordAll) kw.all { tokenHit(kwTarget, it, keywordBaseNameOnly) }
-            else kw.any { tokenHit(kwTarget, it, keywordBaseNameOnly) }
+            val ok = if (keywordAll) kw.all { tokenHit(kwTarget, it, keywordBaseNameOnly, kwCase) }
+            else kw.any { tokenHit(kwTarget, it, keywordBaseNameOnly, kwCase) }
             if (!ok) return false
         }
 
-        // 4) 排除词：命中任意一个就排除（wildcard 开启时同样支持 * / ?）
-        val ex = excludeTokens()
-        if (ex.any { tokenHit(kwTarget, it, keywordBaseNameOnly) }) return false
+        // 4) 排除词：默认命中任意一个就排除（wildcard 开启时同样支持 * / ?）
+        //    v1.7.3：excludeKeywordAll 开启时要求全部排除词都命中才排除；大小写规则同自定义名称
+        val ex = if (kwCase) tokensOfRaw(excludeKeyword) else excludeTokens()
+        if (ex.isNotEmpty()) {
+            val exHit = if (excludeKeywordAll) ex.all { tokenHit(kwTarget, it, keywordBaseNameOnly, kwCase) }
+            else ex.any { tokenHit(kwTarget, it, keywordBaseNameOnly, kwCase) }
+            if (exHit) return false
+        }
 
         // 5) 路径关键词：所在文件夹路径包含任意一个词（根目录 "" 不算命中）
         val pk = tokensOf(pathKeyword)
@@ -786,6 +832,16 @@ data class ScanConfig(
             if (raw.isNullOrBlank()) return emptyList()
             return raw.lowercase(Locale.ROOT)
                 // v1.4.1 修复：全角空格 U+3000 也当分隔符（之前「ＡＢＣ　ＤＥＦ」整串被当成一个词）
+                .split(' ', '\t', '\n', '\r', ',', '，', '、', ';', '；', '\u3000')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+        }
+
+        /** v1.7.3：和 [splitTokens] 同样的分隔符/去空白/去重规则，但保留原大小写（关键词大小写敏感用）。 */
+        fun splitTokensRaw(raw: String?): List<String> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return raw
                 .split(' ', '\t', '\n', '\r', ',', '，', '、', ';', '；', '\u3000')
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }

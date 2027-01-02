@@ -1,5 +1,6 @@
 package io.github.qqfilegrabber.core
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,7 +14,7 @@ class PreviewSortTest {
 
     @Test
     fun options_andKeyFallback() {
-        assertEquals(10, PreviewSort.OPTIONS.size)
+        assertEquals(13, PreviewSort.OPTIONS.size) // v1.7.3 新增按扩展名/按文件夹/按群聊
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey(null).key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("").key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("bogus").key)
@@ -194,4 +195,78 @@ class PreviewSortTest {
         // 不改原列表
         assertEquals(listOf("b.pdf", "a.pdf", "new.pdf", "old.pdf", "unknown.bin"), list.map { it.name })
     }
+
+    // ---------- v1.7.3：按扩展名 / 按文件夹 / 按群聊 ----------
+
+    @Test
+    fun v173_optionsAndSortByExtensionFolderGroup_withTieBreakers() {
+        assertEquals(13, PreviewSort.OPTIONS.size)
+        assertEquals(PreviewSort.EXT_ASC, PreviewSort.fromKey(" EXT_ASC ").key)
+        assertEquals("按扩展名", PreviewSort.fromKey("ext_asc").label)
+        assertEquals(PreviewSort.PATH_ASC, PreviewSort.fromKey("PATH_ASC").key)
+        assertEquals("按文件夹", PreviewSort.fromKey("path_asc").label)
+        assertEquals(PreviewSort.GROUP_ASC, PreviewSort.fromKey("GROUP_ASC").key)
+        assertEquals("按群聊", PreviewSort.fromKey("group_asc").label)
+
+        fun e(id: String, name: String, folder: String, groupName: String, groupCode: Long, size: Long = 10) = MatchEntry(
+            fileId = id, name = name, folderPath = folder, category = FileCategory.OTHER,
+            size = size, busId = 102, groupName = groupName, groupCode = groupCode,
+        )
+        val list = listOf(
+            e("1", "z.pdf", "/b", "Beta", 200),
+            e("2", "m.txt", "", "Alpha", 100),
+            e("3", "a", "/b", "Beta", 200),
+            e("4", "c.pdf", "/c", "", 300),
+            e("5", "d.docx", "/a", "Alpha", 100),
+            e("6", "b.pdf", "/a", "Beta", 200),
+        )
+        // 按扩展名：docx → pdf（名字升序 b/c/z）→ txt → 无后缀排最后
+        assertEquals(
+            listOf("d.docx", "b.pdf", "c.pdf", "z.pdf", "m.txt", "a"),
+            PreviewSort.sort(list, PreviewSort.EXT_ASC).map { it.name },
+        )
+        // 按文件夹：根目录 "" 排最前；/a 里按名字 b.pdf < d.docx；/b 里 a < z.pdf；/c 最后
+        assertEquals(
+            listOf("m.txt", "b.pdf", "d.docx", "a", "z.pdf", "c.pdf"),
+            PreviewSort.sort(list, PreviewSort.PATH_ASC).map { it.name },
+        )
+        // 按群聊：Alpha 100（d.docx、m.txt）→ Beta 200（a、b.pdf、z.pdf）→ 空群名排最后（c.pdf）
+        assertEquals(
+            listOf("d.docx", "m.txt", "a", "b.pdf", "z.pdf", "c.pdf"),
+            PreviewSort.sort(list, PreviewSort.GROUP_ASC).map { it.name },
+        )
+        // 同扩展名 / 同文件夹 / 同群聊且同名时按大小升序
+        assertArrayEquals(longArrayOf(2L, 9L), PreviewSort.sort(listOf(e("x1", "x.pdf", "/a", "G", 1, 9), e("x2", "x.pdf", "/a", "G", 1, 2)), PreviewSort.EXT_ASC).map { it.size }.toLongArray())
+        assertArrayEquals(longArrayOf(1L, 5L), PreviewSort.sort(listOf(e("x1", "x.pdf", "/a", "G", 1, 5), e("x2", "x.pdf", "/a", "G", 1, 1)), PreviewSort.PATH_ASC).map { it.size }.toLongArray())
+        assertArrayEquals(longArrayOf(3L, 8L), PreviewSort.sort(listOf(e("x1", "x.pdf", "/a", "G", 1, 8), e("x2", "x.pdf", "/a", "G", 1, 3)), PreviewSort.GROUP_ASC).map { it.size }.toLongArray())
+        // 不改原列表
+        assertEquals(listOf("z.pdf", "m.txt", "a", "c.pdf", "d.docx", "b.pdf"), list.map { it.name })
+    }
+
+    // ---------- v1.7.4：按扩展名排序支持 NFKC（全角点 / 全角后缀） ----------
+
+    @Test
+    fun v174_extAsc_nfkcFullwidthDotAndLetters() {
+        fun en(id: String, name: String) = MatchEntry(
+            fileId = id, name = name, folderPath = "", category = FileCategory.OTHER,
+            size = 10, busId = 102,
+        )
+        val list = listOf(en("1", "报告．ＰＤＦ"), en("2", "a.txt"), en("3", "b.pdf"), en("4", "README"))
+        // 关 NFKC：全角点识别不出扩展名，和 README 一样当无后缀排最后（按名字排序）
+        assertEquals(
+            listOf("b.pdf", "a.txt", "README", "报告．ＰＤＦ"),
+            PreviewSort.sort(list, PreviewSort.EXT_ASC).map { it.name },
+        )
+        // 开 NFKC：报告．ＰＤＦ 归一化成 报告.PDF → 扩展名 pdf，排在 b.pdf 后面（b < 报）、a.txt 前面
+        assertEquals(
+            listOf("b.pdf", "报告．ＰＤＦ", "a.txt", "README"),
+            PreviewSort.sort(list, PreviewSort.EXT_ASC, nfkc = true).map { it.name },
+        )
+        // 其他排序不受 nfkc 参数影响（默认参数兼容旧调用）
+        assertEquals(
+            PreviewSort.sort(list, PreviewSort.PATH_ASC).map { it.name },
+            PreviewSort.sort(list, PreviewSort.PATH_ASC, nfkc = true).map { it.name },
+        )
+    }
+
 }

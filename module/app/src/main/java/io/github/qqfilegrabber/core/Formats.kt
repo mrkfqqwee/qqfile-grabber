@@ -8,7 +8,7 @@ import java.util.Locale
 /** 小工具：大小/时间格式化、路径片段清洗。全部是纯 Kotlin，单元测试直接覆盖。 */
 object Formats {
     private val ILLEGAL = Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]")
-    private val TEMPLATE_TOKEN = Regex("\\{(群名|群号|分类|类型|扩展名|上传者|年月|日期|大小档|星期|下载次数|MD5前8|md5前8)\\}")
+    private val TEMPLATE_TOKEN = Regex("\\{(群名|群号|分类|类型|扩展名|上传者|年月|日期|年|月|日|时|大小档|星期|下载次数|MD5前8|md5前8)\\}")
 
     /**
      * v1.4.9 修复：按长度截断时不要从中间劈开 emoji 等代理对（UTF-16 两个 char），
@@ -103,6 +103,7 @@ object Formats {
      * - 按类型+上传者（v1.5.0）：<群名_群号>/<类型>/<上传者>（空上传者用「未知上传者」）
      * - 按年月+类型（v1.6.0）：<群名_群号>/<yyyy-MM>/<类型>（上传时间缺失用「未知时间」）
      * - 按上传者+年月（v1.7.0）：<群名_群号>/<上传者>/<yyyy-MM>（空上传者用「未知上传者」，上传时间缺失用「未知时间」）
+     * - 按扩展名+年月（v1.7.3）：<群名_群号>/<扩展名小写或 无后缀>/<yyyy-MM>（上传时间缺失用「未知时间」）
      * - 不分目录：<群名_群号>
      * - 自定义目录（v1.3.4）：<群名_群号>/<按 [dirTemplate] 展开的各级目录>，空模板/展开为空时退回「按类型」
      */
@@ -141,6 +142,10 @@ object Formats {
                 "$group/${monthOf(uploadTimeSec)}/${pathSegment(category.label, "其他")}"
             DirLayout.UPLOADER_MONTH ->
                 "$group/${pathSegment(uploader.ifBlank { "未知上传者" }, "未知上传者")}/${monthOf(uploadTimeSec)}"
+            DirLayout.EXT_MONTH -> {
+                val ext = FileClassifier.extensionOf(effName).lowercase(Locale.ROOT).ifEmpty { "无后缀" }
+                "$group/${pathSegment(ext, "无后缀")}/${monthOf(uploadTimeSec)}"
+            }
             DirLayout.FLAT -> group
             DirLayout.TEMPLATE -> relativeDirTemplate(
                 groupName, groupCode, category, uploader, uploadTimeSec, effName, sizeBytes, dirTemplate,
@@ -152,7 +157,8 @@ object Formats {
     /**
      * 自定义保存目录模板（v1.3.4）：群目录下的相对目录（不含「群名_群号」那一层）。
      * 支持的占位符（全角大括号 ｛｝ 也认）：{群名} {群号} {分类}（{类型} 同义）{扩展名} {上传者} {年月} {日期} {大小档}
-     * （v1.5.0 起新增 {星期} {下载次数} {MD5前8}）。
+     * （v1.5.0 起新增 {星期} {下载次数} {MD5前8}；v1.7.3 新增 {年} {月} {日} {时}，其中 {月} {日} {时} 为两位补零，
+     * {时} 按北京时间 UTC+8 0~23 点；时间缺失统一为「未知时间」）。
      * 模板可以用 / 或 \ 分成多级目录；每一级都会清洗非法字符并丢掉空段 / . / ..，防止跳出保存目录。
      * 模板为空、或清洗后一级目录都不剩时，退回按类型目录（和默认行为一致）。
      */
@@ -185,6 +191,11 @@ object Formats {
                 "上传者" -> pathSegment(uploader.ifBlank { "未知上传者" }, "未知上传者")
                 "年月" -> pathSegment(monthOf(uploadTimeSec), "未知时间")
                 "日期" -> pathSegment(dateOf(uploadTimeSec), "未知时间")
+                // v1.7.3：时间拆分占位符（{月}/{日} 两位补零；{时} 北京时间两位补零）
+                "年" -> pathSegment(yearOf(uploadTimeSec), "未知时间")
+                "月" -> pathSegment(monthNumOf(uploadTimeSec), "未知时间")
+                "日" -> pathSegment(dayOf(uploadTimeSec), "未知时间")
+                "时" -> pathSegment(hourOf(uploadTimeSec), "未知时间")
                 "大小档" -> pathSegment(sizeBucket(sizeBytes), "其他")
                 "星期" -> pathSegment(weekdayOf(uploadTimeSec), "未知时间")
                 "下载次数" -> downloadTimes.coerceAtLeast(0).toString()
@@ -256,7 +267,7 @@ object Formats {
     }
 
     /** v1.4.0 保存文件名模板不认识的原样保留；v1.4.9 起匹配这 12 个占位符；v1.5.0 起再新增 {星期} {下载次数} {MD5前8}。 */
-    private val NAME_TEMPLATE_TOKEN = Regex("\\{(原名|基名|扩展名|群名|群号|上传者|日期|序号|分类|类型|年月|大小档|星期|下载次数|MD5前8|md5前8)\\}")
+    private val NAME_TEMPLATE_TOKEN = Regex("\\{(原名|基名|扩展名|群名|群号|上传者|日期|年|月|日|时|序号|分类|类型|年月|大小档|星期|下载次数|MD5前8|md5前8)\\}")
 
     /**
      * 保存文件名模板（v1.4.0）：按模板给保存的文件重新起名，一次正则替换（占位符替换出来的文字不会被二次展开）。
@@ -269,6 +280,7 @@ object Formats {
      * {MD5前8}（前 8 位小写；没有 MD5 = 无MD5）。
      * v1.7.2 修复：新增 [nfkc] 开关（和扫描的「全角转半角（NFKC）」保持一致）；开启时
      * {基名}/{扩展名} 按 NFKC 归一化后的名字提取，全角点「报告．ＰＤＦ」也能正确认出基名「报告」和扩展名「pdf」。
+     * v1.7.3 新增 {年} {月} {日} {时}（{月}/{日}/{时} 两位补零，{时} 北京时间 0~23 点；时间缺失为「未知时间」）。
      * 模板为空 / 替换后为空 → 原样返回 [originalName]；非法字符与长度由调用方随后交给 [fileName] 清洗。
      */
     fun fileNameFromTemplate(
@@ -298,6 +310,11 @@ object Formats {
             "群号" to groupCode.coerceAtLeast(0L).toString(),
             "上传者" to uploader.trim().ifEmpty { "未知上传者" },
             "日期" to dateOf(uploadTimeSec),
+            // v1.7.3：时间拆分占位符
+            "年" to yearOf(uploadTimeSec),
+            "月" to monthNumOf(uploadTimeSec),
+            "日" to dayOf(uploadTimeSec),
+            "时" to hourOf(uploadTimeSec),
             "序号" to index.coerceAtLeast(1).toString(),
             "分类" to (category?.label ?: "其他"),
             "类型" to (category?.label ?: "其他"),
@@ -314,6 +331,30 @@ object Formats {
         // v1.4.1 修复：模板里手写了扩展名（如 {序号}_{基名}.pdf）时不再自动补一遍，避免变成 xxx.pdf.pdf
         val alreadyHasExt = ext.isNotEmpty() && resolved.trimEnd().endsWith(".$ext", ignoreCase = true)
         return if (!hasExtToken && ext.isNotEmpty() && !alreadyHasExt) "$resolved.$ext" else resolved
+    }
+
+    /** v1.7.3：上传时间 → 4 位年份（yyyy）；缺失/失败返回「未知时间」。 */
+    fun yearOf(uploadTimeSec: Long): String {
+        val d = dateOf(uploadTimeSec)
+        return if (d == "未知时间") d else d.take(4)
+    }
+
+    /** v1.7.3：上传时间 → 两位月份（01~12）；缺失/失败返回「未知时间」。 */
+    fun monthNumOf(uploadTimeSec: Long): String {
+        val d = dateOf(uploadTimeSec)
+        return if (d == "未知时间") d else d.substring(5, 7)
+    }
+
+    /** v1.7.3：上传时间 → 两位日期（01~31）；缺失/失败返回「未知时间」。 */
+    fun dayOf(uploadTimeSec: Long): String {
+        val d = dateOf(uploadTimeSec)
+        return if (d == "未知时间") d else d.substring(8, 10)
+    }
+
+    /** v1.7.3：上传时间 → 两位小时（00~23，按北京时间 UTC+8）；缺失/失败返回「未知时间」。 */
+    fun hourOf(uploadTimeSec: Long): String {
+        if (uploadTimeSec <= 0L) return "未知时间"
+        return runCatching { String.format(Locale.US, "%02d", ScanConfig.beijingHour(uploadTimeSec)) }.getOrDefault("未知时间")
     }
 
     /** 上传时间（秒）→ yyyy-MM；<=0 或无法格式化返回「未知时间」。 */

@@ -1366,4 +1366,106 @@ class ScanConfigTest {
         assertTrue(ScanConfig().matches(entry("abc"), now))
         assertTrue(ScanConfig(excludeMinNameLen = 0, excludeMaxNameLen = 0).matches(entry("abc"), now))
     }
+
+
+    // ---------- v1.7.3 新增：后缀严格模式 / 关键词大小写敏感 / 排除词全部命中 ----------
+
+    @Test
+    fun v173_strictExtMatch_customAndExclude_exactExtensionOnly() {
+        // 自定义后缀：严格模式只认扩展名完全相等，不再按文件名结尾 / 基名结尾泛匹配
+        val strict = ScanConfig(types = emptySet(), customExts = setOf("pdf"), strictExtMatch = true)
+        assertTrue(strict.matches(entry("a.pdf"), now))
+        assertTrue(strict.matches(entry("A.PDF"), now))
+        assertFalse(strict.matches(entry("mypdf.txt"), now))
+        assertFalse(strict.matches(entry("wordpdf"), now))
+        assertFalse(strict.matches(entry("a.pdf.bak"), now))
+        // 默认（关闭）保持旧泛匹配：mypdf.txt / wordpdf 都因名字以 pdf 结尾而命中
+        val loose = ScanConfig(types = emptySet(), customExts = setOf("pdf"))
+        assertTrue(loose.matches(entry("mypdf.txt"), now))
+        assertTrue(loose.matches(entry("wordpdf"), now))
+        // 空白后缀独立：严格模式下 noExt 仍然能搜没有扩展名的文件
+        val strictNoExt = ScanConfig(types = emptySet(), customExts = setOf("pdf"), noExt = true, strictExtMatch = true)
+        assertTrue(strictNoExt.matches(entry("README"), now))
+        assertTrue(strictNoExt.matches(entry("a.pdf"), now))
+        assertFalse(strictNoExt.matches(entry("mypdf.txt"), now))
+        // 排除后缀同样严格：只排扩展名恰好等于 pdf 的，误伤消失
+        val exStrict = ScanConfig(excludeExts = setOf("pdf"), strictExtMatch = true)
+        assertFalse(exStrict.matches(entry("a.pdf"), now))
+        assertFalse(exStrict.matches(entry("A.PDF"), now))
+        assertTrue(exStrict.matches(entry("mypdf.txt"), now))
+        assertTrue(exStrict.matches(entry("wordpdf"), now))
+        // 默认（关闭）排除仍会把 mypdf.txt 一起排掉
+        assertFalse(ScanConfig(excludeExts = setOf("pdf")).matches(entry("mypdf.txt"), now))
+        // NFKC + 严格模式：全角点/全角字母先归一，报告．ＰＤＦ 能按 pdf 命中；关闭 NFKC 则认不出全角点
+        val nfkcStrict = ScanConfig(types = emptySet(), customExts = setOf("pdf"), strictExtMatch = true, nfkc = true)
+        assertTrue(nfkcStrict.matches(entry("报告．ＰＤＦ"), now))
+        assertFalse(strict.matches(entry("报告．ＰＤＦ"), now))
+    }
+
+    @Test
+    fun v173_keywordCaseSensitive_keywordExcludeWildcardAndModes() {
+        // 关键词：开启大小写敏感后只命中大小写完全一致的词
+        val cs = ScanConfig(keyword = "Lab", keywordCaseSensitive = true)
+        assertTrue(cs.matches(entry("Lab_report.pdf"), now))
+        assertFalse(cs.matches(entry("lab_report.pdf"), now))
+        assertFalse(cs.matches(entry("LAB_REPORT.pdf"), now))
+        // 默认（关闭）忽略大小写
+        assertTrue(ScanConfig(keyword = "Lab").matches(entry("lab_report.pdf"), now))
+        // 通配符也区分大小写
+        val wild = ScanConfig(keyword = "*.PDF", wildcard = true, keywordCaseSensitive = true)
+        assertTrue(wild.matches(entry("a.PDF"), now))
+        assertFalse(wild.matches(entry("a.pdf"), now))
+        assertTrue(ScanConfig(keyword = "*.PDF", wildcard = true).matches(entry("a.pdf"), now))
+        // 排除词同样受这个开关影响
+        val exCs = ScanConfig(excludeKeyword = "Tmp", keywordCaseSensitive = true)
+        assertFalse(exCs.matches(entry("Tmp_x.pdf"), now))
+        assertTrue(exCs.matches(entry("tmp_x.pdf"), now))
+        assertFalse(ScanConfig(excludeKeyword = "Tmp").matches(entry("tmp_x.pdf"), now))
+        // 开头 / 结尾 / 完全相等 三种模式在大小写敏感下都按原大小写判断
+        val prefix = ScanConfig(keyword = "Lab", keywordMode = "prefix", keywordCaseSensitive = true)
+        assertTrue(prefix.matches(entry("Lab1.pdf"), now))
+        assertFalse(prefix.matches(entry("lab1.pdf"), now))
+        val suffix = ScanConfig(keyword = "Report", keywordMode = "suffix", keywordCaseSensitive = true)
+        assertTrue(suffix.matches(entry("xReport.pdf"), now))
+        assertFalse(suffix.matches(entry("xreport.pdf"), now))
+        val exact = ScanConfig(keyword = "Lab", keywordMode = "exact", keywordCaseSensitive = true)
+        assertTrue(exact.matches(entry("Lab"), now))
+        assertFalse(exact.matches(entry("lab"), now))
+        assertTrue(ScanConfig(keyword = "Lab", keywordMode = "exact").matches(entry("lab"), now))
+        // NFKC + 大小写敏感：全角 Ａ 归一成 A，和半角 a 仍因大小写不同不命中
+        val fw = ScanConfig(keyword = "Ａ", keywordCaseSensitive = true, nfkc = true)
+        assertTrue(fw.matches(entry("Ａ.pdf"), now))
+        assertTrue(fw.matches(entry("A.pdf"), now))
+        assertFalse(fw.matches(entry("a.pdf"), now))
+        // 分词保留大小写、去重区分大小写；普通分词接口仍保持小写
+        assertEquals(listOf("Lab", "lab", "A"), ScanConfig.splitTokensRaw(" Lab, lab  A "))
+        assertEquals(listOf("lab", "a"), ScanConfig.splitTokens(" Lab, lab  A "))
+    }
+
+    @Test
+    fun v173_excludeKeywordAll_requiresAllTokens_andCombines() {
+        // 开启全部命中：只含「旧版」或只含「备份」都不排除，同时含两个才排除
+        val all = ScanConfig(excludeKeyword = "旧版 备份", excludeKeywordAll = true)
+        assertTrue(all.matches(entry("旧版讲义.pdf"), now))
+        assertTrue(all.matches(entry("备份资料.pdf"), now))
+        assertFalse(all.matches(entry("旧版备份.pdf"), now))
+        assertFalse(all.matches(entry("旧版和备份.zip"), now))
+        // 默认（关闭）任意一个排除词命中就排除
+        val any = ScanConfig(excludeKeyword = "旧版 备份")
+        assertFalse(any.matches(entry("旧版讲义.pdf"), now))
+        assertFalse(any.matches(entry("备份资料.pdf"), now))
+        // 只有一个排除词时两种模式结果一致
+        assertFalse(ScanConfig(excludeKeyword = "旧版", excludeKeywordAll = true).matches(entry("旧版.pdf"), now))
+        assertTrue(ScanConfig(excludeKeyword = "旧版", excludeKeywordAll = true).matches(entry("新版.pdf"), now))
+        // 和大小写敏感叠加：两个词大小写都对上才排除
+        val csAll = ScanConfig(excludeKeyword = "Tmp Bak", excludeKeywordAll = true, keywordCaseSensitive = true)
+        assertTrue(csAll.matches(entry("Tmp_bak.pdf"), now))
+        assertFalse(csAll.matches(entry("Tmp_Bak.pdf"), now))
+        // 和 keywordAll 叠加：关键词全命中才进，排除词全命中才出
+        val combo = ScanConfig(keyword = "报告 期末", keywordAll = true, excludeKeyword = "旧 备份", excludeKeywordAll = true)
+        assertTrue(combo.matches(entry("期末报告.pdf"), now))
+        assertTrue(combo.matches(entry("期末报告_旧.pdf"), now))
+        assertFalse(combo.matches(entry("期末报告_旧备份.pdf"), now))
+        assertFalse(combo.matches(entry("期末报告.pdf").copy(name = "期末总结.pdf"), now))
+    }
 }

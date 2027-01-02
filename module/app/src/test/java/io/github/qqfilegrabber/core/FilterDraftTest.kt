@@ -576,4 +576,32 @@ class FilterDraftTest {
         assertEquals("abc", bad.excludeHourStart)
         assertEquals("-1", bad.excludeMinNameLen)
     }
+
+    // ---------- v1.7.3 新增 3 个字段 ----------
+
+    @Test
+    fun v173Fields_roundTrip_and_oldDraftDefaults() {
+        val d = FilterDraft(
+            strictExtMatch = true,
+            keywordCaseSensitive = true,
+            excludeKeywordAll = true,
+        )
+        val back = FilterDraft.decode(d.encode())
+        assertEquals(d, back)
+        assertTrue(back.strictExtMatch)
+        assertTrue(back.keywordCaseSensitive)
+        assertTrue(back.excludeKeywordAll)
+        // 老草稿没有 v1.7.3 的 key 时三个开关都回 false
+        val old = FilterDraft.decode("types=doc\nexcludeMaxNameLen=20\n")
+        assertFalse(old.strictExtMatch)
+        assertFalse(old.keywordCaseSensitive)
+        assertFalse(old.excludeKeywordAll)
+        // 非 true 的布尔值一律按 false
+        val bad = FilterDraft.decode("strictExtMatch=1\nkeywordCaseSensitive=yes\nexcludeKeywordAll=true\n")
+        assertFalse(bad.strictExtMatch)
+        assertFalse(bad.keywordCaseSensitive)
+        assertTrue(bad.excludeKeywordAll)
+    }
+
+
 }

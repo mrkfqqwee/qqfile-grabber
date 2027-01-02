@@ -12,6 +12,7 @@ package io.github.qqfilegrabber.core
  * - [TYPE_UPLOADER] 按类型 + 上传者两级目录（v1.5.0；<类型>/<上传者>）
  * - [MONTH_TYPE] 按年月 + 类型两级目录（v1.6.0；<yyyy-MM>/<类型>，上传时间缺失用「未知时间」）
  * - [UPLOADER_MONTH] 按上传者 + 年月两级目录（v1.7.0；<上传者>/<yyyy-MM>，空上传者用「未知上传者」、时间缺失用「未知时间」）
+ * - [EXT_MONTH] 按扩展名 + 年月两级目录（v1.7.3；<扩展名小写或 无后缀>/<yyyy-MM>，时间缺失用「未知时间」）
  * - [FLAT] 不分目录，全部直接放在群目录下
  * - [TEMPLATE] 自定义目录模板（v1.3.4；见 Formats.relativeDirTemplate，支持 {群名} {分类} {扩展名} {上传者} {年月} {日期} {大小档} 等占位符）
  */
@@ -26,6 +27,7 @@ enum class DirLayout(val key: String, val label: String) {
     TYPE_UPLOADER("type_uploader", "按类型+上传者"),
     MONTH_TYPE("month_type", "按年月+类型"),
     UPLOADER_MONTH("uploader_month", "按上传者+年月"),
+    EXT_MONTH("ext_month", "按扩展名+年月"),
     FLAT("flat", "不分目录"),
     TEMPLATE("template", "自定义目录");
 

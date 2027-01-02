@@ -1,5 +1,7 @@
 package io.github.qqfilegrabber.core
 
+import java.util.Locale
+
 /**
  * 关键词通配符匹配（v1.1.0）。
  *
@@ -26,12 +28,15 @@ object Wildcard {
     }
 
     /**
-     * 词 [token]（小写）是否命中文件名 [nameLower]（小写）。
+     * 词 [token] 是否命中文件名 [name]。
      * 带通配符 → 整名通配符匹配；不带通配符 → 包含匹配。
+     * v1.7.3：新增 [ignoreCase]（默认 true 保持旧行为）；开启「关键词大小写敏感」时传 false，按原大小写比较。
      */
-    fun matches(nameLower: String, token: String): Boolean {
+    fun matches(name: String, token: String, ignoreCase: Boolean = true): Boolean {
         if (token.isEmpty()) return false
-        if (!hasWildcard(token)) return nameLower.contains(token)
-        return toRegex(token).matches(nameLower)
+        val n = if (ignoreCase) name.lowercase(Locale.ROOT) else name
+        val t = if (ignoreCase) token.lowercase(Locale.ROOT) else token
+        if (!hasWildcard(t)) return n.contains(t)
+        return toRegex(t).matches(n)
     }
 }
