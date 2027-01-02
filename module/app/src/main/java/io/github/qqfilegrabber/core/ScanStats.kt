@@ -57,6 +57,12 @@ object ScanStats {
         matches.filter { !isDone(it) }
 
     /**
+     * 预览只看已下载（v1.7.0）：只保留本地已经有的命中，保持原顺序；和 onlyUndone 同一套 [isDone] 口径。
+     */
+    fun onlyDownloaded(matches: List<MatchEntry>, isDone: (MatchEntry) -> Boolean): List<MatchEntry> =
+        matches.filter { isDone(it) }
+
+    /**
      * 重复文件统计（v1.4.6）：和「只抓重复文件」同一套归组口径——
      * [byMd5] = false 按文件名（去首尾空白、忽略大小写）；= true 按 MD5（空 MD5 不参与）。
      * 只统计出现 ≥2 次的组；空列表/没有重复返回 (0, 0)。

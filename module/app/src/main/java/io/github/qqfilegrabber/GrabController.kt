@@ -31,6 +31,7 @@ import io.github.qqfilegrabber.core.PartCleaner
 import io.github.qqfilegrabber.core.ScanConfig
 import io.github.qqfilegrabber.core.ScanDelta
 import io.github.qqfilegrabber.core.ScanStats
+import io.github.qqfilegrabber.core.SizeStatsCsv
 import io.github.qqfilegrabber.core.SortMode
 import io.github.qqfilegrabber.core.SpaceGuard
 import io.github.qqfilegrabber.core.SummaryCsv
@@ -521,6 +522,7 @@ object GrabController {
         writeDownloadManifest(rawSink, tasks, snapshot.failures, cancelled, cfg, "清单", "下载清单已写入")
         autoExportFailuresIfNeeded(rawSink, snapshot.errors, snapshot.failed, cancelled, cfg)
         autoExportSummaryIfNeeded(rawSink, cancelled, cfg, effective)
+        autoExportHtmlIfNeeded(rawSink, cancelled, cfg, effective)
         autoCleanPartsIfNeeded(rawSink, cfg)
         GrabLog.i("下载结束：完成 ${snapshot.done}，跳过 ${snapshot.skipped}，失败 ${snapshot.failed}")
     }
@@ -861,6 +863,24 @@ object GrabController {
     }
 
     /**
+     * 导出按文件大小档统计 CSV（v1.7.0）：按 小于1MB / 1-10MB / 10-100MB / 100MB以上 四档汇总，
+     * 写到 保存根目录/按大小档统计_时间.csv；没有命中或写盘失败返回 null。
+     */
+    fun exportSizeStatsCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = SizeStatsCsv.rows(list)
+            val path = sink.writeText("按大小档统计_$ts.csv", SizeStatsCsv.build(list))
+            if (path != null) GrabLog.i("按大小档统计已导出：$path（${rows.size} 档 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
      * 导出上传者×分类交叉统计 CSV（v1.5.0）：把当前命中按上传者和文件分类汇总写到 保存根目录/上传者分类统计_时间.csv；
      * 没有命中或写盘失败返回 null。
      */
@@ -936,6 +956,31 @@ object GrabController {
             }
         } catch (t: Throwable) {
             GrabLog.w("总清单自动导出异常：${t.javaClass.simpleName}: ${t.message}")
+        }
+    }
+
+    /**
+     * v1.7.0：任务结束自动导出 HTML 报告——下载/重试完成且未取消、有命中且勾了「自动导出 HTML 报告」时，
+     * 写一份 扫描报告_时间.html 到保存根目录（和手动「导出 HTML 报告」同一套 HtmlReport，多群合并一份）。
+     */
+    private fun autoExportHtmlIfNeeded(
+        sink: AndroidFileSink,
+        cancelled: Boolean,
+        cfg: ScanConfig,
+        list: List<MatchEntry>,
+    ) {
+        if (!cfg.autoExportHtmlReport || cancelled) return
+        if (list.isEmpty()) return
+        try {
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val path = sink.writeText("扫描报告_$ts.html", HtmlReport.build(list, System.currentTimeMillis() / 1000L))
+            if (path != null) {
+                GrabLog.i("HTML 报告已自动导出：$path（${list.size} 个文件）")
+            } else {
+                GrabLog.w("HTML 报告自动导出失败：写文件返回空")
+            }
+        } catch (t: Throwable) {
+            GrabLog.w("HTML 报告自动导出异常：${t.javaClass.simpleName}: ${t.message}")
         }
     }
 
@@ -1077,7 +1122,9 @@ object GrabController {
             // v1.1.1：重试也写一份清单（清单_重试_时间.csv），把失败/已取消/已完成的最新状态记下来
             writeDownloadManifest(rawSink, tasks, snapshot.failures, cancelled, cfg, "清单_重试", "重试清单已写入")
             autoExportFailuresIfNeeded(rawSink, snapshot.errors, snapshot.failed, cancelled, cfg)
-            autoExportSummaryIfNeeded(rawSink, cancelled, cfg, SummaryCsv.retryMatches(lastGrabMatches, tasks))
+            val summaryList = SummaryCsv.retryMatches(lastGrabMatches, tasks)
+            autoExportSummaryIfNeeded(rawSink, cancelled, cfg, summaryList)
+            autoExportHtmlIfNeeded(rawSink, cancelled, cfg, summaryList)
             autoCleanPartsIfNeeded(rawSink, cfg)
             GrabLog.i("重试结束：完成 ${snapshot.done}，跳过 ${snapshot.skipped}，失败 ${snapshot.failed}")
         } catch (t: Throwable) {

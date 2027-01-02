@@ -511,4 +511,37 @@ class FilterDraftTest {
         assertFalse(bad.autoExportSummary)
         assertEquals("旧版", bad.excludePathRegex)
     }
+
+
+    // ---------- v1.7.0 新增 5 个字段 ----------
+
+    @Test
+    fun v170Fields_roundTrip_and_oldDraftDefaults() {
+        val d = FilterDraft(
+            excludeYears = "2023,2024",
+            excludeMonths = "7-8",
+            excludeWeekdays = "周六~周日",
+            excludeNameLetter = true,
+            autoExportHtmlReport = true,
+        )
+        val back = FilterDraft.decode(d.encode())
+        assertEquals(d, back)
+        assertEquals("2023,2024", back.excludeYears)
+        assertEquals("7-8", back.excludeMonths)
+        assertEquals("周六~周日", back.excludeWeekdays)
+        assertTrue(back.excludeNameLetter)
+        assertTrue(back.autoExportHtmlReport)
+        // 老草稿没有 v1.7.0 的 key 时回默认值（空串 / false）
+        val old = FilterDraft.decode("types=doc\nautoExportSummary=true\n")
+        assertEquals("", old.excludeYears)
+        assertEquals("", old.excludeMonths)
+        assertEquals("", old.excludeWeekdays)
+        assertFalse(old.excludeNameLetter)
+        assertFalse(old.autoExportHtmlReport)
+        // 非法布尔值按 false；文本值原样保留
+        val bad = FilterDraft.decode("excludeNameLetter=yes\nautoExportHtmlReport=1\nexcludeYears=2024\n")
+        assertFalse(bad.excludeNameLetter)
+        assertFalse(bad.autoExportHtmlReport)
+        assertEquals("2024", bad.excludeYears)
+    }
 }

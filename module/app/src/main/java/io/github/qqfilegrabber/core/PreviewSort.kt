@@ -3,7 +3,7 @@ package io.github.qqfilegrabber.core
 import java.util.Locale
 
 /**
- * 命中预览排序（v1.5.0；v1.6.0 新增自然顺序）：
+ * 命中预览排序（v1.5.0；v1.6.0 新增自然顺序；v1.7.0 新增按上传者 / 下载最多）：
  * 只改「命中文件预览」列表的展示顺序，不改扫描结果和下载顺序。
  * 空 / 不认识的 key 一律按默认（扫描原顺序）。
  */
@@ -14,6 +14,8 @@ object PreviewSort {
     const val TIME_DESC = "time_desc"
     const val NAME_ASC = "name_asc"
     const val NATURAL_ASC = "natural_asc"
+    const val UPLOADER_ASC = "uploader_asc"
+    const val DOWNLOADS_DESC = "downloads_desc"
 
     data class Option(val key: String, val label: String)
 
@@ -24,6 +26,8 @@ object PreviewSort {
         Option(TIME_DESC, "新到旧"),
         Option(NAME_ASC, "按名字"),
         Option(NATURAL_ASC, "自然顺序"),
+        Option(UPLOADER_ASC, "按上传者"),
+        Option(DOWNLOADS_DESC, "下载最多"),
     )
 
     fun fromKey(raw: String?): Option {
@@ -56,6 +60,19 @@ object PreviewSort {
                 val c = JobPlanner.naturalCompare(a.name, b.name)
                 if (c != 0) c else a.size.compareTo(b.size)
             })
+            // v1.7.0：按上传者（忽略大小写升序；空上传者排最后，同上传者按名字忽略大小写、再按大小）
+            UPLOADER_ASC -> matches.sortedWith(
+                compareBy<MatchEntry> { if (it.uploader.isBlank()) 1 else 0 }
+                    .thenBy { it.uploader.lowercase(Locale.ROOT) }
+                    .thenBy { it.name.lowercase(Locale.ROOT) }
+                    .thenBy { it.size },
+            )
+            // v1.7.0：下载最多（群文件条目下载次数从多到少；同次数按名字忽略大小写、再按大小）
+            DOWNLOADS_DESC -> matches.sortedWith(
+                compareByDescending<MatchEntry> { it.downloadTimes }
+                    .thenBy { it.name.lowercase(Locale.ROOT) }
+                    .thenBy { it.size },
+            )
             else -> matches
         }
     }

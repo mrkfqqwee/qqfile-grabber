@@ -225,4 +225,27 @@ class ScanStatsTest {
         // 不改原列表
         assertEquals(listOf("zero.pdf", "a.pdf", "b.pdf", "c.pdf", "d.pdf", "c.pdf"), list.map { it.name })
     }
+
+
+    // ---------- v1.7.0：预览只看已下载 ----------
+
+    @Test
+    fun v170_onlyDownloaded_keepsDoneAndOriginalOrder() {
+        fun m(name: String) = MatchEntry(
+            fileId = "id-$name", name = name, folderPath = "", category = FileCategory.OTHER,
+            size = 1, busId = 102,
+        )
+        val list = listOf(m("a.pdf"), m("b.pdf"), m("c.pdf"))
+        val done = setOf("id-c.pdf", "id-a.pdf")
+        assertEquals(listOf("a.pdf", "c.pdf"), ScanStats.onlyDownloaded(list) { it.fileId in done }.map { it.name })
+        // 全部未下载 / 全部已下载 / 空列表
+        assertTrue(ScanStats.onlyDownloaded(list) { false }.isEmpty())
+        assertEquals(list, ScanStats.onlyDownloaded(list) { true })
+        assertTrue(ScanStats.onlyDownloaded(emptyList()) { true }.isEmpty())
+        // 和 onlyUndone 互补，合起来就是原列表
+        val undone = ScanStats.onlyUndone(list) { it.fileId in done }
+        assertEquals(listOf("a.pdf", "c.pdf", "b.pdf"), (ScanStats.onlyDownloaded(list) { it.fileId in done } + undone).map { it.name })
+        // 不改原列表
+        assertEquals(listOf("a.pdf", "b.pdf", "c.pdf"), list.map { it.name })
+    }
 }

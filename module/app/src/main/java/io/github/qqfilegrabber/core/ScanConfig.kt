@@ -92,6 +92,11 @@ import java.util.TimeZone
  * @param uploadMonths 上传月份（v1.6.0，空 = 不限）：北京时间月份 1~12，支持 1,3,12 / 1-6（全角/区间符号也认）；上传时间未知不过滤
  * @param onlyUnknownTime 只抓上传时间未知的文件（v1.6.0）：uploadTimeSec <= 0 的才算命中；和 skipUnknownTime 同时开时没有文件能命中
  * @param autoExportSummary 任务结束后自动导出合并总清单 CSV（v1.6.0）：下载/重试完成且未取消、有命中时写 总清单_时间.csv 到保存根目录
+ * @param excludeYears 排除上传年份（v1.7.0，空 = 不排除）：北京时间年份命中集合的不要，支持多选/区间/全角；上传时间未知不过滤
+ * @param excludeMonths 排除上传月份（v1.7.0，空 = 不排除）：北京时间月份 1~12 命中集合的不要，支持多选/区间/全角；上传时间未知不过滤
+ * @param excludeWeekdays 排除上传星期（v1.7.0，空 = 不排除）：北京时间星期（1=周一…7=周日）命中掩码的不要，支持 1,3,5 / 1-5 / 周一~周五；上传时间未知不过滤
+ * @param excludeNameLetter 排除文件名含英文字母（v1.7.0）：去掉扩展名后的名字主体含 A-Z/a-z（含全角字母）就排除；和 nameHasLetter 互斥
+ * @param autoExportHtmlReport 任务结束后自动导出 HTML 报告（v1.7.0）：下载/重试完成且未取消、有命中时写 扫描报告_时间.html 到保存根目录
  */
 data class ScanConfig(
     val groupCode: Long = 0,
@@ -189,6 +194,12 @@ data class ScanConfig(
     val uploadMonths: String = "",
     val onlyUnknownTime: Boolean = false,
     val autoExportSummary: Boolean = false,
+    // ---- v1.7.0 新增 ----
+    val excludeYears: String = "",
+    val excludeMonths: String = "",
+    val excludeWeekdays: String = "",
+    val excludeNameLetter: Boolean = false,
+    val autoExportHtmlReport: Boolean = false,
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
@@ -225,6 +236,10 @@ data class ScanConfig(
         else runCatching { Regex(uploaderRegex, RegexOption.IGNORE_CASE) }.getOrNull()
     }
     private val uploadMonthSet: Set<Int> by lazy { parseMonthSet(uploadMonths) }
+    // v1.7.0：排除上传年份 / 月份 / 星期（和包含项同一套解析口径）
+    private val excludeYearSet: Set<Int> by lazy { parseYearSet(excludeYears) }
+    private val excludeMonthSet: Set<Int> by lazy { parseMonthSet(excludeMonths) }
+    private val excludeWeekdayMask: Int by lazy { parseWeekdayMask(excludeWeekdays) }
 
     /** 归一化（v1.4.0）：nfkc 开启时先全角转半角，再转小写；关闭时只转小写（行为和以前一致）。 */
     private fun norm(s: String): String {
@@ -329,6 +344,8 @@ data class ScanConfig(
         if (nameHasCjk && !containsCjk(lower)) return false
         // v1.4.6：文件名内容筛选扩展（只抓含英文字母 / 排除含中文 / 排除含数字）
         if (nameHasLetter && !containsLatinLetter(baseNameWithoutExt(lower))) return false
+        // v1.7.0：排除文件名含英文字母（和 nameHasLetter 互斥；按去掉扩展名后的名字主体判断）
+        if (excludeNameLetter && containsLatinLetter(baseNameWithoutExt(lower))) return false
         if (excludeNameCjk && containsCjk(lower)) return false
         if (excludeNameDigit && baseNameWithoutExt(lower).any { it.isDigit() }) return false
         if (skipRootFiles && folderPath.isBlank()) return false
@@ -469,15 +486,31 @@ data class ScanConfig(
             val wd = beijingWeekday(entry.uploadTimeSec)
             if ((wdMask and (1 shl (wd - 1))) == 0) return false
         }
+        // v1.7.0：排除上传星期（命中排除掩码就排除；上传时间未知不过滤）
+        val exWdMask = excludeWeekdayMask
+        if (exWdMask != 0 && entry.uploadTimeSec > 0L) {
+            val wd = beijingWeekday(entry.uploadTimeSec)
+            if ((exWdMask and (1 shl (wd - 1))) != 0) return false
+        }
         // 5h) v1.5.0 上传年份：按北京时间年份过滤（支持多选/区间）；上传时间未知不过滤
         val years = uploadYearSet
         if (years.isNotEmpty() && entry.uploadTimeSec > 0L) {
             if (beijingYear(entry.uploadTimeSec) !in years) return false
         }
+        // v1.7.0：排除上传年份（命中排除年份就排除；上传时间未知不过滤）
+        val exYears = excludeYearSet
+        if (exYears.isNotEmpty() && entry.uploadTimeSec > 0L) {
+            if (beijingYear(entry.uploadTimeSec) in exYears) return false
+        }
         // 5i) v1.6.0 上传月份：按北京时间月份过滤（1~12，支持多选/区间）；上传时间未知不过滤
         val months = uploadMonthSet
         if (months.isNotEmpty() && entry.uploadTimeSec > 0L) {
             if (beijingMonth(entry.uploadTimeSec) !in months) return false
+        }
+        // v1.7.0：排除上传月份（命中排除月份就排除；上传时间未知不过滤）
+        val exMonths = excludeMonthSet
+        if (exMonths.isNotEmpty() && entry.uploadTimeSec > 0L) {
+            if (beijingMonth(entry.uploadTimeSec) in exMonths) return false
         }
         return true
     }

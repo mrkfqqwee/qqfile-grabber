@@ -79,6 +79,7 @@ class MainActivity : Activity() {
         const val KEY_CHECKED_GROUPS = "checked_groups"
         const val KEY_VIBRATE_DONE = "vibrate_done"
         const val KEY_PREVIEW_UNDONE = "preview_only_undone"
+        const val KEY_PREVIEW_DOWNLOADED = "preview_only_downloaded"
         const val KEY_PREVIEW_SORT = "preview_sort_key"
         const val KEY_PREVIEW_LIMIT = "preview_limit"
     }
@@ -233,6 +234,13 @@ class MainActivity : Activity() {
     private lateinit var etUploadMonths: EditText
     private lateinit var cbOnlyUnknownTime: CheckBox
     private lateinit var cbAutoExportSummary: CheckBox
+    // ---- v1.7.0 新增控件 ----
+    private lateinit var etExcludeYears: EditText
+    private lateinit var etExcludeMonths: EditText
+    private lateinit var etExcludeWeekdays: EditText
+    private lateinit var cbExcludeNameLetter: CheckBox
+    private lateinit var cbAutoExportHtmlReport: CheckBox
+    private lateinit var cbPreviewDone: CheckBox
     private var previewLimit: Int = PreviewLimit.DEFAULT
     private val previewLimitButtons = LinkedHashMap<Int, Button>()
     private lateinit var filePrefixFavRow: LinearLayout
@@ -883,6 +891,9 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_secondary))
             setPadding(0, dp(2), 0, dp(2))
         })
+        // v1.7.0：排除上传星期（这些星期上传的不要；空 = 不排除）
+        val rowExcludeWeekday = row(c3)
+        etExcludeWeekdays = edit(rowExcludeWeekday, "排除上传星期（北京时间：如 6,7 或 周六~周日；这些天上传的不要；空 = 不排除）", InputType.TYPE_CLASS_TEXT)
         // v1.5.0：上传年份（北京时间；支持多选/区间；空 = 不限）
         val rowUploadYears = row(c3)
         etUploadYears = edit(rowUploadYears, "上传年份（北京时间：如 2024 或 2024,2026 或 2024-2027；空 = 不限）", InputType.TYPE_CLASS_TEXT)
@@ -892,6 +903,9 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_secondary))
             setPadding(0, dp(2), 0, dp(2))
         })
+        // v1.7.0：排除上传年份（这些年份上传的不要；空 = 不排除）
+        val rowExcludeYears = row(c3)
+        etExcludeYears = edit(rowExcludeYears, "排除上传年份（北京时间：如 2023 或 2023,2024 或 2020-2022；这些年份上传的不要；空 = 不排除）", InputType.TYPE_CLASS_TEXT)
         // v1.6.0：上传月份（北京时间 1~12；支持多选/区间；空 = 不限）
         val rowUploadMonths = row(c3)
         etUploadMonths = edit(rowUploadMonths, "上传月份（北京时间：1~12，如 1,3,12 或 1-6；空 = 不限）", InputType.TYPE_CLASS_TEXT)
@@ -901,6 +915,9 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_secondary))
             setPadding(0, dp(2), 0, dp(2))
         })
+        // v1.7.0：排除上传月份（这些月份上传的不要；空 = 不排除）
+        val rowExcludeMonths = row(c3)
+        etExcludeMonths = edit(rowExcludeMonths, "排除上传月份（北京时间：1~12，如 7,8 或 6-8；这些月份上传的不要；空 = 不排除）", InputType.TYPE_CLASS_TEXT)
         // v1.4.0：上传日期快捷档位（点一下自动填开始/结束日期；近7天/近30天含今天）
         for (chunk in QuickFilters.DATE_PRESETS.chunked(3)) {
             val r = row(c3)
@@ -1089,6 +1106,14 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c3.addView(cbExcludeNameDigit)
+        // v1.7.0：排除文件名含英文字母（按去掉扩展名后的名字主体判断；和「只抓文件名含英文字母」互斥）
+        cbExcludeNameLetter = CheckBox(this).apply {
+            text = "排除文件名含英文字母的（按去掉扩展名后的名字主体判断，A-Z / a-z、全角字母都算；如 lesson.pdf、Unit2 会被排除；和「只抓文件名含英文字母」互斥）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbExcludeNameLetter)
         // v1.4.7：自相矛盾的勾选对互斥——勾「只抓含中文/数字」自动取消对应的「排除含中文/数字」，反之亦然
         cbNameHasDigit.setOnCheckedChangeListener { _, checked ->
             if (applyingDraft) return@setOnCheckedChangeListener
@@ -1105,6 +1130,15 @@ class MainActivity : Activity() {
         cbExcludeNameCjk.setOnCheckedChangeListener { _, checked ->
             if (applyingDraft) return@setOnCheckedChangeListener
             if (checked && cbNameHasCjk.isChecked) cbNameHasCjk.isChecked = false
+        }
+        // v1.7.0：含英文字母 / 排除含英文字母 互斥
+        cbNameHasLetter.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbExcludeNameLetter.isChecked) cbExcludeNameLetter.isChecked = false
+        }
+        cbExcludeNameLetter.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbNameHasLetter.isChecked) cbNameHasLetter.isChecked = false
         }
         cbSkipRootFiles = CheckBox(this).apply {
             text = "排除根目录文件（只抓子文件夹里的，群文件根目录散落的文件不算命中）"
@@ -1388,6 +1422,14 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c4.addView(cbAutoExportSummary)
+        // v1.7.0：下载/重试完成后自动导出 HTML 报告
+        cbAutoExportHtmlReport = CheckBox(this).apply {
+            text = "下载/重试完成后自动导出 HTML 报告（存到保存根目录 扫描报告_时间.html；离线网页可搜索/排序；取消不导出）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c4.addView(cbAutoExportHtmlReport)
         // v1.4.2：任务结束后自动清理残留 .part 临时文件
         cbAutoCleanParts = CheckBox(this).apply {
             text = "任务结束后自动清理残留 .part 临时文件（下载/重试完成或取消后自动清，日志会记清理数量与释放空间）"
@@ -1499,6 +1541,10 @@ class MainActivity : Activity() {
         btnExportUploaderCategory.setOnClickListener { exportUploaderCategory() }
         val btnExportCategoryStats = button(rowTools10, "导出按类型统计 CSV", primary = false)
         btnExportCategoryStats.setOnClickListener { exportCategoryStats() }
+        // v1.7.0：导出按大小档统计 CSV
+        val rowTools11 = row(c4)
+        val btnExportSizeStats = button(rowTools11, "导出按大小档统计 CSV", primary = false)
+        btnExportSizeStats.setOnClickListener { exportSizeStats() }
 
         // ---- 5. 命中预览 ----
         val c5 = card(root, "5. 命中文件预览（条数可选 100/200/500/1000）")
@@ -1509,7 +1555,7 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) {
                 if (!::tvPreview.isInitialized || !connected || previewBaseKey.isEmpty() || lastState == "scanning") return
-                val key = previewLoadKey(previewBaseKey, cbPreviewUndone.isChecked)
+                val key = previewLoadKey(previewBaseKey, cbPreviewUndone.isChecked, cbPreviewDone.isChecked)
                 if (key != previewKey) loadPreview(key)
             }
         })
@@ -1534,7 +1580,7 @@ class MainActivity : Activity() {
                     appPrefs().edit().putString(KEY_PREVIEW_SORT, o.key).apply()
                     refreshPreviewSortButtons()
                     if (::tvPreview.isInitialized && connected && previewBaseKey.isNotEmpty() && lastState != "scanning") {
-                        val key = previewLoadKey(previewBaseKey, cbPreviewUndone.isChecked)
+                        val key = previewLoadKey(previewBaseKey, cbPreviewUndone.isChecked, cbPreviewDone.isChecked)
                         if (key != previewKey) loadPreview(key)
                     }
                 }
@@ -1560,7 +1606,7 @@ class MainActivity : Activity() {
                     appPrefs().edit().putString(KEY_PREVIEW_LIMIT, n.toString()).apply()
                     refreshPreviewLimitButtons()
                     if (::tvPreview.isInitialized && connected && previewBaseKey.isNotEmpty() && lastState != "scanning") {
-                        val key = previewLoadKey(previewBaseKey, cbPreviewUndone.isChecked)
+                        val key = previewLoadKey(previewBaseKey, cbPreviewUndone.isChecked, cbPreviewDone.isChecked)
                         if (key != previewKey) loadPreview(key)
                     }
                 }
@@ -1576,15 +1622,34 @@ class MainActivity : Activity() {
             isChecked = appPrefs().getBoolean(KEY_PREVIEW_UNDONE, false)
         }
         cbPreviewUndone.setOnCheckedChangeListener { _, checked ->
+            // v1.7.0：和「只看已下载」互斥
+            if (checked && ::cbPreviewDone.isInitialized && cbPreviewDone.isChecked) cbPreviewDone.isChecked = false
             appPrefs().edit().putBoolean(KEY_PREVIEW_UNDONE, checked).apply()
             // v1.3.3：下载进行中也能立刻切「只看还没下载」；用稳定的 baseKey 记住当前结果，
             // 下一次轮询不会因为临时 key 不同而重复请求；下载/重试结束由状态变化统一重拉
             if (::tvPreview.isInitialized && connected && previewBaseKey.isNotEmpty() && lastState != "scanning") {
-                val key = previewLoadKey(previewBaseKey, checked)
+                val done = if (::cbPreviewDone.isInitialized) cbPreviewDone.isChecked else false
+                val key = previewLoadKey(previewBaseKey, checked, done)
                 if (key != previewKey) loadPreview(key)
             }
         }
         c5.addView(cbPreviewUndone)
+        // v1.7.0：预览只看已下载的（只要本地已经有的文件；和「只看还没下载的」互斥）
+        cbPreviewDone = CheckBox(this).apply {
+            text = "预览只看已下载的（只要本地已有的文件，跳过还没下载的）"
+            textSize = 13f
+            setTextColor(getColor(R.color.text_primary))
+            isChecked = appPrefs().getBoolean(KEY_PREVIEW_DOWNLOADED, false)
+        }
+        cbPreviewDone.setOnCheckedChangeListener { _, checked ->
+            if (checked && cbPreviewUndone.isChecked) cbPreviewUndone.isChecked = false
+            appPrefs().edit().putBoolean(KEY_PREVIEW_DOWNLOADED, checked).apply()
+            if (::tvPreview.isInitialized && connected && previewBaseKey.isNotEmpty() && lastState != "scanning") {
+                val key = previewLoadKey(previewBaseKey, cbPreviewUndone.isChecked, checked)
+                if (key != previewKey) loadPreview(key)
+            }
+        }
+        c5.addView(cbPreviewDone)
         tvPreview = TextView(this).apply {
             text = "先点「扫描匹配文件」"
             textSize = 12.5f
@@ -1795,6 +1860,12 @@ class MainActivity : Activity() {
             uploadMonths = etUploadMonths.text.toString(),
             onlyUnknownTime = cbOnlyUnknownTime.isChecked,
             autoExportSummary = cbAutoExportSummary.isChecked,
+            // v1.7.0 新字段
+            excludeYears = etExcludeYears.text.toString(),
+            excludeMonths = etExcludeMonths.text.toString(),
+            excludeWeekdays = etExcludeWeekdays.text.toString(),
+            excludeNameLetter = cbExcludeNameLetter.isChecked,
+            autoExportHtmlReport = cbAutoExportHtmlReport.isChecked,
         )
     }
 
@@ -1909,6 +1980,12 @@ class MainActivity : Activity() {
         etUploadMonths.setText(d.uploadMonths)
         cbOnlyUnknownTime.isChecked = d.onlyUnknownTime
         cbAutoExportSummary.isChecked = d.autoExportSummary
+        // v1.7.0 新字段
+        etExcludeYears.setText(d.excludeYears)
+        etExcludeMonths.setText(d.excludeMonths)
+        etExcludeWeekdays.setText(d.excludeWeekdays)
+        cbExcludeNameLetter.isChecked = d.excludeNameLetter
+        cbAutoExportHtmlReport.isChecked = d.autoExportHtmlReport
         } finally {
             applyingDraft = false
         }
@@ -1917,6 +1994,7 @@ class MainActivity : Activity() {
         if (cbNoExt.isChecked && cbExcludeNoExt.isChecked) cbNoExt.isChecked = false
         if (cbNameHasCjk.isChecked && cbExcludeNameCjk.isChecked) cbNameHasCjk.isChecked = false
         if (cbNameHasDigit.isChecked && cbExcludeNameDigit.isChecked) cbNameHasDigit.isChecked = false
+        if (cbNameHasLetter.isChecked && cbExcludeNameLetter.isChecked) cbNameHasLetter.isChecked = false
         if (cbDuplicatesByMd5.isChecked && !cbDuplicatesOnly.isChecked) cbDuplicatesOnly.isChecked = true
         // v1.6.0：跳过时间未知 / 只抓时间未知互斥（老预设两者同时为 true 时优先跳过未知）
         if (cbSkipUnknownTime.isChecked && cbOnlyUnknownTime.isChecked) cbOnlyUnknownTime.isChecked = false
@@ -3668,6 +3746,22 @@ class MainActivity : Activity() {
             toast("上传月份写法不对：支持 1,3,12 或 1-6（月份 1~12；空 = 不限）")
             return null
         }
+        // v1.7.0：排除上传年份 / 排除上传月份 / 排除上传星期 校验
+        val excludeYearsRaw = etExcludeYears.text.toString().trim()
+        if (excludeYearsRaw.isNotEmpty() && ScanConfig.parseYearSet(excludeYearsRaw).isEmpty()) {
+            toast("排除上传年份写法不对：支持 2023 或 2023,2024 或 2020-2022（年份范围 1970~2100；空 = 不排除）")
+            return null
+        }
+        val excludeMonthsRaw = etExcludeMonths.text.toString().trim()
+        if (excludeMonthsRaw.isNotEmpty() && ScanConfig.parseMonthSet(excludeMonthsRaw).isEmpty()) {
+            toast("排除上传月份写法不对：支持 7,8 或 6-8（月份 1~12；空 = 不排除）")
+            return null
+        }
+        val excludeWeekdaysRaw = etExcludeWeekdays.text.toString().trim()
+        if (excludeWeekdaysRaw.isNotEmpty() && ScanConfig.parseWeekdayMask(excludeWeekdaysRaw) == 0) {
+            toast("排除上传星期写法不对：支持 1~7（周一=1 … 周日=7），可写 6,7 或 1-5 或 周六~周日（空 = 不排除）")
+            return null
+        }
         val hourStartRaw = etUploadHourStart.text.toString().trim()
         var uploadHourStart = -1
         if (hourStartRaw.isNotEmpty()) {
@@ -3790,6 +3884,8 @@ class MainActivity : Activity() {
             excludeNameRegexText.isNotEmpty() || uploadWeekdaysRaw.isNotEmpty() ||
             pathRegexText.isNotEmpty() || excludeUploaderRegexText.isNotEmpty() || uploadYearsRaw.isNotEmpty() ||
             excludePathRegexText.isNotEmpty() || uploaderRegexText.isNotEmpty() || uploadMonthsRaw.isNotEmpty() ||
+            excludeYearsRaw.isNotEmpty() || excludeMonthsRaw.isNotEmpty() || excludeWeekdaysRaw.isNotEmpty() ||
+            cbExcludeNameLetter.isChecked ||
             cbOnlyUnknownTime.isChecked ||
             minFolderDepth > 0 || maxFolderDepth > 0 ||
             minDownloadTimes > 0 || maxDownloadTimes > 0 || recentHours > 0 ||
@@ -3912,6 +4008,12 @@ class MainActivity : Activity() {
             put("uploadMonths", uploadMonthsRaw)
             put("onlyUnknownTime", cbOnlyUnknownTime.isChecked)
             put("autoExportSummary", cbAutoExportSummary.isChecked)
+            // v1.7.0 新增
+            put("excludeYears", excludeYearsRaw)
+            put("excludeMonths", excludeMonthsRaw)
+            put("excludeWeekdays", excludeWeekdaysRaw)
+            put("excludeNameLetter", cbExcludeNameLetter.isChecked)
+            put("autoExportHtmlReport", cbAutoExportHtmlReport.isChecked)
         }
     }
 
@@ -4066,6 +4168,14 @@ class MainActivity : Activity() {
     private fun exportCategoryStats() {
         asyncCall(JSONObject().put("cmd", "exportCategoryStats"), 8000) { r ->
             if (r != null && r.optBoolean("ok")) toast("按类型统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.0：导出按文件大小档统计 CSV（小于1MB / 1-10MB / 10-100MB / 100MB以上）。 */
+    private fun exportSizeStats() {
+        asyncCall(JSONObject().put("cmd", "exportSizeStats"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("按大小档统计已导出：${r.optString("path")}")
             else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }
@@ -4367,7 +4477,7 @@ class MainActivity : Activity() {
                 tvScanSummary.text = sb.toString()
                 // v1.3.3：baseKey 带任务号防两次统计完全相同的任务不刷新；预览 key 再带「只看还没下载」维度
                 previewBaseKey = "$currentJobId:${scan.optString("groupCode")}:$groupsTotal:$matched:$matchedBytes:$folders:$files"
-                val key = previewLoadKey(previewBaseKey, cbPreviewUndone.isChecked)
+                val key = previewLoadKey(previewBaseKey, cbPreviewUndone.isChecked, cbPreviewDone.isChecked)
                 if (key != previewKey) loadPreview(key)
                 if (overall == "done" && (matched == 0)) tvPreview.text = "（没有符合条件的文件）"
             }
@@ -4455,16 +4565,18 @@ class MainActivity : Activity() {
         }
     }
 
-    /** v1.4.9：预览刷新 key（任务结果 + 只看未下载 + 预览搜索词）；v1.5.0 加预览排序；v1.6.0 加预览条数。 */
-    private fun previewLoadKey(base: String, undone: Boolean): String {
+    /** v1.4.9：预览刷新 key（任务结果 + 只看未下载 + 预览搜索词）；v1.5.0 加预览排序；v1.6.0 加预览条数；v1.7.0 加只看已下载。 */
+    private fun previewLoadKey(base: String, undone: Boolean, done: Boolean = false): String {
         val q = if (::etPreviewQuery.isInitialized) etPreviewQuery.text.toString().trim() else ""
-        return "$base:undone=$undone:q=$q:s=$previewSort:n=$previewLimit"
+        return "$base:undone=$undone:done=$done:q=$q:s=$previewSort:n=$previewLimit"
     }
 
     private fun loadPreview(key: String) {
         previewKey = key
         // v1.3.2：在主线程先取好「只看未下载」开关值，避免后台线程读写界面控件
         val onlyUndone = cbPreviewUndone.isChecked
+        // v1.7.0：预览只看已下载（在主线程取好）
+        val onlyDownloaded = cbPreviewDone.isChecked
         // v1.4.9：预览关键词筛选（在主线程取好）
         val query = if (::etPreviewQuery.isInitialized) etPreviewQuery.text.toString().trim() else ""
         // v1.5.0：预览排序（在主线程取好）
@@ -4474,7 +4586,8 @@ class MainActivity : Activity() {
         ioExec {
             val r = ProtocolClient.call(
                 JSONObject().put("cmd", "matches").put("offset", 0).put("limit", limit)
-                    .put("onlyUndone", onlyUndone).put("query", query).put("sort", sort),
+                    .put("onlyUndone", onlyUndone).put("onlyDownloaded", onlyDownloaded)
+                    .put("query", query).put("sort", sort),
                 5000,
             )
             main.post {
@@ -4490,8 +4603,10 @@ class MainActivity : Activity() {
                 if (arr == null || arr.length() == 0) {
                     tvPreview.text = when {
                         query.isNotEmpty() && onlyUndone -> "（没有符合当前搜索词且未下载的命中文件）"
+                        query.isNotEmpty() && onlyDownloaded -> "（没有符合当前搜索词且已下载的命中文件）"
                         query.isNotEmpty() -> "（没有符合当前搜索词的命中文件）"
                         onlyUndone -> "（没有未下载的命中文件）"
+                        onlyDownloaded -> "（没有已下载的命中文件）"
                         else -> "（没有命中文件）"
                     }
                     return@post

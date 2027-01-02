@@ -13,7 +13,7 @@ class PreviewSortTest {
 
     @Test
     fun options_andKeyFallback() {
-        assertEquals(6, PreviewSort.OPTIONS.size)
+        assertEquals(8, PreviewSort.OPTIONS.size)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey(null).key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("").key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("bogus").key)
@@ -23,6 +23,11 @@ class PreviewSortTest {
         assertEquals(PreviewSort.NAME_ASC, PreviewSort.fromKey("name_asc").key)
         assertEquals(PreviewSort.NATURAL_ASC, PreviewSort.fromKey(" NATURAL_ASC ").key)
         assertEquals("自然顺序", PreviewSort.fromKey("natural_asc").label)
+        // v1.7.0：新增按上传者 / 下载最多
+        assertEquals(PreviewSort.UPLOADER_ASC, PreviewSort.fromKey(" UPLOADER_ASC ").key)
+        assertEquals("按上传者", PreviewSort.fromKey("uploader_asc").label)
+        assertEquals(PreviewSort.DOWNLOADS_DESC, PreviewSort.fromKey("downloads_desc").key)
+        assertEquals("下载最多", PreviewSort.fromKey("DOWNLOADS_DESC").label)
     }
 
     @Test
@@ -107,5 +112,42 @@ class PreviewSortTest {
         assertEquals(listOf("b.pdf", "a.pdf", "c.pdf"), PreviewSort.sort(list, PreviewSort.DEFAULT).map { it.name })
         assertEquals(listOf("b.pdf", "a.pdf", "c.pdf"), PreviewSort.sort(list, "nope").map { it.name })
         assertTrue(PreviewSort.sort(emptyList(), PreviewSort.SIZE_DESC).isEmpty())
+    }
+
+
+    // ---------- v1.7.0：按上传者 / 下载最多 ----------
+
+    @Test
+    fun v170_sortByUploader_andByDownloads_withTieBreakers() {
+        fun full(name: String, size: Long, uploader: String, dl: Int) = MatchEntry(
+            fileId = "id-$name-$size-$dl", name = name, folderPath = "", category = FileCategory.OTHER,
+            size = size, busId = 102, uploader = uploader, downloadTimes = dl,
+        )
+        val list = listOf(
+            full("b.pdf", 10, "张三", 5),
+            full("a.pdf", 20, "李四", 50),
+            full("c.pdf", 30, "李四", 5),
+            full("z.pdf", 40, "", 100),
+            full("d.pdf", 5, "李四", 5),
+            full("e.pdf", 50, "王五", 50),
+        )
+        // 按上传者：升序；空上传者排最后；同上传者按名字忽略大小写，再按大小（李四的 c 5 < d 5? c 在 d 前，a 20 在 c 30 前）
+        assertEquals(
+            listOf("b.pdf", "a.pdf", "c.pdf", "d.pdf", "e.pdf", "z.pdf"),
+            PreviewSort.sort(list, PreviewSort.UPLOADER_ASC).map { it.name },
+        )
+        // 同名同上传者按大小
+        val same = listOf(full("x.pdf", 9, "张三", 0), full("x.pdf", 2, "张三", 0))
+        assertEquals(listOf(2L, 9L), PreviewSort.sort(same, PreviewSort.UPLOADER_ASC).map { it.size })
+        // 下载最多：次数从高到低；同次数按名字、再按大小；0 次也排在后面不乱
+        assertEquals(
+            listOf("z.pdf", "a.pdf", "e.pdf", "b.pdf", "c.pdf", "d.pdf"),
+            PreviewSort.sort(list, PreviewSort.DOWNLOADS_DESC).map { it.name },
+        )
+        val tie = listOf(full("b.pdf", 7, "x", 3), full("a.pdf", 4, "x", 3), full("a.pdf", 1, "x", 3))
+        assertEquals(listOf("a.pdf", "a.pdf", "b.pdf"), PreviewSort.sort(tie, PreviewSort.DOWNLOADS_DESC).map { it.name })
+        assertEquals(listOf(1L, 4L), PreviewSort.sort(tie, PreviewSort.DOWNLOADS_DESC).filter { it.name == "a.pdf" }.map { it.size })
+        // 不改原列表
+        assertEquals(listOf("b.pdf", "a.pdf", "c.pdf", "z.pdf", "d.pdf", "e.pdf"), list.map { it.name })
     }
 }

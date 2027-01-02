@@ -100,6 +100,12 @@ data class FilterDraft(
     val uploadMonths: String = "",
     val onlyUnknownTime: Boolean = false,
     val autoExportSummary: Boolean = false,
+    // ---- v1.7.0 新增 ----
+    val excludeYears: String = "",
+    val excludeMonths: String = "",
+    val excludeWeekdays: String = "",
+    val excludeNameLetter: Boolean = false,
+    val autoExportHtmlReport: Boolean = false,
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -185,6 +191,12 @@ data class FilterDraft(
         append("uploadMonths=").append(sanitize(uploadMonths)).append('\n')
         append("onlyUnknownTime=").append(onlyUnknownTime).append('\n')
         append("autoExportSummary=").append(autoExportSummary).append('\n')
+        // v1.7.0
+        append("excludeYears=").append(sanitize(excludeYears)).append('\n')
+        append("excludeMonths=").append(sanitize(excludeMonths)).append('\n')
+        append("excludeWeekdays=").append(sanitize(excludeWeekdays)).append('\n')
+        append("excludeNameLetter=").append(excludeNameLetter).append('\n')
+        append("autoExportHtmlReport=").append(autoExportHtmlReport).append('\n')
     }
 
     companion object {
@@ -284,6 +296,11 @@ data class FilterDraft(
                     "uploadMonths" -> d.copy(uploadMonths = v)
                     "onlyUnknownTime" -> d.copy(onlyUnknownTime = v.toBoolean())
                     "autoExportSummary" -> d.copy(autoExportSummary = v.toBoolean())
+                    "excludeYears" -> d.copy(excludeYears = v)
+                    "excludeMonths" -> d.copy(excludeMonths = v)
+                    "excludeWeekdays" -> d.copy(excludeWeekdays = v)
+                    "excludeNameLetter" -> d.copy(excludeNameLetter = v.toBoolean())
+                    "autoExportHtmlReport" -> d.copy(autoExportHtmlReport = v.toBoolean())
                     else -> d
                 }
             }

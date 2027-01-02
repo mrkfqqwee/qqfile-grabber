@@ -562,4 +562,33 @@ class FormatsTest {
         assertTrue(DirLayout.KEYS.contains("month_type"))
         assertEquals(DirLayout.CATEGORY, DirLayout.fromKey("month_type_bogus"))
     }
+
+
+    // ---------- v1.7.0：按上传者+年月目录 ----------
+
+    @Test
+    fun v170_uploaderMonthDirLayout_andEnumParsing() {
+        // 1700000000 = 2023-11-15 06:13:20 北京时间
+        assertEquals(
+            "学习群_123456/张三/2023-11",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.UPLOADER_MONTH, "张三", 1700000000L),
+        )
+        // 空上传者用「未知上传者」、上传时间缺失用「未知时间」；上传者/群名里的非法字符会被清洗
+        assertEquals(
+            "学习群_123456/未知上传者/未知时间",
+            Formats.relativeDir("学习群", 123456, FileCategory.OTHER, DirLayout.UPLOADER_MONTH, "  ", 0L),
+        )
+        assertEquals(
+            "学习_群_123456/上传_者/2023-11",
+            Formats.relativeDir("学习/群", 123456, FileCategory.VIDEO, DirLayout.UPLOADER_MONTH, "上传/者", 1700000000L),
+        )
+        assertEquals(
+            "学习群_123456/张三/2027-01",
+            Formats.relativeDir("学习群", 123456, FileCategory.IMAGE, DirLayout.UPLOADER_MONTH, "张三", 1798761600L), // 2026-12-31 16:00 UTC = 2027-01-01 00:00 北京
+        )
+        assertEquals(DirLayout.UPLOADER_MONTH, DirLayout.fromKey("uploader_month"))
+        assertEquals("按上传者+年月", DirLayout.labelOf("uploader_month"))
+        assertTrue(DirLayout.KEYS.contains("uploader_month"))
+        assertEquals(DirLayout.CATEGORY, DirLayout.fromKey("uploader_month_bogus"))
+    }
 }

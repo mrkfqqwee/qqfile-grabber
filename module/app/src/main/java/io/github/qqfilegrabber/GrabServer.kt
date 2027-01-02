@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.6.1"
+    const val VERSION = "1.7.0"
 
     private val started = AtomicBoolean(false)
 
@@ -193,6 +193,12 @@ object GrabServer {
         // v1.6.0：导出按文件类型统计 CSV
         "exportCategoryStats" -> {
             val path = GrabController.exportCategoryStatsCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        // v1.7.0：导出按大小档统计 CSV
+        "exportSizeStats" -> {
+            val path = GrabController.exportSizeStatsCsv()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("没有可导出的命中文件，或写不进保存目录")
         }
@@ -424,6 +430,12 @@ object GrabServer {
             uploadMonths = c.optString("uploadMonths", "").trim(),
             onlyUnknownTime = c.optBoolean("onlyUnknownTime", false),
             autoExportSummary = c.optBoolean("autoExportSummary", false),
+            // ---- v1.7.0 新增 ----
+            excludeYears = c.optString("excludeYears", "").trim(),
+            excludeMonths = c.optString("excludeMonths", "").trim(),
+            excludeWeekdays = c.optString("excludeWeekdays", "").trim(),
+            excludeNameLetter = c.optBoolean("excludeNameLetter", false),
+            autoExportHtmlReport = c.optBoolean("autoExportHtmlReport", false),
         )
     }
 
@@ -591,14 +603,17 @@ object GrabServer {
         val ctxDone = HostEnv.appContext
         fun doneOf(m: MatchEntry): Boolean = ctxDone != null && AndroidFileSink.isDownloadedReadOnly(ctxDone, m.fileId)
         // v1.3.2：预览只看未下载——过滤掉本地已经有的命中（total 也变成过滤后的数量）
+        // v1.7.0：新增「只看已下载」onlyDownloaded；两个开关同时为 true 时 onlyUndone 优先
         val all = GrabController.matches
-        val undone = if (req.optBoolean("onlyUndone", false)) {
-            ScanStats.onlyUndone(all) { m -> doneOf(m) }
-        } else {
-            all
+        val onlyUndone = req.optBoolean("onlyUndone", false)
+        val onlyDownloaded = req.optBoolean("onlyDownloaded", false)
+        val base = when {
+            onlyUndone -> ScanStats.onlyUndone(all) { m -> doneOf(m) }
+            onlyDownloaded -> ScanStats.onlyDownloaded(all) { m -> doneOf(m) }
+            else -> all
         }
-        // v1.4.9：预览关键词筛选（在「只看未下载」之后过滤；total 是筛选后的数量）
-        val filtered = PreviewFilter.filter(undone, req.optString("query", ""))
+        // v1.4.9：预览关键词筛选（在「只看未下载/只看已下载」之后过滤；total 是筛选后的数量）
+        val filtered = PreviewFilter.filter(base, req.optString("query", ""))
         // v1.5.0：命中预览排序（只改展示顺序，在筛选之后排；空 / 不认识的 sort 保持默认原顺序）
         val list = PreviewSort.sort(filtered, req.optString("sort", ""))
         val end = minOf(list.size, offset + limit)

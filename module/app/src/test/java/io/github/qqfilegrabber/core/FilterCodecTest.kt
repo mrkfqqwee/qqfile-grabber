@@ -93,6 +93,12 @@ class FilterCodecTest {
         uploadMonths = "1-6,12",
         onlyUnknownTime = true,
         autoExportSummary = true,
+        // v1.7.0
+        excludeYears = "2023,2024",
+        excludeMonths = "7,8",
+        excludeWeekdays = "6,7",
+        excludeNameLetter = true,
+        autoExportHtmlReport = true,
     )
 
     @Test
@@ -185,6 +191,12 @@ class FilterCodecTest {
         assertEquals("6", back.uploadHourEnd)
         assertEquals("1", back.minFolderDepth)
         assertEquals("3", back.maxFolderDepth)
+        // v1.7.0
+        assertEquals("2023,2024", back.excludeYears)
+        assertEquals("7,8", back.excludeMonths)
+        assertEquals("6,7", back.excludeWeekdays)
+        assertTrue(back.excludeNameLetter)
+        assertTrue(back.autoExportHtmlReport)
     }
 
     @Test

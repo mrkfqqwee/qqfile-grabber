@@ -1205,4 +1205,64 @@ class ScanConfigTest {
         assertFalse(both.matches(entry("a.pdf", uploadTimeSec = 0L), now))
         assertFalse(both.matches(entry("a.pdf", uploadTimeSec = 1_700_000_000L), now))
     }
+
+
+    // ---------- v1.7.0 新增：排除上传年份 / 月份 / 星期 / 排除文件名含英文字母 ----------
+
+    @Test
+    fun v170_excludeYearsMonthsWeekdays_areComplements_andUnknownTimePasses() {
+        fun ts(y: Int, mo: Int, d: Int, h: Int, mi: Int = 0): Long =
+            java.time.LocalDateTime.of(y, mo, d, h, mi).toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        // 排除年份：2023/2024 之外的才命中；北京时间跨年边界按北京时间算；未知时间不过滤
+        val exYears = ScanConfig(excludeYears = "2023,2024")
+        assertFalse(exYears.matches(entry("a.pdf", uploadTimeSec = ts(2024, 6, 1, 12)), now))
+        assertFalse(exYears.matches(entry("a.pdf", uploadTimeSec = ts(2023, 1, 1, 0, 5)), now))
+        assertTrue(exYears.matches(entry("a.pdf", uploadTimeSec = ts(2025, 1, 1, 0, 5)), now))
+        assertFalse(exYears.matches(entry("a.pdf", uploadTimeSec = ts(2023, 12, 31, 23, 30)), now)) // 北京 2023 已排除
+        assertTrue(exYears.matches(entry("a.pdf", uploadTimeSec = 0L), now))
+        // 空/非法当不排除
+        assertTrue(ScanConfig(excludeYears = "   ").matches(entry("a.pdf", uploadTimeSec = ts(2024, 6, 1, 12)), now))
+        assertTrue(ScanConfig(excludeYears = "abc,1800").matches(entry("a.pdf", uploadTimeSec = ts(2024, 6, 1, 12)), now))
+
+        // 排除月份：7、8 月排除，含全角/区间解析复用；未知时间不过滤
+        val exMonths = ScanConfig(excludeMonths = "７-８")
+        assertFalse(exMonths.matches(entry("a.pdf", uploadTimeSec = ts(2026, 7, 15, 12)), now))
+        assertFalse(exMonths.matches(entry("a.pdf", uploadTimeSec = ts(2026, 8, 31, 23, 30)), now))
+        assertTrue(exMonths.matches(entry("a.pdf", uploadTimeSec = ts(2026, 6, 30, 23, 30)), now))
+        assertTrue(exMonths.matches(entry("a.pdf", uploadTimeSec = ts(2026, 9, 1, 0, 30)), now))
+        assertTrue(exMonths.matches(entry("a.pdf", uploadTimeSec = 0L), now))
+
+        // 排除星期：周末排除（6,7），周一到周五命中；北京时间换算；未知时间不过滤
+        val exWeekend = ScanConfig(excludeWeekdays = "周六~周日")
+        assertFalse(exWeekend.matches(entry("a.pdf", uploadTimeSec = ts(2026, 12, 26, 10)), now)) // 周六
+        assertFalse(exWeekend.matches(entry("a.pdf", uploadTimeSec = ts(2026, 12, 27, 10)), now)) // 周日
+        assertTrue(exWeekend.matches(entry("a.pdf", uploadTimeSec = ts(2026, 12, 28, 10)), now)) // 周一
+        assertTrue(exWeekend.matches(entry("a.pdf", uploadTimeSec = 0L), now))
+        // 可和包含项叠加：只抓 2026 且排除 12 月
+        val combo = ScanConfig(uploadYears = "2026", excludeMonths = "12")
+        assertTrue(combo.matches(entry("a.pdf", uploadTimeSec = ts(2026, 11, 30, 23, 30)), now))
+        assertFalse(combo.matches(entry("a.pdf", uploadTimeSec = ts(2026, 12, 1, 0, 30)), now))
+        assertFalse(combo.matches(entry("a.pdf", uploadTimeSec = ts(2025, 11, 30, 12)), now))
+    }
+
+    @Test
+    fun v170_excludeNameLetter_nameBodyOnly_andFullwidthLetters() {
+        val cfg = ScanConfig(excludeNameLetter = true)
+        // 名字主体含英文字母 → 排除（扩展名里的字母不算）
+        assertFalse(cfg.matches(entry("lesson.pdf"), now))
+        assertFalse(cfg.matches(entry("Unit2 讲义.docx"), now))
+        assertFalse(cfg.matches(entry("Ｌｅｓｓｏｎ１.pdf"), now))
+        // 名字主体纯中文/数字/符号 → 命中；扩展名 pdf/mp4 里的字母不算
+        assertTrue(cfg.matches(entry("数学讲义.pdf"), now))
+        assertTrue(cfg.matches(entry("第3课.mp4"), now))
+        assertTrue(cfg.matches(entry("2027 期末.7z"), now))
+        assertTrue(cfg.matches(entry("12345"), now))
+        // 和「只抓文件名含英文字母」互补（同一判定口径）
+        val has = ScanConfig(nameHasLetter = true)
+        assertTrue(has.matches(entry("lesson.pdf"), now))
+        assertFalse(has.matches(entry("数学讲义.pdf"), now))
+        // 默认不排除 / 空白配置无影响
+        assertTrue(ScanConfig().matches(entry("lesson.pdf"), now))
+        assertTrue(ScanConfig(excludeNameLetter = false).matches(entry("lesson.pdf"), now))
+    }
 }
