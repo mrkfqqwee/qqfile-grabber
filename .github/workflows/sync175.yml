@@ -1,0 +1,51 @@
+name: sync175
+on:
+  push:
+    paths:
+      - '.github/workflows/sync175.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download release files
+        run: |
+          set -e
+          curl -fsSL --retry 3 --max-time 180 -o qfg175.apk 'https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/cab68c7d9c8b4d58a738f6468babf2fd.apk?lk3s=8e244e95&rcl=02179886612698826050340cd5158005ebc0000000000a4ff468e&rrcfp=cb23d0ed&x-expires=1799471796&x-signature=mb2cerFTgdQMkl6y6tvYB%2BbjNeI%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg175-src.zip 'https://p26-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/901a6503e3b74bc3840a59628e87ee75.zip?lk3s=8e244e95&rcl=02179886612698826050340cd5158005ebc0000000000a4ff468e&rrcfp=cb23d0ed&x-expires=1799471796&x-signature=nzkwYQF7qLuHncdUQY6otqSSSMo%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg175-manual.md 'https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/7cd9902c339747c781fd3f65c61f4c2a.md?lk3s=8e244e95&rcl=02179886612698826050340cd5158005ebc0000000000a4ff468e&rrcfp=cb23d0ed&x-expires=1799471796&x-signature=xy%2FHb9Ce8GBal%2BtZSfjnq07zalE%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg175-record.md 'https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/aeeb6f139c9e4c28b570f5b8690f5d91.md?lk3s=8e244e95&rcl=02179886612698826050340cd5158005ebc0000000000a4ff468e&rrcfp=cb23d0ed&x-expires=1799471796&x-signature=rnY5om3QU2uniskJlEjwHbzWlx8%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg175-readme.md 'https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/c0e31c03fc584048b16d0df6ac1e2af5.md?lk3s=8e244e95&rcl=02179886612698826050340cd5158005ebc0000000000a4ff468e&rrcfp=cb23d0ed&x-expires=1799471796&x-signature=PPJBZkWq1gZ7lyY9Re%2FBxDW%2FXj8%3D'
+          sha256sum -c <<'SUMS'
+          697d26177a9c21d33efee8acffb7268c9a66d82164fdc5080d60be4b2015c14b  qfg175.apk
+          d6b1ceee2becdcea1023ee3cf97e0c9b266abf637f2ca152741b38852595edc4  qfg175-src.zip
+          2014342f13365e96584e32a1cbd399678a81bce469d1c7e79e0c6649700acfeb  qfg175-readme.md
+          29c39f29164e945c8ad0273dba39e1c1db62d5e28b2832e22550f97574fc9214  qfg175-manual.md
+          1fd1575b3e97716e16484f0e93619d5a75ea6d07a04d427f155ceefec0c23738  qfg175-record.md
+          SUMS
+      - name: Update repo files
+        run: |
+          set -e
+          rm -rf /tmp/qfg_src && mkdir -p /tmp/qfg_src
+          unzip -q qfg175-src.zip -d /tmp/qfg_src
+          rm -rf module
+          cp -r '/tmp/qfg_src/QQ群文件抓取器-v1.7.5/module' module
+          rm -rf module/local.properties module/keystore.properties module/keystore
+          mv qfg175.apk 'QQ群文件抓取器-v1.7.5.apk'
+          mv qfg175-src.zip 'QQ群文件抓取器-v1.7.5-source.zip'
+          mv qfg175-manual.md '使用说明.md'
+          mv qfg175-record.md '验证记录.md'
+          mv qfg175-readme.md README.md
+          rm -f .github/workflows/sync175.yml
+      - name: Commit and push
+        run: |
+          set -e
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'Sync v1.7.5 (APK, source zip, docs, module)'
+          git push origin main
