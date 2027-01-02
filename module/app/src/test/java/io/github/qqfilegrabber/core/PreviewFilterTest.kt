@@ -397,4 +397,18 @@ class PreviewFilterTest {
         assertEquals(listOf("id-b2", "raw-3"), PreviewFilter.filter(files, "-base:数学").map { it.fileId })
     }
 
+    @Test
+    fun v1720_blankFileId_neverHitsIdFilterIncludingWildcard() {
+        val files = listOf(
+            m("a1", "有ID.pdf"),
+            m("", "无ID.pdf").copy(fileId = "   "),
+        )
+        // id:* 只捞有文件 ID 的条目；空/纯空白 ID 不命中（和 md5:* 口径一致）
+        assertEquals(listOf("a1"), PreviewFilter.filter(files, "id:*").map { it.fileId })
+        assertEquals(listOf("有ID.pdf"), PreviewFilter.filter(files, "fileid:a1").map { it.name })
+        // 排除 id:* 时无 ID 的条目留下
+        assertEquals(listOf("无ID.pdf"), PreviewFilter.filter(files, "-id:*").map { it.name })
+        assertSame(files, PreviewFilter.filter(files, "id:"))
+    }
+
 }

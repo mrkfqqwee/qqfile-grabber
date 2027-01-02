@@ -4763,6 +4763,11 @@ class MainActivity : Activity() {
         // v1.7.18：自定义后缀 / 排除后缀至少命中 N 个校验（0~1000；填 N 必须真的填了对应后缀）
         val extText = etCustomExt.text.toString()
         val extParsedCount = ScanConfig.parseCustomExts(extText).size
+        // v1.7.20 修复：只有分隔符/非法字符时原来静默当成没填（类型全不选会退化成扫全部），这里明确拦下
+        if (extText.isNotBlank() && !ScanConfig.hasUsableCustomExtInput(extText)) {
+            toast("自定义后缀只有分隔符或无效字符，没有可匹配的后缀：请至少填一个后缀（或「无后缀」），或清空此框")
+            return null
+        }
         val extMinHitsRaw = etExtMinHits.text.toString().trim()
         var extMinHits = 0
         if (extMinHitsRaw.isNotEmpty()) {
@@ -4779,6 +4784,15 @@ class MainActivity : Activity() {
         }
         val excludeExtText = etExcludeExt.text.toString()
         val excludeExtParsedCount = ScanConfig.parseCustomExts(excludeExtText).size
+        // v1.7.20 修复：排除后缀框写「无后缀」原来会被静默丢掉；只有分隔符/非法字符也静默忽略
+        if (excludeExtText.isNotBlank() && ScanConfig.wantsNoExt(excludeExtText)) {
+            toast("排除后缀框不支持写「无后缀」：要排除没有扩展名的文件，请勾选「排除空白后缀」")
+            return null
+        }
+        if (excludeExtText.isNotBlank() && excludeExtParsedCount == 0) {
+            toast("排除后缀只有分隔符或无效字符，没有可匹配的后缀：请至少填一个排除后缀，或清空此框")
+            return null
+        }
         val excludeExtMinHitsRaw = etExcludeExtMinHits.text.toString().trim()
         var excludeExtMinHits = 0
         if (excludeExtMinHitsRaw.isNotEmpty()) {

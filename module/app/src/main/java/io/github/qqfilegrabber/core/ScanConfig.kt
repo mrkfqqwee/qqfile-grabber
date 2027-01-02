@@ -1119,5 +1119,14 @@ data class ScanConfig(
                 .filter { it !in NO_EXT_TOKENS }
                 .toSet()
         }
+
+        /**
+         * v1.7.20 修复：后缀输入框校验用——(raw) 里至少有一个可生效的内容（普通后缀词条或「无后缀」别名）。
+         * 只有分隔符（空格/逗号/顿号/分号等）或只有非法字符（如 * ? |）时返回 false，
+         * 界面据此提示用户而不是静默忽略（之前自定义/排除后缀只填分隔符会被当成「没填」，
+         * 类型全不选时甚至退化成不过滤、把全部文件都扫出来）。
+         */
+        fun hasUsableCustomExtInput(raw: String?): Boolean =
+            parseCustomExts(raw).isNotEmpty() || wantsNoExt(raw)
     }
 }

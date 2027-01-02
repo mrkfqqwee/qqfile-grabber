@@ -113,4 +113,14 @@ class UploaderExtCsvTest {
         assertEquals("\"张,三\"\"老师\"\"\",pdf,2,30,100.0%", lines[1])
         assertTrue(csv.endsWith("\n"))
     }
+    @Test
+    fun v1720_sameTotalCaseVariantUploaders_sortedByOriginalNameDeterministically() {
+        val list = listOf(
+            m("1", "alice", "b.pdf", 10),
+            m("2", "Alice", "a.pdf", 20),
+        )
+        val rows = UploaderExtCsv.rows(list)
+        // 合计都是 1 个：忽略大小写同键后再按原始上传者名升序（Alice 在 alice 前），不依赖 HashMap 遍历顺序
+        assertEquals(listOf("Alice", "alice"), rows.map { it.uploader })
+    }
 }

@@ -348,8 +348,9 @@ object PreviewFilter {
                 h.isNotEmpty() && rule.alts.any { matchText(h, it) }
             }
             Field.FILE_ID -> {
+                // v1.7.20 修复：文件 ID 为空/纯空白时不参与匹配（否则 id:* 会把没有 ID 的条目也捞出来，和 md5 栏位口径不一致）
                 val id = m.fileId.trim().lowercase(Locale.ROOT)
-                rule.alts.any { matchText(id, it) }
+                id.isNotEmpty() && rule.alts.any { matchText(id, it) }
             }
             Field.EXT -> {
                 val ext = FileClassifier.extensionOf(m.name).lowercase(Locale.ROOT)

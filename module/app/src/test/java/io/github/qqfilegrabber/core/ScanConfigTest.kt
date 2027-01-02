@@ -2059,4 +2059,20 @@ class ScanConfigTest {
         assertEquals(0, ScanConfig().maxBaseNameLen)
     }
 
+    @Test
+    fun v1720_hasUsableCustomExtInput_rejectsDelimiterOrIllegalOnly_andAcceptsNoExtAlias() {
+        // 只有分隔符：界面会提示并拦下（之前被静默当没填）
+        assertFalse(ScanConfig.hasUsableCustomExtInput(" ,，、;；\t\n"))
+        assertFalse(ScanConfig.hasUsableCustomExtInput("　 ，"))
+        // 只有非法字符（被 parseCustomExts 过滤后为空）也不算有效后缀
+        assertFalse(ScanConfig.hasUsableCustomExtInput("*, |, /"))
+        // 正常后缀、「无后缀」别名算有效输入
+        assertTrue(ScanConfig.hasUsableCustomExtInput("pdf"))
+        assertTrue(ScanConfig.hasUsableCustomExtInput("sai, blend"))
+        assertTrue(ScanConfig.hasUsableCustomExtInput("无后缀"))
+        assertTrue(ScanConfig.hasUsableCustomExtInput("sai, 无后缀"))
+        assertFalse(ScanConfig.hasUsableCustomExtInput(""))
+        assertFalse(ScanConfig.hasUsableCustomExtInput(null))
+    }
+
 }

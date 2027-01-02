@@ -59,6 +59,9 @@ object UploaderExtCsv {
         }.sortedWith(
             compareByDescending<Row> { uploaderTotals[it.uploader] ?: it.count }
                 .thenBy { if (it.uploader == UNKNOWN_UPLOADER) "\uFFFF" else it.uploader.lowercase(Locale.ROOT) }
+                // v1.7.20 修复：大小写不同、合计文件数相同的上传者（如 Alice / alice）原来并列没有最终裁决，
+                // 行序取决于 HashMap 遍历顺序；补原始上传者名（未知上传者仍排最后）保证每次导出一致。
+                .thenBy { if (it.uploader == UNKNOWN_UPLOADER) "\uFFFF" else it.uploader }
                 .thenByDescending { it.count }
                 .thenBy { it.noExt }
                 .thenBy { it.ext },
