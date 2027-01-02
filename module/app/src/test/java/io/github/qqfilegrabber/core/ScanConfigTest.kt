@@ -1112,4 +1112,97 @@ class ScanConfigTest {
         // 上传时间未知不过滤
         assertTrue(cfg.matches(entry("a.pdf", uploadTimeSec = 0L), now))
     }
+
+// ---------- v1.6.0 新增：排除路径正则 / 上传者正则 / 上传月份 / 只抓时间未知 ----------
+
+    @Test
+    fun v160_excludePathRegex_excludesCaseInsensitive_andInvalidIsIgnored() {
+        val cfg = ScanConfig(excludePathRegex = "旧版|备份$")
+        assertFalse(cfg.matches(entry("a.pdf"), now, "资料/旧版"))
+        assertFalse(cfg.matches(entry("a.pdf"), now, "资料/备份"))
+        assertTrue(cfg.matches(entry("a.pdf"), now, "资料/新版"))
+        // 根目录（空路径）没命中就不排除
+        assertTrue(cfg.matches(entry("a.pdf"), now, ""))
+        // 显式 ^$ 可以排除根目录文件
+        assertFalse(ScanConfig(excludePathRegex = "^$").matches(entry("a.pdf"), now, ""))
+        assertTrue(ScanConfig(excludePathRegex = "^$").matches(entry("a.pdf"), now, "/资料"))
+        // 默认忽略大小写；显式 (?-i:...) 区分大小写
+        assertFalse(ScanConfig(excludePathRegex = "ABC").matches(entry("a.pdf"), now, "xABC/y"))
+        assertFalse(ScanConfig(excludePathRegex = "(?-i:ABC)").matches(entry("a.pdf"), now, "xABC/y"))
+        assertTrue(ScanConfig(excludePathRegex = "(?-i:ABC)").matches(entry("a.pdf"), now, "xabc/y"))
+        // 非法 / 空白排除正则当作未填，不能误排除
+        assertTrue(ScanConfig(excludePathRegex = "(").matches(entry("a.pdf"), now, "资料/旧版"))
+        assertTrue(ScanConfig(excludePathRegex = "   ").matches(entry("a.pdf"), now, "资料/旧版"))
+        // NFKC 开关同样作用于文件夹路径
+        assertFalse(ScanConfig(excludePathRegex = "ABC", nfkc = true).matches(entry("a.pdf"), now, "xＡＢＣ/y"))
+        assertTrue(ScanConfig(excludePathRegex = "ABC", nfkc = false).matches(entry("a.pdf"), now, "xＡＢＣ/y"))
+    }
+
+    @Test
+    fun v160_uploaderRegex_requiresMatchCaseInsensitive_nfkc_andInvalidMatchesNothing() {
+        val cfg = ScanConfig(uploaderRegex = "张三|老师")
+        assertTrue(cfg.matches(entry("a.pdf", uploader = "张三"), now))
+        assertTrue(cfg.matches(entry("a.pdf", uploader = "李老师"), now))
+        assertFalse(cfg.matches(entry("a.pdf", uploader = "王五"), now))
+        assertFalse(cfg.matches(entry("a.pdf", uploader = ""), now))
+        // 默认忽略大小写；显式 (?-i:...) 区分大小写
+        assertTrue(ScanConfig(uploaderRegex = "teacher").matches(entry("a.pdf", uploader = "Teacher"), now))
+        val cs = ScanConfig(uploaderRegex = "(?-i:Teacher)")
+        assertTrue(cs.matches(entry("a.pdf", uploader = "Teacher"), now))
+        assertFalse(cs.matches(entry("a.pdf", uploader = "teacher"), now))
+        // 语法不对按不命中；空白 = 不限
+        assertFalse(ScanConfig(uploaderRegex = "(").matches(entry("a.pdf", uploader = "任何人"), now))
+        assertTrue(ScanConfig(uploaderRegex = "   ").matches(entry("a.pdf", uploader = "任何人"), now))
+        // 匹配空上传者
+        assertTrue(ScanConfig(uploaderRegex = "^$").matches(entry("a.pdf", uploader = ""), now))
+        assertFalse(ScanConfig(uploaderRegex = "^$").matches(entry("a.pdf", uploader = "张三"), now))
+        // NFKC 开关
+        assertTrue(ScanConfig(uploaderRegex = "TEACHER", nfkc = true).matches(entry("a.pdf", uploader = "ＴＥＡＣＨＥＲ"), now))
+        assertFalse(ScanConfig(uploaderRegex = "TEACHER", nfkc = false).matches(entry("a.pdf", uploader = "ＴＥＡＣＨＥＲ"), now))
+    }
+
+    @Test
+    fun v160_uploadMonths_parseAndFilterByBeijingMonth() {
+        fun ts(y: Int, mo: Int, d: Int, h: Int, mi: Int = 0): Long =
+            java.time.LocalDateTime.of(y, mo, d, h, mi).toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        assertEquals(0, ScanConfig.beijingMonth(0L))
+        assertEquals(1, ScanConfig.beijingMonth(ts(2027, 1, 1, 0, 30)))
+        assertEquals(12, ScanConfig.beijingMonth(ts(2026, 12, 31, 23, 30)))
+        assertEquals(6, ScanConfig.beijingMonth(ts(2026, 6, 15, 12)))
+
+        assertTrue(ScanConfig.parseMonthSet("").isEmpty())
+        assertTrue(ScanConfig.parseMonthSet("   ").isEmpty())
+        assertTrue(ScanConfig.parseMonthSet("abc,0,13,6-3,1--3,2024-01").isEmpty())
+        assertEquals(setOf(1, 3, 12), ScanConfig.parseMonthSet("1, 3, 12"))
+        assertEquals(setOf(1, 3, 12), ScanConfig.parseMonthSet("１，３，１２"))
+        assertEquals((1..6).toSet(), ScanConfig.parseMonthSet("1-6"))
+        assertEquals((1..3).toSet(), ScanConfig.parseMonthSet("1 ~ 3"))
+        assertEquals((1..3).toSet(), ScanConfig.parseMonthSet("１～３"))
+        assertEquals(setOf(1, 9, 10, 11), ScanConfig.parseMonthSet("1, 9-11"))
+
+        val cfg = ScanConfig(uploadMonths = "1,12")
+        assertTrue(cfg.matches(entry("a.pdf", uploadTimeSec = ts(2027, 1, 1, 0, 30)), now))
+        assertTrue(cfg.matches(entry("a.pdf", uploadTimeSec = ts(2026, 12, 31, 23, 30)), now))
+        assertFalse(cfg.matches(entry("a.pdf", uploadTimeSec = ts(2026, 6, 15, 12)), now))
+        // 上传时间未知不过滤
+        assertTrue(cfg.matches(entry("a.pdf", uploadTimeSec = 0L), now))
+        val range = ScanConfig(uploadMonths = "7-9")
+        assertTrue(range.matches(entry("a.pdf", uploadTimeSec = ts(2026, 8, 1, 9)), now))
+        assertFalse(range.matches(entry("a.pdf", uploadTimeSec = ts(2026, 10, 1, 9)), now))
+    }
+
+    @Test
+    fun v160_onlyUnknownTime_keepsOnlyUnknown_andContradictsSkipUnknown() {
+        val onlyUnknown = ScanConfig(onlyUnknownTime = true)
+        assertTrue(onlyUnknown.matches(entry("a.pdf", uploadTimeSec = 0L), now))
+        assertTrue(onlyUnknown.matches(entry("a.pdf", uploadTimeSec = -5L), now))
+        assertFalse(onlyUnknown.matches(entry("a.pdf", uploadTimeSec = 1_700_000_000L), now))
+        // 默认两个都不勾，全都放行
+        assertTrue(ScanConfig().matches(entry("a.pdf", uploadTimeSec = 0L), now))
+        assertTrue(ScanConfig().matches(entry("a.pdf", uploadTimeSec = 1_700_000_000L), now))
+        // 两个同时开时没有任何文件能命中
+        val both = ScanConfig(skipUnknownTime = true, onlyUnknownTime = true)
+        assertFalse(both.matches(entry("a.pdf", uploadTimeSec = 0L), now))
+        assertFalse(both.matches(entry("a.pdf", uploadTimeSec = 1_700_000_000L), now))
+    }
 }

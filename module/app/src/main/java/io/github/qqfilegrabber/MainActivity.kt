@@ -58,6 +58,7 @@ import io.github.qqfilegrabber.core.JobRecord
 import io.github.qqfilegrabber.core.KeywordFavorites
 import io.github.qqfilegrabber.core.NameMatchMode
 import io.github.qqfilegrabber.core.PathFavorites
+import io.github.qqfilegrabber.core.PreviewLimit
 import io.github.qqfilegrabber.core.PreviewSort
 import io.github.qqfilegrabber.core.PruneFavorites
 import io.github.qqfilegrabber.core.QuickFilters
@@ -79,6 +80,7 @@ class MainActivity : Activity() {
         const val KEY_VIBRATE_DONE = "vibrate_done"
         const val KEY_PREVIEW_UNDONE = "preview_only_undone"
         const val KEY_PREVIEW_SORT = "preview_sort_key"
+        const val KEY_PREVIEW_LIMIT = "preview_limit"
     }
 
     private data class GroupItem(val code: Long, val name: String, val remark: String) {
@@ -225,6 +227,14 @@ class MainActivity : Activity() {
     private lateinit var etUploadYears: EditText
     private var previewSort: String = PreviewSort.DEFAULT
     private val previewSortButtons = LinkedHashMap<String, Button>()
+    // ---- v1.6.0 新增控件 ----
+    private lateinit var etExcludePathRegex: EditText
+    private lateinit var etUploaderRegex: EditText
+    private lateinit var etUploadMonths: EditText
+    private lateinit var cbOnlyUnknownTime: CheckBox
+    private lateinit var cbAutoExportSummary: CheckBox
+    private var previewLimit: Int = PreviewLimit.DEFAULT
+    private val previewLimitButtons = LinkedHashMap<Int, Button>()
     private lateinit var filePrefixFavRow: LinearLayout
     private var favFilePrefixes: MutableList<String> = ArrayList()
     private lateinit var dirTemplateFavRow: LinearLayout
@@ -730,6 +740,8 @@ class MainActivity : Activity() {
         rebuildFavPathChips()
         // v1.5.0：路径正则（对所在文件夹完整路径匹配，忽略大小写，空 = 不限）
         etPathRegex = edit(c3, "路径正则：所在文件夹完整路径匹配这个正则才抓（忽略大小写，空 = 不限；如 2024|资料）", InputType.TYPE_CLASS_TEXT)
+        // v1.6.0：排除路径正则（路径命中就排除）
+        etExcludePathRegex = edit(c3, "排除路径正则：所在文件夹完整路径匹配这个正则就不要（忽略大小写，空 = 不排除；如 旧版|备份）", InputType.TYPE_CLASS_TEXT)
         etUploader = edit(c3, "上传者关键词：只抓上传人名字包含这些词的（空 = 不限）", InputType.TYPE_CLASS_TEXT)
         // v1.4.0：常用上传者（和常用关键词一样的用法，作用于上面的上传者框）
         c3.addView(TextView(this).apply {
@@ -753,6 +765,8 @@ class MainActivity : Activity() {
         c3.addView(uploaderFavScroll)
         loadFavUploaders()
         rebuildFavUploaderChips()
+        // v1.6.0：上传者正则（上传人名字匹配才抓）
+        etUploaderRegex = edit(c3, "上传者正则：上传人名字匹配这个正则才抓（忽略大小写，空 = 不限；如 张三|老师）", InputType.TYPE_CLASS_TEXT)
         etExcludeUploader = edit(c3, "排除上传者：上传人名字包含这些词就不要（空 = 不排除）", InputType.TYPE_CLASS_TEXT)
         // v1.4.6：常用排除上传者（作用于上面的排除上传者框）
         c3.addView(TextView(this).apply {
@@ -874,6 +888,15 @@ class MainActivity : Activity() {
         etUploadYears = edit(rowUploadYears, "上传年份（北京时间：如 2024 或 2024,2026 或 2024-2027；空 = 不限）", InputType.TYPE_CLASS_TEXT)
         c3.addView(TextView(this).apply {
             text = "上传年份按北京时间判断：支持 2024,2026 / 2024-2027 / 2024~2027（全角数字也认）；可和上传日期区间、上传星期叠加；上传时间未知不过滤。"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(2), 0, dp(2))
+        })
+        // v1.6.0：上传月份（北京时间 1~12；支持多选/区间；空 = 不限）
+        val rowUploadMonths = row(c3)
+        etUploadMonths = edit(rowUploadMonths, "上传月份（北京时间：1~12，如 1,3,12 或 1-6；空 = 不限）", InputType.TYPE_CLASS_TEXT)
+        c3.addView(TextView(this).apply {
+            text = "上传月份按北京时间判断：支持 1,3,12 / 1-6 / 1~6（全角数字也认）；可和上传年份、上传日期区间、上传星期叠加；上传时间未知不过滤。"
             textSize = 12f
             setTextColor(getColor(R.color.text_secondary))
             setPadding(0, dp(2), 0, dp(2))
@@ -1097,6 +1120,22 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c3.addView(cbSkipUnknownTime)
+        // v1.6.0：只抓上传时间未知的文件（和「跳过上传时间未知」互斥）
+        cbOnlyUnknownTime = CheckBox(this).apply {
+            text = "只抓上传时间未知的文件（群文件条目没有上传时间的才算命中；和上面「跳过上传时间未知」互斥）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbOnlyUnknownTime)
+        cbSkipUnknownTime.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbOnlyUnknownTime.isChecked) cbOnlyUnknownTime.isChecked = false
+        }
+        cbOnlyUnknownTime.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbSkipUnknownTime.isChecked) cbSkipUnknownTime.isChecked = false
+        }
 
         // ---- 4. 操作 ----
         val c4 = card(root, "4. 扫描 / 抓取")
@@ -1341,6 +1380,14 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c4.addView(cbAutoExportFailures)
+        // v1.6.0：下载/重试完成后自动导出合并总清单 CSV
+        cbAutoExportSummary = CheckBox(this).apply {
+            text = "下载/重试完成后自动导出合并总清单 CSV（存到保存根目录 总清单_时间.csv；取消不导出，多群合并一份）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c4.addView(cbAutoExportSummary)
         // v1.4.2：任务结束后自动清理残留 .part 临时文件
         cbAutoCleanParts = CheckBox(this).apply {
             text = "任务结束后自动清理残留 .part 临时文件（下载/重试完成或取消后自动清，日志会记清理数量与释放空间）"
@@ -1450,9 +1497,11 @@ class MainActivity : Activity() {
         val rowTools10 = row(c4)
         val btnExportUploaderCategory = button(rowTools10, "导出上传者×分类统计 CSV", primary = false)
         btnExportUploaderCategory.setOnClickListener { exportUploaderCategory() }
+        val btnExportCategoryStats = button(rowTools10, "导出按类型统计 CSV", primary = false)
+        btnExportCategoryStats.setOnClickListener { exportCategoryStats() }
 
         // ---- 5. 命中预览 ----
-        val c5 = card(root, "5. 命中文件预览（最多 200 个）")
+        val c5 = card(root, "5. 命中文件预览（条数可选 100/200/500/1000）")
         // v1.4.9：预览关键词筛选（文件名 / 文件夹 / 上传者 / 群名 / 群号，多词空格分隔需全部命中）
         etPreviewQuery = edit(c5, "预览搜索：文件名 / 文件夹 / 上传者 / 群名（多词空格分隔，空 = 全部）", InputType.TYPE_CLASS_TEXT)
         etPreviewQuery.addTextChangedListener(object : TextWatcher {
@@ -1464,8 +1513,10 @@ class MainActivity : Activity() {
                 if (key != previewKey) loadPreview(key)
             }
         })
-        // v1.5.0：预览排序（默认原顺序 / 大到小 / 小到大 / 新到旧 / 按名字；只改预览展示顺序）
+        // v1.5.0：预览排序（默认原顺序 / 大到小 / 小到大 / 新到旧 / 按名字 / 自然顺序；只改预览展示顺序）
         previewSort = PreviewSort.fromKey(appPrefs().getString(KEY_PREVIEW_SORT, "")).key
+        // v1.6.0：预览最多显示条数（100/200/500/1000，存本机，默认 200）
+        previewLimit = PreviewLimit.parse(appPrefs().getString(KEY_PREVIEW_LIMIT, null))
         c5.addView(TextView(this).apply {
             text = "预览排序（只改下面的展示顺序，不影响扫描结果和下载顺序）"
             textSize = 12f
@@ -1491,6 +1542,32 @@ class MainActivity : Activity() {
             for (i in chunk.size until 3) r.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
         }
         refreshPreviewSortButtons()
+        // v1.6.0：预览条数（只影响下面预览一次显示多少条，不影响扫描/统计/下载）
+        c5.addView(TextView(this).apply {
+            text = "预览最多显示条数（默认 200；只影响下面预览一次显示多少条，不影响扫描、统计和下载）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        for (chunk in PreviewLimit.OPTIONS.chunked(4)) {
+            val r = row(c5)
+            for (n in chunk) {
+                val b = button(r, PreviewLimit.labelOf(n), primary = false)
+                previewLimitButtons[n] = b
+                b.setOnClickListener {
+                    if (previewLimit == n) return@setOnClickListener
+                    previewLimit = n
+                    appPrefs().edit().putString(KEY_PREVIEW_LIMIT, n.toString()).apply()
+                    refreshPreviewLimitButtons()
+                    if (::tvPreview.isInitialized && connected && previewBaseKey.isNotEmpty() && lastState != "scanning") {
+                        val key = previewLoadKey(previewBaseKey, cbPreviewUndone.isChecked)
+                        if (key != previewKey) loadPreview(key)
+                    }
+                }
+            }
+            for (i in chunk.size until 4) r.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        }
+        refreshPreviewLimitButtons()
         // v1.3.2：预览只看还没下载的
         cbPreviewUndone = CheckBox(this).apply {
             text = "预览只看还没下载的（跳过本地已有的文件）"
@@ -1712,6 +1789,12 @@ class MainActivity : Activity() {
             pathRegex = etPathRegex.text.toString(),
             excludeUploaderRegex = etExcludeUploaderRegex.text.toString(),
             uploadYears = etUploadYears.text.toString(),
+            // v1.6.0 新字段
+            excludePathRegex = etExcludePathRegex.text.toString(),
+            uploaderRegex = etUploaderRegex.text.toString(),
+            uploadMonths = etUploadMonths.text.toString(),
+            onlyUnknownTime = cbOnlyUnknownTime.isChecked,
+            autoExportSummary = cbAutoExportSummary.isChecked,
         )
     }
 
@@ -1820,6 +1903,12 @@ class MainActivity : Activity() {
         etPathRegex.setText(d.pathRegex)
         etExcludeUploaderRegex.setText(d.excludeUploaderRegex)
         etUploadYears.setText(d.uploadYears)
+        // v1.6.0 新字段
+        etExcludePathRegex.setText(d.excludePathRegex)
+        etUploaderRegex.setText(d.uploaderRegex)
+        etUploadMonths.setText(d.uploadMonths)
+        cbOnlyUnknownTime.isChecked = d.onlyUnknownTime
+        cbAutoExportSummary.isChecked = d.autoExportSummary
         } finally {
             applyingDraft = false
         }
@@ -1829,6 +1918,8 @@ class MainActivity : Activity() {
         if (cbNameHasCjk.isChecked && cbExcludeNameCjk.isChecked) cbNameHasCjk.isChecked = false
         if (cbNameHasDigit.isChecked && cbExcludeNameDigit.isChecked) cbNameHasDigit.isChecked = false
         if (cbDuplicatesByMd5.isChecked && !cbDuplicatesOnly.isChecked) cbDuplicatesOnly.isChecked = true
+        // v1.6.0：跳过时间未知 / 只抓时间未知互斥（老预设两者同时为 true 时优先跳过未知）
+        if (cbSkipUnknownTime.isChecked && cbOnlyUnknownTime.isChecked) cbOnlyUnknownTime.isChecked = false
         refreshSortButtons()
         refreshDirLayoutButtons()
         refreshConcurrencyButtons()
@@ -3073,6 +3164,16 @@ class MainActivity : Activity() {
         }
     }
 
+    /** 命中预览条数切换按钮（v1.6.0）。 */
+    private fun refreshPreviewLimitButtons() {
+        for ((n, b) in previewLimitButtons) {
+            val active = n == previewLimit
+            val label = PreviewLimit.labelOf(n)
+            b.text = if (active) "✓ " + label else label
+            styleToggle(b, active)
+        }
+    }
+
     /** 保存目录结构切换按钮（v1.1.0）。 */
     private fun refreshDirLayoutButtons() {
         for ((key, b) in dirLayoutButtons) {
@@ -3545,6 +3646,28 @@ class MainActivity : Activity() {
             toast("上传年份写法不对：支持 2024 或 2024,2026 或 2024-2027（年份范围 1970~2100；空 = 不限）")
             return null
         }
+        // v1.6.0：排除路径正则 / 上传者正则 / 上传月份 校验
+        val excludePathRegexText = etExcludePathRegex.text.toString().trim()
+        if (excludePathRegexText.isNotEmpty()) {
+            val err = runCatching { Regex(excludePathRegexText, RegexOption.IGNORE_CASE) }.exceptionOrNull()
+            if (err != null) {
+                toast("排除路径正则写法不对：${err.message?.take(80) ?: "语法错误"}")
+                return null
+            }
+        }
+        val uploaderRegexText = etUploaderRegex.text.toString().trim()
+        if (uploaderRegexText.isNotEmpty()) {
+            val err = runCatching { Regex(uploaderRegexText, RegexOption.IGNORE_CASE) }.exceptionOrNull()
+            if (err != null) {
+                toast("上传者正则写法不对：${err.message?.take(80) ?: "语法错误"}")
+                return null
+            }
+        }
+        val uploadMonthsRaw = etUploadMonths.text.toString().trim()
+        if (uploadMonthsRaw.isNotEmpty() && ScanConfig.parseMonthSet(uploadMonthsRaw).isEmpty()) {
+            toast("上传月份写法不对：支持 1,3,12 或 1-6（月份 1~12；空 = 不限）")
+            return null
+        }
         val hourStartRaw = etUploadHourStart.text.toString().trim()
         var uploadHourStart = -1
         if (hourStartRaw.isNotEmpty()) {
@@ -3666,6 +3789,8 @@ class MainActivity : Activity() {
             nameRegexText.isNotEmpty() || uploadHourStart >= 0 || uploadHourEnd >= 0 ||
             excludeNameRegexText.isNotEmpty() || uploadWeekdaysRaw.isNotEmpty() ||
             pathRegexText.isNotEmpty() || excludeUploaderRegexText.isNotEmpty() || uploadYearsRaw.isNotEmpty() ||
+            excludePathRegexText.isNotEmpty() || uploaderRegexText.isNotEmpty() || uploadMonthsRaw.isNotEmpty() ||
+            cbOnlyUnknownTime.isChecked ||
             minFolderDepth > 0 || maxFolderDepth > 0 ||
             minDownloadTimes > 0 || maxDownloadTimes > 0 || recentHours > 0 ||
             minNameLen > 0 || maxNameLen > 0 ||
@@ -3781,6 +3906,12 @@ class MainActivity : Activity() {
             put("pathRegex", pathRegexText)
             put("excludeUploaderRegex", excludeUploaderRegexText)
             put("uploadYears", uploadYearsRaw)
+            // v1.6.0 新增
+            put("excludePathRegex", excludePathRegexText)
+            put("uploaderRegex", uploaderRegexText)
+            put("uploadMonths", uploadMonthsRaw)
+            put("onlyUnknownTime", cbOnlyUnknownTime.isChecked)
+            put("autoExportSummary", cbAutoExportSummary.isChecked)
         }
     }
 
@@ -3927,6 +4058,14 @@ class MainActivity : Activity() {
     private fun exportUploaderCategory() {
         asyncCall(JSONObject().put("cmd", "exportUploaderCategory"), 8000) { r ->
             if (r != null && r.optBoolean("ok")) toast("上传者×分类统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.6.0：导出按文件类型（大类）统计 CSV。 */
+    private fun exportCategoryStats() {
+        asyncCall(JSONObject().put("cmd", "exportCategoryStats"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("按类型统计已导出：${r.optString("path")}")
             else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }
@@ -4189,6 +4328,22 @@ class MainActivity : Activity() {
                     }
                     if (parts.isNotEmpty()) sb.append("\n文件夹 Top：").append(parts.joinToString(" · "))
                 }
+                // v1.6.0：下载次数 Top（只统计下载次数 > 0 的命中文件，最多 5 个）
+                val topDownloads = scan.optJSONArray("topDownloads")
+                if (topDownloads != null && topDownloads.length() > 0) {
+                    val parts = ArrayList<String>()
+                    for (i in 0 until topDownloads.length()) {
+                        val o = topDownloads.optJSONObject(i) ?: continue
+                        val name = o.optString("name")
+                        val times = o.optInt("downloadTimes")
+                        val gname = o.optString("groupName").ifBlank { o.optString("groupCode") }
+                        parts.add(
+                            if (groupsTotal > 1 && gname.isNotBlank()) "【$gname】$name（$times 次）"
+                            else "$name（$times 次）",
+                        )
+                    }
+                    if (parts.isNotEmpty()) sb.append("\n热门文件 Top：").append(parts.joinToString(" · "))
+                }
                 // v1.4.6：重复文件统计（按文件名 / 按 MD5）+ 已下载/未下载数量
                 if (matched > 0) {
                     val dup = scan.optJSONObject("duplicates")
@@ -4300,10 +4455,10 @@ class MainActivity : Activity() {
         }
     }
 
-    /** v1.4.9：预览刷新 key（任务结果 + 只看未下载 + 预览搜索词）；v1.5.0 加预览排序。 */
+    /** v1.4.9：预览刷新 key（任务结果 + 只看未下载 + 预览搜索词）；v1.5.0 加预览排序；v1.6.0 加预览条数。 */
     private fun previewLoadKey(base: String, undone: Boolean): String {
         val q = if (::etPreviewQuery.isInitialized) etPreviewQuery.text.toString().trim() else ""
-        return "$base:undone=$undone:q=$q:s=$previewSort"
+        return "$base:undone=$undone:q=$q:s=$previewSort:n=$previewLimit"
     }
 
     private fun loadPreview(key: String) {
@@ -4314,9 +4469,11 @@ class MainActivity : Activity() {
         val query = if (::etPreviewQuery.isInitialized) etPreviewQuery.text.toString().trim() else ""
         // v1.5.0：预览排序（在主线程取好）
         val sort = previewSort
+        // v1.6.0：预览最多显示条数（在主线程取好）
+        val limit = previewLimit
         ioExec {
             val r = ProtocolClient.call(
-                JSONObject().put("cmd", "matches").put("offset", 0).put("limit", 200)
+                JSONObject().put("cmd", "matches").put("offset", 0).put("limit", limit)
                     .put("onlyUndone", onlyUndone).put("query", query).put("sort", sort),
                 5000,
             )

@@ -99,6 +99,7 @@ object Formats {
      * - 按扩展名：<群名_群号>/<扩展名小写>（无后缀用「无后缀」；[fileName] 不传时按无后缀算）
      * - 按大小：<群名_群号>/<大小档位>（见 [sizeBucket]；[sizeBytes] 不传按 0 算「小于1MB」）
      * - 按类型+上传者（v1.5.0）：<群名_群号>/<类型>/<上传者>（空上传者用「未知上传者」）
+     * - 按年月+类型（v1.6.0）：<群名_群号>/<yyyy-MM>/<类型>（上传时间缺失用「未知时间」）
      * - 不分目录：<群名_群号>
      * - 自定义目录（v1.3.4）：<群名_群号>/<按 [dirTemplate] 展开的各级目录>，空模板/展开为空时退回「按类型」
      */
@@ -128,6 +129,8 @@ object Formats {
             DirLayout.SIZE -> "$group/${sizeBucket(sizeBytes)}"
             DirLayout.TYPE_UPLOADER ->
                 "$group/${pathSegment(category.label, "其他")}/${pathSegment(uploader.ifBlank { "未知上传者" }, "未知上传者")}"
+            DirLayout.MONTH_TYPE ->
+                "$group/${monthOf(uploadTimeSec)}/${pathSegment(category.label, "其他")}"
             DirLayout.FLAT -> group
             DirLayout.TEMPLATE -> relativeDirTemplate(
                 groupName, groupCode, category, uploader, uploadTimeSec, fileName, sizeBytes, dirTemplate,

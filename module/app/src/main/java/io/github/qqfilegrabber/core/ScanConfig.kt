@@ -87,6 +87,11 @@ import java.util.TimeZone
  * @param pathRegex 路径正则（v1.5.0，空 = 不用）：对所在文件夹完整路径（不含文件名）做忽略大小写的包含匹配；语法不对按不命中处理（界面先拦下）
  * @param excludeUploaderRegex 排除上传者正则（v1.5.0，空 = 不用）：上传者名字忽略大小写包含匹配，命中即排除；语法不对按不排除处理
  * @param uploadYears 上传年份（v1.5.0，空 = 不限）：北京时间年份，支持 2024,2026 / 2024-2027（全角/区间符号也认）；上传时间未知不过滤
+ * @param excludePathRegex 排除路径正则（v1.6.0，空 = 不用）：对所在文件夹完整路径（不含文件名）做忽略大小写的包含匹配，命中即排除；语法不对按不排除处理
+ * @param uploaderRegex 上传者正则（v1.6.0，空 = 不用）：上传者名字忽略大小写包含匹配，不命中就排除；语法不对按不命中处理
+ * @param uploadMonths 上传月份（v1.6.0，空 = 不限）：北京时间月份 1~12，支持 1,3,12 / 1-6（全角/区间符号也认）；上传时间未知不过滤
+ * @param onlyUnknownTime 只抓上传时间未知的文件（v1.6.0）：uploadTimeSec <= 0 的才算命中；和 skipUnknownTime 同时开时没有文件能命中
+ * @param autoExportSummary 任务结束后自动导出合并总清单 CSV（v1.6.0）：下载/重试完成且未取消、有命中时写 总清单_时间.csv 到保存根目录
  */
 data class ScanConfig(
     val groupCode: Long = 0,
@@ -178,6 +183,12 @@ data class ScanConfig(
     val pathRegex: String = "",
     val excludeUploaderRegex: String = "",
     val uploadYears: String = "",
+    // ---- v1.6.0 新增 ----
+    val excludePathRegex: String = "",
+    val uploaderRegex: String = "",
+    val uploadMonths: String = "",
+    val onlyUnknownTime: Boolean = false,
+    val autoExportSummary: Boolean = false,
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
@@ -204,6 +215,16 @@ data class ScanConfig(
         else runCatching { Regex(excludeUploaderRegex, RegexOption.IGNORE_CASE) }.getOrNull()
     }
     private val uploadYearSet: Set<Int> by lazy { parseYearSet(uploadYears) }
+    // v1.6.0：排除路径正则 / 上传者正则（只编译一次；语法不对分别按不排除 / 不命中处理）；上传月份集合
+    private val excludePathRegexCompiled: Regex? by lazy {
+        if (excludePathRegex.isBlank()) null
+        else runCatching { Regex(excludePathRegex, RegexOption.IGNORE_CASE) }.getOrNull()
+    }
+    private val uploaderRegexCompiled: Regex? by lazy {
+        if (uploaderRegex.isBlank()) null
+        else runCatching { Regex(uploaderRegex, RegexOption.IGNORE_CASE) }.getOrNull()
+    }
+    private val uploadMonthSet: Set<Int> by lazy { parseMonthSet(uploadMonths) }
 
     /** 归一化（v1.4.0）：nfkc 开启时先全角转半角，再转小写；关闭时只转小写（行为和以前一致）。 */
     private fun norm(s: String): String {
@@ -312,6 +333,8 @@ data class ScanConfig(
         if (excludeNameDigit && baseNameWithoutExt(lower).any { it.isDigit() }) return false
         if (skipRootFiles && folderPath.isBlank()) return false
         if (skipUnknownTime && entry.uploadTimeSec <= 0L) return false
+        // v1.6.0：只抓上传时间未知的文件（没有上传时间的才算命中；和 skipUnknownTime 互斥）
+        if (onlyUnknownTime && entry.uploadTimeSec > 0L) return false
         // v1.4.8：文件名正则（对完整文件名，忽略大小写；非法正则按不命中，界面会先拦下）
         // v1.4.9：编译结果缓存到 nameRegexCompiled（只编译一次）；纯空白正则按没填处理；对保留大小写的文件名匹配
         if (nameRegex.isNotBlank()) {
@@ -328,6 +351,14 @@ data class ScanConfig(
             val re = pathRegexCompiled ?: return false
             val rawPath = if (nfkc) Normalizer.normalize(folderPath, Normalizer.Form.NFKC) else folderPath
             if (!re.containsMatchIn(rawPath)) return false
+        }
+        // v1.6.0：排除路径正则（对所在文件夹完整路径忽略大小写匹配；命中即排除；语法不对视为未填）
+        if (excludePathRegex.isNotBlank()) {
+            val re = excludePathRegexCompiled
+            if (re != null) {
+                val rawPath = if (nfkc) Normalizer.normalize(folderPath, Normalizer.Form.NFKC) else folderPath
+                if (re.containsMatchIn(rawPath)) return false
+            }
         }
         // v1.4.8：所在文件夹深度范围（根目录 0，/资料 1，/资料/子目录 2；0 = 不限）
         if (minFolderDepth > 0 || maxFolderDepth > 0) {
@@ -392,7 +423,13 @@ data class ScanConfig(
             val u = norm(entry.uploader)
             if (exu.any { u.contains(it) }) return false
         }
-        // 6c) v1.5.0：排除上传者正则（对上传者名字忽略大小写匹配；命中即排除；语法不对按不排除）
+        // 6c) v1.6.0：上传者正则（对上传者名字忽略大小写匹配；不命中就排除；语法不对按不命中）
+        if (uploaderRegex.isNotBlank()) {
+            val re = uploaderRegexCompiled ?: return false
+            val rawUploader = if (nfkc) Normalizer.normalize(entry.uploader, Normalizer.Form.NFKC) else entry.uploader
+            if (!re.containsMatchIn(rawUploader)) return false
+        }
+        // 6d) v1.5.0：排除上传者正则（对上传者名字忽略大小写匹配；命中即排除；语法不对按不排除）
         if (excludeUploaderRegex.isNotBlank()) {
             val re = excludeUploaderRegexCompiled
             if (re != null) {
@@ -436,6 +473,11 @@ data class ScanConfig(
         val years = uploadYearSet
         if (years.isNotEmpty() && entry.uploadTimeSec > 0L) {
             if (beijingYear(entry.uploadTimeSec) !in years) return false
+        }
+        // 5i) v1.6.0 上传月份：按北京时间月份过滤（1~12，支持多选/区间）；上传时间未知不过滤
+        val months = uploadMonthSet
+        if (months.isNotEmpty() && entry.uploadTimeSec > 0L) {
+            if (beijingMonth(entry.uploadTimeSec) !in months) return false
         }
         return true
     }
@@ -575,6 +617,52 @@ data class ScanConfig(
             if (!Regex("\\d{4}").matches(t)) return null
             val y = t.toIntOrNull() ?: return null
             return if (y in 1970..2100) y else null
+        }
+
+        /**
+         * 上传时间（秒）→ 北京时间月份（v1.6.0）：1~12，固定 UTC+8；<=0 返回 0。
+         */
+        fun beijingMonth(uploadTimeSec: Long): Int {
+            if (uploadTimeSec <= 0L) return 0
+            return runCatching {
+                val fmt = SimpleDateFormat("MM", Locale.US)
+                fmt.timeZone = TimeZone.getTimeZone("UTC")
+                fmt.format(Date((uploadTimeSec + 8L * 3600L) * 1000L)).toInt()
+            }.getOrDefault(0)
+        }
+
+        /**
+         * 解析上传月份输入（v1.6.0）→ 月份集合；空/无有效内容返回空集合（= 不限）。
+         * 支持 1,3,12 / 1-6 / 1~6 / 1 至 6（全角数字和符号先 NFKC 归一）；
+         * 月份限制在 1..12，非法片段和倒序区间忽略，不抛异常。
+         */
+        fun parseMonthSet(raw: String?): Set<Int> {
+            if (raw.isNullOrBlank()) return emptySet()
+            val n = Normalizer.normalize(raw, Normalizer.Form.NFKC).trim()
+                .replace(Regex("\\s*([-~—–至到])\\s*")) { it.groupValues[1] }
+            val out = LinkedHashSet<Int>()
+            for (tok in n.split(' ', '\t', '\n', '\r', ',', '，', '、', ';', '；', '\u3000')) {
+                val t = tok.trim()
+                if (t.isEmpty()) continue
+                val parts = t.split(Regex("[-~—–至到]"))
+                if (parts.size == 1) {
+                    monthToken(parts[0])?.let { out.add(it) }
+                } else if (parts.size == 2) {
+                    val a = monthToken(parts[0])
+                    val b = monthToken(parts[1])
+                    if (a != null && b != null && a <= b) {
+                        for (m in a..b) out.add(m)
+                    }
+                }
+            }
+            return out
+        }
+
+        private fun monthToken(raw: String): Int? {
+            val t = raw.trim()
+            if (!Regex("\\d{1,2}").matches(t)) return null
+            val m = t.toIntOrNull() ?: return null
+            return if (m in 1..12) m else null
         }
 
         /** 文件名主体（v1.4.6）：去掉最后一个点后面的扩展名；没有点或点在开头时原样返回（已去首尾空白）。 */

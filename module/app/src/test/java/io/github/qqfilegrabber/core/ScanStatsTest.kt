@@ -192,4 +192,37 @@ class ScanStatsTest {
         val blankName = ScanStats.topFolders(listOf(f("x", 300, "  ", "资料")), 5)
         assertEquals("", blankName[0].groupName)
     }
+
+// ---------- v1.6.0：下载次数 Top ----------
+
+    @Test
+    fun v160_topDownloads_skipsZero_sortsByTimesThenNameAndLimits() {
+        fun dl(name: String, times: Int, code: Long, gname: String) = MatchEntry(
+            fileId = "id-$code-$name", name = name, folderPath = "", category = FileCategory.OTHER,
+            size = 1, busId = 102, downloadTimes = times, groupCode = code, groupName = gname,
+        )
+        val list = listOf(
+            dl("zero.pdf", 0, 9, "零下载"),
+            dl("a.pdf", 50, 200, " 二群 "),
+            dl("b.pdf", 100, 100, "一群"),
+            dl("c.pdf", 50, 100, "一群"),
+            dl("d.pdf", 50, 50, "三群"),
+            dl("c.pdf", 50, 100, "一群"),
+        )
+        val top = ScanStats.topDownloads(list, 5)
+        // 100 次排第一；50 次按文件名升序 a < c < d；同名同次数的两条重复命中都保留、群号升序稳定
+        assertEquals(listOf("b.pdf", "a.pdf", "c.pdf", "c.pdf", "d.pdf"), top.map { it.name })
+        assertEquals(100, top[0].downloadTimes)
+        assertEquals("二群", top[1].groupName)
+        assertEquals(200L, top[1].groupCode)
+        // limit 截断
+        assertEquals(listOf("b.pdf", "a.pdf"), ScanStats.topDownloads(list, 2).map { it.name })
+        assertTrue(ScanStats.topDownloads(emptyList(), 5).isEmpty())
+        assertTrue(ScanStats.topDownloads(list, 0).isEmpty())
+        assertTrue(ScanStats.topDownloads(list, -1).isEmpty())
+        // 没有任何下载次数 > 0 时返回空
+        assertTrue(ScanStats.topDownloads(listOf(dl("z.pdf", 0, 1, "群")), 5).isEmpty())
+        // 不改原列表
+        assertEquals(listOf("zero.pdf", "a.pdf", "b.pdf", "c.pdf", "d.pdf", "c.pdf"), list.map { it.name })
+    }
 }

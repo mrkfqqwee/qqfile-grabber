@@ -109,6 +109,40 @@ object ScanStats {
         val count: Int,
     )
 
+    /** 热门文件（v1.6.0）：按群文件条目里的下载次数排序。 */
+    data class DownloadCount(
+        val name: String,
+        val groupCode: Long,
+        val groupName: String,
+        val downloadTimes: Int,
+    )
+
+    /**
+     * 下载次数 Top（v1.6.0）：只看 downloadTimes > 0 的命中文件，按下载次数从多到少；
+     * 同次数按文件名升序、群号升序、群名升序；群名去首尾空白。空列表或 limit <= 0 返回空；纯函数不改原列表。
+     */
+    fun topDownloads(matches: List<MatchEntry>, limit: Int = 5): List<DownloadCount> {
+        if (matches.isEmpty() || limit <= 0) return emptyList()
+        return matches.asSequence()
+            .filter { it.downloadTimes > 0 }
+            .map {
+                DownloadCount(
+                    name = it.name,
+                    groupCode = it.groupCode,
+                    groupName = it.groupName.trim(),
+                    downloadTimes = it.downloadTimes,
+                )
+            }
+            .sortedWith(
+                compareByDescending<DownloadCount> { it.downloadTimes }
+                    .thenBy { it.name }
+                    .thenBy { it.groupCode }
+                    .thenBy { it.groupName },
+            )
+            .take(limit)
+            .toList()
+    }
+
     /**
      * 文件夹 Top（v1.5.0）：按 群号 + 所在文件夹 归组计数，数量从多到少；同数量按群号升序、文件夹升序。
      * 根目录（folderPath 为空）归一成 "/"；空列表或 limit <= 0 返回空；纯函数不改原列表。

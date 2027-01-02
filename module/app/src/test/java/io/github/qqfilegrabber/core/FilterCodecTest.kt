@@ -87,6 +87,12 @@ class FilterCodecTest {
         uploadHourEnd = "6",
         minFolderDepth = "1",
         maxFolderDepth = "3",
+        // v1.6.0
+        excludePathRegex = "旧版|备份",
+        uploaderRegex = "张三|老师",
+        uploadMonths = "1-6,12",
+        onlyUnknownTime = true,
+        autoExportSummary = true,
     )
 
     @Test

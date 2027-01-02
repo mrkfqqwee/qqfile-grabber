@@ -8,6 +8,7 @@ import io.github.qqfilegrabber.core.GroupTarget
 import io.github.qqfilegrabber.core.MatchEntry
 import io.github.qqfilegrabber.core.NameMatchMode
 import io.github.qqfilegrabber.core.PreviewFilter
+import io.github.qqfilegrabber.core.PreviewLimit
 import io.github.qqfilegrabber.core.PreviewSort
 import io.github.qqfilegrabber.core.ScanConfig
 import io.github.qqfilegrabber.core.ScanEngine
@@ -30,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.5.1"
+    const val VERSION = "1.6.0"
 
     private val started = AtomicBoolean(false)
 
@@ -186,6 +187,12 @@ object GrabServer {
         }
         "exportUploaderCategory" -> {
             val path = GrabController.exportUploaderCategoryCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        // v1.6.0：导出按文件类型统计 CSV
+        "exportCategoryStats" -> {
+            val path = GrabController.exportCategoryStatsCsv()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("没有可导出的命中文件，或写不进保存目录")
         }
@@ -411,6 +418,12 @@ object GrabServer {
             pathRegex = c.optString("pathRegex", "").trim(),
             excludeUploaderRegex = c.optString("excludeUploaderRegex", "").trim(),
             uploadYears = c.optString("uploadYears", "").trim(),
+            // ---- v1.6.0 新增 ----
+            excludePathRegex = c.optString("excludePathRegex", "").trim(),
+            uploaderRegex = c.optString("uploaderRegex", "").trim(),
+            uploadMonths = c.optString("uploadMonths", "").trim(),
+            onlyUnknownTime = c.optBoolean("onlyUnknownTime", false),
+            autoExportSummary = c.optBoolean("autoExportSummary", false),
         )
     }
 
@@ -513,6 +526,18 @@ object GrabServer {
             )
         }
         sj.put("topFolders", tfArr)
+        // v1.6.0：下载次数 Top（最多 5 个，只统计下载次数 > 0 的命中文件）
+        val tdArr = JSONArray()
+        for (dc in ScanStats.topDownloads(matchSnapshot, 5)) {
+            tdArr.put(
+                JSONObject()
+                    .put("name", dc.name)
+                    .put("downloadTimes", dc.downloadTimes)
+                    .put("groupCode", dc.groupCode.toString())
+                    .put("groupName", dc.groupName),
+            )
+        }
+        sj.put("topDownloads", tdArr)
         // v1.4.6：扫描汇总显示重复文件统计（按文件名 / 按 MD5）+ 已下载/未下载数量
         val dupName = ScanStats.duplicateStats(matchSnapshot, byMd5 = false)
         val dupMd5 = ScanStats.duplicateStats(matchSnapshot, byMd5 = true)
@@ -557,7 +582,8 @@ object GrabServer {
 
     private fun matches(req: JSONObject): JSONObject {
         val offset = req.optInt("offset", 0).coerceAtLeast(0)
-        val limit = req.optInt("limit", 100).coerceIn(1, 500)
+        // v1.6.0：预览条数可选 100/200/500/1000，服务端上限同步放宽到 1000
+        val limit = req.optInt("limit", 100).coerceIn(1, PreviewLimit.MAX)
         val arr = JSONArray()
         // v1.2.0：预览里标注「已下载」（v1.2.1 起和 exists 同口径：直写模式还会校验台账里记的文件真的还在）
         // v1.4.9：改走只读台账判定，预览轮询不构造 sink、不在 Download 建目录/写 .write_probe

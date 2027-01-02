@@ -540,4 +540,26 @@ class FormatsTest {
             ),
         )
     }
+
+// ---------- v1.6.0：按年月+类型目录结构 ----------
+
+    @Test
+    fun v160_monthTypeDirLayout_andEnumParsing() {
+        assertEquals(
+            "学习群_123456/2023-11/文档",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.MONTH_TYPE, uploadTimeSec = 1700000000L),
+        )
+        assertEquals(
+            "学习群_123456/未知时间/视频",
+            Formats.relativeDir("学习群", 123456, FileCategory.VIDEO, DirLayout.MONTH_TYPE, uploadTimeSec = 0L),
+        )
+        assertEquals(
+            "学习群_123456/2023-11/图片",
+            Formats.relativeDir("学习群", 123456, FileCategory.IMAGE, DirLayout.MONTH_TYPE, uploadTimeSec = 1700000000L),
+        )
+        assertEquals(DirLayout.MONTH_TYPE, DirLayout.fromKey("month_type"))
+        assertEquals("按年月+类型", DirLayout.labelOf("month_type"))
+        assertTrue(DirLayout.KEYS.contains("month_type"))
+        assertEquals(DirLayout.CATEGORY, DirLayout.fromKey("month_type_bogus"))
+    }
 }

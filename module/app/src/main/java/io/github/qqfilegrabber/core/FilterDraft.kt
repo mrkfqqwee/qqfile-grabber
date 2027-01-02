@@ -94,6 +94,12 @@ data class FilterDraft(
     val pathRegex: String = "",
     val excludeUploaderRegex: String = "",
     val uploadYears: String = "",
+    // ---- v1.6.0 新增 ----
+    val excludePathRegex: String = "",
+    val uploaderRegex: String = "",
+    val uploadMonths: String = "",
+    val onlyUnknownTime: Boolean = false,
+    val autoExportSummary: Boolean = false,
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -173,6 +179,12 @@ data class FilterDraft(
         append("pathRegex=").append(sanitize(pathRegex)).append('\n')
         append("excludeUploaderRegex=").append(sanitize(excludeUploaderRegex)).append('\n')
         append("uploadYears=").append(sanitize(uploadYears)).append('\n')
+        // v1.6.0
+        append("excludePathRegex=").append(sanitize(excludePathRegex)).append('\n')
+        append("uploaderRegex=").append(sanitize(uploaderRegex)).append('\n')
+        append("uploadMonths=").append(sanitize(uploadMonths)).append('\n')
+        append("onlyUnknownTime=").append(onlyUnknownTime).append('\n')
+        append("autoExportSummary=").append(autoExportSummary).append('\n')
     }
 
     companion object {
@@ -267,6 +279,11 @@ data class FilterDraft(
                     "pathRegex" -> d.copy(pathRegex = v)
                     "excludeUploaderRegex" -> d.copy(excludeUploaderRegex = v)
                     "uploadYears" -> d.copy(uploadYears = v)
+                    "excludePathRegex" -> d.copy(excludePathRegex = v)
+                    "uploaderRegex" -> d.copy(uploaderRegex = v)
+                    "uploadMonths" -> d.copy(uploadMonths = v)
+                    "onlyUnknownTime" -> d.copy(onlyUnknownTime = v.toBoolean())
+                    "autoExportSummary" -> d.copy(autoExportSummary = v.toBoolean())
                     else -> d
                 }
             }

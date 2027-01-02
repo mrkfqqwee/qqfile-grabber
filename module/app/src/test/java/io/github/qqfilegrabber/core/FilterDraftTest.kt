@@ -479,4 +479,36 @@ class FilterDraftTest {
         assertEquals("", old.excludeUploaderRegex)
         assertEquals("", old.uploadYears)
     }
+
+// ---------- v1.6.0 新增 5 个字段 ----------
+
+    @Test
+    fun v160Fields_roundTrip_and_oldDraftDefaults() {
+        val d = FilterDraft(
+            excludePathRegex = "旧版|备份",
+            uploaderRegex = "张三|老师",
+            uploadMonths = "1-3,12",
+            onlyUnknownTime = true,
+            autoExportSummary = true,
+        )
+        val back = FilterDraft.decode(d.encode())
+        assertEquals(d, back)
+        assertEquals("旧版|备份", back.excludePathRegex)
+        assertEquals("张三|老师", back.uploaderRegex)
+        assertEquals("1-3,12", back.uploadMonths)
+        assertTrue(back.onlyUnknownTime)
+        assertTrue(back.autoExportSummary)
+        // 老草稿没有 v1.6.0 的 key 时回默认值
+        val old = FilterDraft.decode("types=doc\nuploadYears=2024-2026\nkeyword=讲义\n")
+        assertEquals("", old.excludePathRegex)
+        assertEquals("", old.uploaderRegex)
+        assertEquals("", old.uploadMonths)
+        assertFalse(old.onlyUnknownTime)
+        assertFalse(old.autoExportSummary)
+        // 非法布尔值按 false
+        val bad = FilterDraft.decode("onlyUnknownTime=yes\nautoExportSummary=1\nexcludePathRegex=旧版\n")
+        assertFalse(bad.onlyUnknownTime)
+        assertFalse(bad.autoExportSummary)
+        assertEquals("旧版", bad.excludePathRegex)
+    }
 }

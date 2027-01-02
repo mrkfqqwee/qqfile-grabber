@@ -13,7 +13,7 @@ class PreviewSortTest {
 
     @Test
     fun options_andKeyFallback() {
-        assertEquals(5, PreviewSort.OPTIONS.size)
+        assertEquals(6, PreviewSort.OPTIONS.size)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey(null).key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("").key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("bogus").key)
@@ -21,6 +21,30 @@ class PreviewSortTest {
         assertEquals("小到大", PreviewSort.fromKey("size_asc").label)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("   ").key)
         assertEquals(PreviewSort.NAME_ASC, PreviewSort.fromKey("name_asc").key)
+        assertEquals(PreviewSort.NATURAL_ASC, PreviewSort.fromKey(" NATURAL_ASC ").key)
+        assertEquals("自然顺序", PreviewSort.fromKey("natural_asc").label)
+    }
+
+    @Test
+    fun v160_naturalSort_numbersByValue_andTieBreaksBySize() {
+        val list = listOf(
+            m("第10课.pdf", 10, 0),
+            m("第2课.pdf", 30, 0),
+            m("第1课.pdf", 20, 0),
+            m("第2课.pdf", 5, 0),
+            m("A.pdf", 1, 0),
+        )
+        // 数字按数值：第1课 < 第2课（同名再按大小 5 < 30） < 第10课；A.pdf 忽略大小写排最前
+        assertEquals(
+            listOf("A.pdf", "第1课.pdf", "第2课.pdf", "第2课.pdf", "第10课.pdf"),
+            PreviewSort.sort(list, PreviewSort.NATURAL_ASC).map { it.name },
+        )
+        assertEquals(
+            listOf(5L, 30L),
+            PreviewSort.sort(list, PreviewSort.NATURAL_ASC).filter { it.name == "第2课.pdf" }.map { it.size },
+        )
+        // 不改原列表
+        assertEquals("第10课.pdf", list.first().name)
     }
 
     @Test

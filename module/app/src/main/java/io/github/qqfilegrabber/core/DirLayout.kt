@@ -9,6 +9,7 @@ package io.github.qqfilegrabber.core
  * - [EXT] 按扩展名（v1.3.0；小写，如 pdf / apk，无后缀放「无后缀」）
  * - [SIZE] 按大小分档（v1.3.2；小于1MB / 1-10MB / 10-100MB / 100MB以上）
  * - [TYPE_UPLOADER] 按类型 + 上传者两级目录（v1.5.0；<类型>/<上传者>）
+ * - [MONTH_TYPE] 按年月 + 类型两级目录（v1.6.0；<yyyy-MM>/<类型>，上传时间缺失用「未知时间」）
  * - [FLAT] 不分目录，全部直接放在群目录下
  * - [TEMPLATE] 自定义目录模板（v1.3.4；见 Formats.relativeDirTemplate，支持 {群名} {分类} {扩展名} {上传者} {年月} {日期} {大小档} 等占位符）
  */
@@ -20,6 +21,7 @@ enum class DirLayout(val key: String, val label: String) {
     EXT("ext", "按扩展名"),
     SIZE("size", "按大小"),
     TYPE_UPLOADER("type_uploader", "按类型+上传者"),
+    MONTH_TYPE("month_type", "按年月+类型"),
     FLAT("flat", "不分目录"),
     TEMPLATE("template", "自定义目录");
 
