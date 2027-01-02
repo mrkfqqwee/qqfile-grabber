@@ -12,42 +12,12 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Prepare dir
-        run: mkdir -p /tmp/qfg_sync144
-      - name: Download APK
-        run: curl -4 -sS -L -f --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20 --max-time 300 -A "Mozilla/5.0" -o /tmp/qfg_sync144/QQ群文件抓取器-v1.4.4.apk "https://aka.doubaocdn.com/s/oRS4tqmshb"
-      - name: Download ZIP
-        run: curl -4 -sS -L -f --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20 --max-time 300 -A "Mozilla/5.0" -o /tmp/qfg_sync144/QQ群文件抓取器-v1.4.4-source.zip "https://aka.doubaocdn.com/s/jAK12t2ehT"
-      - name: Download manual
-        run: curl -4 -sS -L -f --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20 --max-time 300 -A "Mozilla/5.0" -o /tmp/qfg_sync144/使用说明.md "https://aka.doubaocdn.com/s/jEnUnPQ0JF"
-      - name: Download record
-        run: curl -4 -sS -L -f --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20 --max-time 300 -A "Mozilla/5.0" -o /tmp/qfg_sync144/验证记录.md "https://aka.doubaocdn.com/s/f3Gy8PmdRC"
-      - name: Download readme
-        run: curl -4 -sS -L -f --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20 --max-time 300 -A "Mozilla/5.0" -o /tmp/qfg_sync144/README.md "https://aka.doubaocdn.com/s/ZiJXKEVPx8"
-      - name: Verify sha256
+      - name: Diagnose CDN
         run: |
-          set -euo pipefail
-          echo "d1dce9f73525c64fd446d3e2058e91fbafc2d9aede5d6139ec196019f20677  /tmp/qfg_sync144/QQ群文件抓取器-v1.4.4.apk" | sha256sum -c -
-          echo "0621fd04c1682aec13feddc6c2727722177b1051bde079033a443504e0175be8  /tmp/qfg_sync144/QQ群文件抓取器-v1.4.4-source.zip" | sha256sum -c -
-          echo "fdf00a128ede3866bc7cbdeed727bdc0a30690ace3d2f3073d4273fdcb8b6cfa  /tmp/qfg_sync144/使用说明.md" | sha256sum -c -
-          echo "5f3fe907ae2d4f04cf3d7e9e3e99cc167238d72a81dc6aa3dc1dc4f54321b9b1  /tmp/qfg_sync144/验证记录.md" | sha256sum -c -
-      - name: Apply and push
-        run: |
-          set -euo pipefail
-          cp /tmp/qfg_sync144/QQ群文件抓取器-v1.4.4.apk .
-          cp /tmp/qfg_sync144/QQ群文件抓取器-v1.4.4-source.zip .
-          cp /tmp/qfg_sync144/使用说明.md 使用说明.md
-          cp /tmp/qfg_sync144/验证记录.md 验证记录.md
-          cp /tmp/qfg_sync144/README.md README.md
-          mkdir -p /tmp/qfg_sync144/unz
-          unzip -q -o /tmp/qfg_sync144/QQ群文件抓取器-v1.4.4-source.zip 'QQ群文件抓取器-v1.4.4/module/*' -d /tmp/qfg_sync144/unz
-          rm -rf module
-          cp -a /tmp/qfg_sync144/unz/QQ群文件抓取器-v1.4.4/module module
-          find module -type f \( -name '*.jks' -o -name '*.keystore' -o -name '*.iml' -o -name 'local.properties' -o -name 'keystore.properties' \) -delete
-          rm -f .github/workflows/sync*.yml
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -m "release: v1.4.4 artifacts + module source"
-          git push
+          set +e
+          mkdir -p /tmp/qfg_sync144
+          out=$(curl -4 -sS -L --max-time 25 -o /tmp/qfg_sync144/test.apk -w 'http=%{http_code} size=%{size_download}' -A 'Mozilla/5.0' 'https://aka.doubaocdn.com/s/oRS4tqmshb' 2>&1)
+          code=$?
+          ls -l /tmp/qfg_sync144/test.apk 2>&1 | head -2
+          echo "::error::diag code=$code $out"
+          exit 1
