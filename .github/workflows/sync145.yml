@@ -1,0 +1,44 @@
+name: sync-v145
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download artifacts
+        run: |
+          set -e
+          curl -fL --retry 3 --connect-timeout 20 --max-time 180 -o apk.tmp 'https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/089c46009bea424eb9904b09c982dcd9.apk?lk3s=8e244e95&rcl=021798848875199fdbddc0100160170ffd50000000000278ace0d&rrcfp=cb23d0ed&x-expires=1799454469&x-signature=N1n6kaeDZRpDvRTsVX5k0dNOZyM%3D'
+          curl -fL --retry 3 --connect-timeout 20 --max-time 180 -o src.tmp 'https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/800e0710088b49e9b5bec11916a392ae.zip?lk3s=8e244e95&rcl=021798848875199fdbddc0100160170ffd50000000000278ace0d&rrcfp=cb23d0ed&x-expires=1799454469&x-signature=hI7jQwuk4ak72pPmtgCfVl5Rmpc%3D'
+          curl -fL --retry 3 --connect-timeout 20 --max-time 180 -o readme.tmp 'https://p26-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/15da36f644d04517ae46d994af034a1e.md?lk3s=8e244e95&rcl=021798848875199fdbddc0100160170ffd50000000000278ace0d&rrcfp=cb23d0ed&x-expires=1799454530&x-signature=hEbJaHwcOCykUZj9jxboOl34Ggo%3D'
+      - name: Verify and unpack
+        run: |
+          set -e
+          test "$(sha256sum apk.tmp | cut -d' ' -f1)" = "953acf852d35a085b68fb5f087e8a77beb90fd6b69499afbc6ebb373db90e262"
+          test "$(sha256sum src.tmp | cut -d' ' -f1)" = "f6bfbc89ed8732d976e491e6dfa71669cc9e12225b57ab8efabb7fd00351449f"
+          test "$(sha256sum readme.tmp | cut -d' ' -f1)" = "bc06810c11688439eb9c93b4a8596cb0e13888c3221feaa00b9ccb8885b5f3fb"
+          mv apk.tmp 'QQ群文件抓取器-v1.4.5.apk'
+          mv src.tmp 'QQ群文件抓取器-v1.4.5-source.zip'
+          mv readme.tmp README.md
+          rm -rf /tmp/src && mkdir -p /tmp/src
+          unzip -q 'QQ群文件抓取器-v1.4.5-source.zip' -d /tmp/src
+          rm -rf module
+          mv '/tmp/src/QQ群文件抓取器-v1.4.5/module' module
+          cp '/tmp/src/QQ群文件抓取器-v1.4.5/使用说明.md' 使用说明.md
+          cp '/tmp/src/QQ群文件抓取器-v1.4.5/验证记录.md' 验证记录.md
+          rm -f module/local.properties module/keystore.properties
+          rm -rf module/keystore
+          rm -f .github/workflows/sync145.yml
+      - name: Commit and push
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --stat
+          git commit -m "release: v1.4.5 artifacts + module source"
+          git push origin HEAD:main
