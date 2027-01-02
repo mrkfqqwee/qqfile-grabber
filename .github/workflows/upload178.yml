@@ -1,0 +1,49 @@
+name: upload178
+on:
+  push:
+    paths:
+      - '.github/workflows/upload178.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download v1.7.8 files
+        run: |
+          set -e
+          curl -fsSL --retry 3 --max-time 180 -o qfg178.apk 'https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/19b88fb39732478c910b57a9cdaa58fc.apk?lk3s=8e244e95&rcl=021798870275618fdbddc070003061c375856967b000077684f32&rrcfp=cb23d0ed&x-expires=1799475958&x-signature=xskGAm3M%2BhK4v483Hg1twmmpBXY%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg178-src.zip 'https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/1eff1a4871f3448c91460e871053e8b1.zip?lk3s=8e244e95&rcl=021798870275618fdbddc070003061c375856967b000077684f32&rrcfp=cb23d0ed&x-expires=1799475958&x-signature=vX3yuUj21GOjyquQQpSppfF9MNg%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg178-manual.md 'https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/49168663236542c5a8d37987782395bc.md?lk3s=8e244e95&rcl=021798870275618fdbddc070003061c375856967b000077684f32&rrcfp=cb23d0ed&x-expires=1799475958&x-signature=Bqwv7Z%2F%2Bw02AyC6PFevAIpcvSXk%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg178-record.md 'https://p26-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/0f6140b2694c4e39ad2de811cf8dd341.md?lk3s=8e244e95&rcl=021798870275618fdbddc070003061c375856967b000077684f32&rrcfp=cb23d0ed&x-expires=1799475958&x-signature=bLuHet9dcJHQ%2FJklddpp%2BkF7cqI%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg178-readme.md 'https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/3602e3bee260410187a45ea2bc23113c.md?lk3s=8e244e95&rcl=021798870275618fdbddc070003061c375856967b000077684f32&rrcfp=cb23d0ed&x-expires=1799475958&x-signature=6GInQuehCKEHfG8p35VTGb0aqGQ%3D'
+          sha256sum -c <<'SUMS'
+          7ef61ba17f748b6109daef167ca8a3de8407a700d7f309f784becdf842175e32  qfg178.apk
+          3ffef178629a404916102dd97cd1bf2ab769679a47efb6c527acc342a6674d88  qfg178-src.zip
+          db1976e641b64f7788ab90668f0909b42a9fd42798ef1a4c547514f36375f974  qfg178-manual.md
+          325f6dc0b74bab372193715739c7e814a7d34d392fb2e55813a256fc90ae39fa  qfg178-record.md
+          a0fbf8787e8d73a931eeb623d5e3db2940fbbfe4a23e399660db37a757dcd6b3  qfg178-readme.md
+          SUMS
+      - name: Update repo files
+        run: |
+          set -e
+          rm -rf /tmp/qfg_src && mkdir -p /tmp/qfg_src
+          unzip -q qfg178-src.zip -d /tmp/qfg_src
+          rm -rf module
+          cp -r '/tmp/qfg_src/QQ群文件抓取器-v1.7.8/module' module
+          rm -rf module/local.properties module/keystore.properties module/keystore
+          mv qfg178.apk 'QQ群文件抓取器-v1.7.8.apk'
+          mv qfg178-src.zip 'QQ群文件抓取器-v1.7.8-source.zip'
+          mv qfg178-manual.md '使用说明.md'
+          mv qfg178-record.md '验证记录.md'
+          mv qfg178-readme.md README.md
+          rm -f .github/workflows/upload178.yml
+      - name: Commit and push
+        run: |
+          set -e
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'Sync v1.7.8 (APK, source zip, docs, module)'
+          git push origin main
