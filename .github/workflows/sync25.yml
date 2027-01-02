@@ -12,12 +12,11 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - name: Diagnose CDN
+      - name: Diagnose direct byteimg
         run: |
           set +e
           mkdir -p /tmp/qfg_sync144
-          out=$(curl -4 -sS -L --max-time 25 -o /tmp/qfg_sync144/test.apk -w 'http=%{http_code} size=%{size_download}' -A 'Mozilla/5.0' 'https://aka.doubaocdn.com/s/oRS4tqmshb' 2>&1)
+          out=$(curl -4 -sS -L --max-time 25 -o /tmp/qfg_sync144/test.apk -w 'http=%{http_code} size=%{size_download}' -A 'Mozilla/5.0' 'https://p26-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/8849003305ba41a1a1f73f3303a645d9.apk?lk3s=8e244e95&rcl=021798847031816fdbddc01000c040eff2c00000000008d2eb037&rrcfp=cb23d0ed&x-expires=1799452370&x-signature=r7IH%2FvADK4C6uXKmNl0qPnBf9SU%3D' 2>&1)
           code=$?
-          ls -l /tmp/qfg_sync144/test.apk 2>&1 | head -2
           echo "::error::diag code=$code $out"
           exit 1
