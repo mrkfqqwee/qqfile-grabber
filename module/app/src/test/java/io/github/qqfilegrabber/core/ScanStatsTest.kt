@@ -155,4 +155,41 @@ class ScanStatsTest {
         // 不改原列表
         assertEquals(listOf("b.mp4", "a.mp4", "huge.zip", "tiny.txt", "mid.pdf"), list.map { it.name })
     }
+
+    // ---------- v1.5.0：文件夹 Top ----------
+
+    @Test
+    fun v150_topFolders_groupsByGroupAndFolder_sortsAndLimits() {
+        fun f(name: String, code: Long, gname: String, folder: String) = MatchEntry(
+            fileId = "id-$code-$folder-$name", name = name, folderPath = folder, category = FileCategory.OTHER,
+            size = 1, busId = 102, groupCode = code, groupName = gname,
+        )
+        val list = listOf(
+            f("a.pdf", 100, "学习群", "资料"),
+            f("b.pdf", 100, "学习群", "资料"),
+            f("c.pdf", 100, "学习群", ""),
+            f("d.pdf", 200, "别的群", "资料"),
+            f("e.pdf", 200, "别的群", "资料"),
+        )
+        val top = ScanStats.topFolders(list, 5)
+        assertEquals(
+            listOf(
+                ScanStats.FolderCount(100, "学习群", "资料", 2),
+                ScanStats.FolderCount(200, "别的群", "资料", 2),
+                ScanStats.FolderCount(100, "学习群", "/", 1),
+            ),
+            top,
+        )
+        // limit 截断按排序后的前 N 个；根目录空白归一成 "/"
+        assertEquals(
+            listOf(ScanStats.FolderCount(100, "学习群", "资料", 2)),
+            ScanStats.topFolders(list, 1),
+        )
+        assertTrue(ScanStats.topFolders(emptyList(), 5).isEmpty())
+        assertTrue(ScanStats.topFolders(list, 0).isEmpty())
+        assertTrue(ScanStats.topFolders(list, -1).isEmpty())
+        // 空群名 / 全空格的群名显示为空串
+        val blankName = ScanStats.topFolders(listOf(f("x", 300, "  ", "资料")), 5)
+        assertEquals("", blankName[0].groupName)
+    }
 }

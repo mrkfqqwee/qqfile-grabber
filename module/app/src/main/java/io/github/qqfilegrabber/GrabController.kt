@@ -10,6 +10,7 @@ import io.github.qqfilegrabber.core.DownloadTask
 import io.github.qqfilegrabber.core.FileClassifier
 import io.github.qqfilegrabber.core.DuplicateCsv
 import io.github.qqfilegrabber.core.ExtStatsCsv
+import io.github.qqfilegrabber.core.FolderStatsCsv
 import io.github.qqfilegrabber.core.FileSink
 import io.github.qqfilegrabber.core.ForceRedownloadSink
 import io.github.qqfilegrabber.core.Formats
@@ -32,6 +33,8 @@ import io.github.qqfilegrabber.core.ScanStats
 import io.github.qqfilegrabber.core.SortMode
 import io.github.qqfilegrabber.core.SpaceGuard
 import io.github.qqfilegrabber.core.SummaryCsv
+import io.github.qqfilegrabber.core.UndoneCsv
+import io.github.qqfilegrabber.core.UploaderCategoryCsv
 import io.github.qqfilegrabber.core.UploaderStatsCsv
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -793,6 +796,65 @@ object GrabController {
     }
 
     /**
+     * 导出未下载清单 CSV（v1.5.0）：把当前命中里本地还没下载过的文件写到 保存根目录/未下载清单_时间.csv；
+     * 已下载判定和「预览只看还没下载」「未下载文件名」同一套只读台账口径。
+     * 没有命中、全部已下载或写盘失败返回 null。
+     */
+    fun exportUndoneCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val undoneRows = UndoneCsv.rows(list) { m -> AndroidFileSink.isDownloadedReadOnly(ctx, m.fileId) }
+            if (undoneRows.isEmpty()) return null
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val path = sink.writeText(
+                "未下载清单_$ts.csv",
+                UndoneCsv.build(list) { m -> AndroidFileSink.isDownloadedReadOnly(ctx, m.fileId) },
+            )
+            if (path != null) GrabLog.i("未下载清单已导出：$path（${undoneRows.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按文件夹统计 CSV（v1.5.0）：把当前命中按 群 + 所在文件夹 归组汇总写到 保存根目录/按文件夹统计_时间.csv；
+     * 没有命中或写盘失败返回 null。
+     */
+    fun exportFolderStatsCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = FolderStatsCsv.rows(list)
+            val path = sink.writeText("按文件夹统计_$ts.csv", FolderStatsCsv.build(list))
+            if (path != null) GrabLog.i("按文件夹统计已导出：$path（${rows.size} 个文件夹 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出上传者×分类交叉统计 CSV（v1.5.0）：把当前命中按上传者和文件分类汇总写到 保存根目录/上传者分类统计_时间.csv；
+     * 没有命中或写盘失败返回 null。
+     */
+    fun exportUploaderCategoryCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = UploaderCategoryCsv.rows(list)
+            val path = sink.writeText("上传者分类统计_$ts.csv", UploaderCategoryCsv.build(list))
+            if (path != null) GrabLog.i("上传者×分类统计已导出：$path（${rows.size} 位上传者 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
      * 重置「上次扫描对比」基准（v1.4.4）：清掉 previousScanMatches 和 scanDelta，
      * 下一次扫描会重新当作第一次扫描（只抓新增不剔除、扫描对比无可用基准）。任务运行中拒绝。
      */
@@ -837,13 +899,16 @@ object GrabController {
             val gCode = if (m.groupCode > 0L) m.groupCode else cfg.groupCode
             // 每条命中只信自己的群名：多群里某个群没查到名字时用「群」，不能借用第一个群的名字
             val gName = m.groupName.ifBlank { "群" }
-            // v1.1.0：目录结构可选（按类型 / 按上传者 / 按年月 / 不分目录）
-            val relDir = Formats.relativeDir(gName, gCode, m.category, layout, m.uploader, m.uploadTimeSec, m.name, m.size, cfg.dirTemplate)
+            // v1.5.0：目录模板支持 {星期} {下载次数} {MD5前8}，顺带把下载次数/MD5 传进去
+            val relDir = Formats.relativeDir(
+                gName, gCode, m.category, layout, m.uploader, m.uploadTimeSec, m.name, m.size, cfg.dirTemplate,
+                m.downloadTimes, m.md5,
+            )
             // v1.4.0：保存文件名模板（支持 {原名} {基名} {扩展名} {群名} {群号} {上传者} {日期} {序号}；
-            // v1.4.9 新增 {分类} {年月} {大小档}），序号按下载计划顺序从 1 开始
+            // v1.4.9 新增 {分类} {年月} {大小档}；v1.5.0 新增 {星期} {下载次数} {MD5前8}），序号按下载计划顺序从 1 开始
             val templated = if (cfg.fileNameTemplate.isBlank()) m.name else Formats.fileNameFromTemplate(
                 cfg.fileNameTemplate, m.name, gName, gCode, m.uploader, m.uploadTimeSec, out.size + 1,
-                m.category, m.size,
+                m.category, m.size, m.downloadTimes, m.md5,
             )
             // v1.3.2：保存文件名前缀（支持 {群名} 占位）；非法字符/长度统一交给 fileName 清洗
             val rawName = Formats.prefixedFileName(cfg.filePrefix, gName, templated)

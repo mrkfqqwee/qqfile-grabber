@@ -7,7 +7,7 @@ import java.util.Locale
 /** 小工具：大小/时间格式化、路径片段清洗。全部是纯 Kotlin，单元测试直接覆盖。 */
 object Formats {
     private val ILLEGAL = Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]")
-    private val TEMPLATE_TOKEN = Regex("\\{(群名|群号|分类|类型|扩展名|上传者|年月|日期|大小档)\\}")
+    private val TEMPLATE_TOKEN = Regex("\\{(群名|群号|分类|类型|扩展名|上传者|年月|日期|大小档|星期|下载次数|MD5前8|md5前8)\\}")
 
     /**
      * v1.4.9 修复：按长度截断时不要从中间劈开 emoji 等代理对（UTF-16 两个 char），
@@ -98,6 +98,7 @@ object Formats {
      * - 按上传周（v1.4.2；v1.4.3 改用周纪年）：<群名_群号>/<YYYY-Www>（上传时间缺失用「未知时间」）
      * - 按扩展名：<群名_群号>/<扩展名小写>（无后缀用「无后缀」；[fileName] 不传时按无后缀算）
      * - 按大小：<群名_群号>/<大小档位>（见 [sizeBucket]；[sizeBytes] 不传按 0 算「小于1MB」）
+     * - 按类型+上传者（v1.5.0）：<群名_群号>/<类型>/<上传者>（空上传者用「未知上传者」）
      * - 不分目录：<群名_群号>
      * - 自定义目录（v1.3.4）：<群名_群号>/<按 [dirTemplate] 展开的各级目录>，空模板/展开为空时退回「按类型」
      */
@@ -111,6 +112,8 @@ object Formats {
         fileName: String = "",
         sizeBytes: Long = 0L,
         dirTemplate: String = "",
+        downloadTimes: Int = 0,
+        md5: String = "",
     ): String {
         val group = groupDirName(groupName, groupCode)
         return when (layout) {
@@ -123,16 +126,20 @@ object Formats {
                 "$group/${pathSegment(ext, "无后缀")}"
             }
             DirLayout.SIZE -> "$group/${sizeBucket(sizeBytes)}"
+            DirLayout.TYPE_UPLOADER ->
+                "$group/${pathSegment(category.label, "其他")}/${pathSegment(uploader.ifBlank { "未知上传者" }, "未知上传者")}"
             DirLayout.FLAT -> group
             DirLayout.TEMPLATE -> relativeDirTemplate(
                 groupName, groupCode, category, uploader, uploadTimeSec, fileName, sizeBytes, dirTemplate,
+                downloadTimes, md5,
             )
         }
     }
 
     /**
      * 自定义保存目录模板（v1.3.4）：群目录下的相对目录（不含「群名_群号」那一层）。
-     * 支持的占位符（全角大括号 ｛｝ 也认）：{群名} {群号} {分类}（{类型} 同义）{扩展名} {上传者} {年月} {日期} {大小档}。
+     * 支持的占位符（全角大括号 ｛｝ 也认）：{群名} {群号} {分类}（{类型} 同义）{扩展名} {上传者} {年月} {日期} {大小档}
+     * （v1.5.0 起新增 {星期} {下载次数} {MD5前8}）。
      * 模板可以用 / 或 \ 分成多级目录；每一级都会清洗非法字符并丢掉空段 / . / ..，防止跳出保存目录。
      * 模板为空、或清洗后一级目录都不剩时，退回按类型目录（和默认行为一致）。
      */
@@ -145,6 +152,8 @@ object Formats {
         fileName: String = "",
         sizeBytes: Long = 0L,
         template: String = "",
+        downloadTimes: Int = 0,
+        md5: String = "",
     ): String {
         val group = groupDirName(groupName, groupCode)
         val fallback = "$group/${category.label}"
@@ -164,6 +173,9 @@ object Formats {
                 "年月" -> pathSegment(monthOf(uploadTimeSec), "未知时间")
                 "日期" -> pathSegment(dateOf(uploadTimeSec), "未知时间")
                 "大小档" -> pathSegment(sizeBucket(sizeBytes), "其他")
+                "星期" -> pathSegment(weekdayOf(uploadTimeSec), "未知时间")
+                "下载次数" -> downloadTimes.coerceAtLeast(0).toString()
+                "MD5前8", "md5前8" -> pathSegment(md5Prefix(md5), "无MD5")
                 else -> m.value
             }
         }
@@ -230,8 +242,8 @@ object Formats {
         return if (resolved.isEmpty()) fileName else resolved + fileName
     }
 
-    /** v1.4.0 保存文件名模板不认识的原样保留；v1.4.9 起匹配这 12 个占位符（全角大括号也认）。 */
-    private val NAME_TEMPLATE_TOKEN = Regex("\\{(原名|基名|扩展名|群名|群号|上传者|日期|序号|分类|类型|年月|大小档)\\}")
+    /** v1.4.0 保存文件名模板不认识的原样保留；v1.4.9 起匹配这 12 个占位符；v1.5.0 起再新增 {星期} {下载次数} {MD5前8}。 */
+    private val NAME_TEMPLATE_TOKEN = Regex("\\{(原名|基名|扩展名|群名|群号|上传者|日期|序号|分类|类型|年月|大小档|星期|下载次数|MD5前8|md5前8)\\}")
 
     /**
      * 保存文件名模板（v1.4.0）：按模板给保存的文件重新起名，一次正则替换（占位符替换出来的文字不会被二次展开）。
@@ -240,6 +252,8 @@ object Formats {
      * 模板里没写 {原名} 也没写 {扩展名} 时，自动在末尾补上原扩展名（避免下出来的文件没后缀打不开）。
      * v1.4.9 新增 {分类}（{类型} 同义；不传按「其他」）、{年月}（上传月份 yyyy-MM，缺失 = 未知时间）、
      * {大小档}（同目录结构的 小于1MB / 1-10MB / 10-100MB / 100MB以上）。
+     * v1.5.0 新增 {星期}（北京时间 周一~周日；缺失 = 未知时间）、{下载次数}（不传按 0）、
+     * {MD5前8}（前 8 位小写；没有 MD5 = 无MD5）。
      * 模板为空 / 替换后为空 → 原样返回 [originalName]；非法字符与长度由调用方随后交给 [fileName] 清洗。
      */
     fun fileNameFromTemplate(
@@ -252,6 +266,8 @@ object Formats {
         index: Int = 1,
         category: FileCategory? = null,
         sizeBytes: Long = 0L,
+        downloadTimes: Int = 0,
+        md5: String = "",
     ): String {
         val tpl = template.trim().replace('｛', '{').replace('｝', '}')
         if (tpl.isEmpty()) return originalName
@@ -270,6 +286,10 @@ object Formats {
             "类型" to (category?.label ?: "其他"),
             "年月" to monthOf(uploadTimeSec),
             "大小档" to sizeBucket(sizeBytes),
+            "星期" to weekdayOf(uploadTimeSec),
+            "下载次数" to downloadTimes.coerceAtLeast(0).toString(),
+            "MD5前8" to md5Prefix(md5),
+            "md5前8" to md5Prefix(md5),
         )
         val resolved = NAME_TEMPLATE_TOKEN.replace(tpl) { m -> values[m.groupValues[1]] ?: m.value }
         if (resolved.isBlank()) return originalName
@@ -298,6 +318,19 @@ object Formats {
         return runCatching {
             SimpleDateFormat("YYYY-'W'ww", Locale.US).format(Date(uploadTimeSec * 1000L))
         }.getOrDefault("未知时间")
+    }
+
+    /** 上传时间（秒）→ 北京时间星期（周一~周日）；<=0 或无法计算返回「未知时间」（v1.5.0）。 */
+    fun weekdayOf(uploadTimeSec: Long): String {
+        if (uploadTimeSec <= 0L) return "未知时间"
+        val wd = runCatching { ScanConfig.beijingWeekday(uploadTimeSec) }.getOrDefault(0)
+        return if (wd in 1..7) arrayOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")[wd - 1] else "未知时间"
+    }
+
+    /** MD5 → 前 8 位小写；空 / 全是空白返回「无MD5」（v1.5.0）。 */
+    fun md5Prefix(md5: String): String {
+        val s = md5.trim().lowercase(Locale.ROOT)
+        return if (s.isEmpty()) "无MD5" else s.take(8)
     }
 
     /** 上传时间（秒）→ yyyy-MM-dd；<=0 或无法格式化返回「未知时间」。 */

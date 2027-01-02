@@ -1046,4 +1046,70 @@ class ScanConfigTest {
         assertFalse(monday.matches(entry("a.pdf", uploadTimeSec = sat), sat))
         assertTrue(monday.matches(entry("a.pdf", uploadTimeSec = mon), sat))
     }
+
+    // ---------- v1.5.0 新增筛选：路径正则 / 排除上传者正则 / 上传年份 ----------
+
+    @Test
+    fun v150_pathRegex_matchesFolderPath_andInvalidMatchesNothing() {
+        val cfg = ScanConfig(pathRegex = "资料/2024")
+        // 对所在文件夹完整路径做忽略大小写的包含匹配
+        assertTrue(cfg.matches(entry("a.pdf"), now, "学习/资料/2024/数学"))
+        assertFalse(cfg.matches(entry("a.pdf"), now, "学习/资料/2023/数学"))
+        // 根目录（folderPath 为空）有路径正则时不命中
+        assertFalse(cfg.matches(entry("a.pdf"), now, ""))
+        // 默认忽略大小写；显式 (?-i:...) 区分大小写
+        val ci = ScanConfig(pathRegex = "abc")
+        assertTrue(ci.matches(entry("a.pdf"), now, "xABC/y"))
+        val cs = ScanConfig(pathRegex = "(?-i:ABC)")
+        assertTrue(cs.matches(entry("a.pdf"), now, "xABC/y"))
+        assertFalse(cs.matches(entry("a.pdf"), now, "xabc/y"))
+        // 语法不对的理论正则按「不命中」处理（界面会先拦下），空白 = 没填
+        assertFalse(ScanConfig(pathRegex = "(").matches(entry("a.pdf"), now, "资料/2024"))
+        assertTrue(ScanConfig(pathRegex = "   ").matches(entry("a.pdf"), now, ""))
+        // NFKC 开关同样作用于文件夹路径（全角字母归一成全角→半角后能匹配）
+        assertTrue(ScanConfig(pathRegex = "ABC", nfkc = true).matches(entry("a.pdf"), now, "xＡＢＣ/y"))
+        assertFalse(ScanConfig(pathRegex = "ABC", nfkc = false).matches(entry("a.pdf"), now, "xＡＢＣ/y"))
+    }
+
+    @Test
+    fun v150_excludeUploaderRegex_excludesCaseInsensitive_andInvalidIsIgnored() {
+        val cfg = ScanConfig(excludeUploaderRegex = "bot|测试")
+        assertFalse(cfg.matches(entry("a.pdf", uploader = "MyBot"), now))
+        assertFalse(cfg.matches(entry("a.pdf", uploader = "测试员"), now))
+        assertTrue(cfg.matches(entry("a.pdf", uploader = "张三"), now))
+        assertTrue(cfg.matches(entry("a.pdf", uploader = ""), now))
+        // 显式区分大小写
+        val cs = ScanConfig(excludeUploaderRegex = "(?-i:Admin)")
+        assertFalse(cs.matches(entry("a.pdf", uploader = "Admin"), now))
+        assertTrue(cs.matches(entry("a.pdf", uploader = "admin"), now))
+        // 非法 / 空白排除正则当作未填，不能误排除
+        assertTrue(ScanConfig(excludeUploaderRegex = "(").matches(entry("a.pdf", uploader = "任何人"), now))
+        assertTrue(ScanConfig(excludeUploaderRegex = "   ").matches(entry("a.pdf", uploader = "任何人"), now))
+    }
+
+    @Test
+    fun v150_uploadYears_parseAndFilterByBeijingYear() {
+        fun ts(y: Int, mo: Int, d: Int, h: Int, mi: Int = 0): Long =
+            java.time.LocalDateTime.of(y, mo, d, h, mi).toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        assertEquals(0, ScanConfig.beijingYear(0L))
+        assertEquals(2027, ScanConfig.beijingYear(ts(2027, 1, 1, 0, 30)))
+        assertEquals(2026, ScanConfig.beijingYear(ts(2026, 12, 31, 23, 30)))
+
+        assertTrue(ScanConfig.parseYearSet("").isEmpty())
+        assertTrue(ScanConfig.parseYearSet("   ").isEmpty())
+        assertTrue(ScanConfig.parseYearSet("abc,1800,2101,2024-2020,20x6").isEmpty())
+        assertEquals(setOf(2024, 2026), ScanConfig.parseYearSet("2024, 2026"))
+        assertEquals(setOf(2024, 2026), ScanConfig.parseYearSet("2024，2026"))
+        assertEquals((2024..2027).toSet(), ScanConfig.parseYearSet("2024-2027"))
+        assertEquals((2024..2026).toSet(), ScanConfig.parseYearSet("2024 ~ 2026"))
+        assertEquals((2024..2025).toSet(), ScanConfig.parseYearSet("２０２４～２０２５"))
+        assertEquals((2024..2027).toSet(), ScanConfig.parseYearSet("2024, 2025-2027"))
+
+        val cfg = ScanConfig(uploadYears = "2026,2028")
+        assertTrue(cfg.matches(entry("a.pdf", uploadTimeSec = ts(2026, 5, 1, 12)), now))
+        assertTrue(cfg.matches(entry("a.pdf", uploadTimeSec = ts(2028, 1, 1, 0, 5)), now))
+        assertFalse(cfg.matches(entry("a.pdf", uploadTimeSec = ts(2027, 5, 1, 12)), now))
+        // 上传时间未知不过滤
+        assertTrue(cfg.matches(entry("a.pdf", uploadTimeSec = 0L), now))
+    }
 }

@@ -8,6 +8,7 @@ import io.github.qqfilegrabber.core.GroupTarget
 import io.github.qqfilegrabber.core.MatchEntry
 import io.github.qqfilegrabber.core.NameMatchMode
 import io.github.qqfilegrabber.core.PreviewFilter
+import io.github.qqfilegrabber.core.PreviewSort
 import io.github.qqfilegrabber.core.ScanConfig
 import io.github.qqfilegrabber.core.ScanEngine
 import io.github.qqfilegrabber.core.ScanStats
@@ -29,7 +30,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.4.9"
+    const val VERSION = "1.5.0"
 
     private val started = AtomicBoolean(false)
 
@@ -171,6 +172,22 @@ object GrabServer {
             val path = GrabController.exportGroupStatsCsv()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("还没有各群扫描统计（先扫描一次），或写不进保存目录")
+        }
+        // v1.5.0：导出未下载清单 CSV / 按文件夹统计 CSV / 上传者×分类交叉统计 CSV
+        "exportUndoneCsv" -> {
+            val path = GrabController.exportUndoneCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有未下载的命中文件，或写不进保存目录")
+        }
+        "exportFolderStats" -> {
+            val path = GrabController.exportFolderStatsCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        "exportUploaderCategory" -> {
+            val path = GrabController.exportUploaderCategoryCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
         }
         "resetBaseline" -> try {
             GrabController.resetScanBaseline()
@@ -390,6 +407,10 @@ object GrabServer {
             // ---- v1.4.9 新增 ----
             excludeNameRegex = c.optString("excludeNameRegex", "").trim(),
             uploadWeekdays = c.optString("uploadWeekdays", "").trim(),
+            // ---- v1.5.0 新增 ----
+            pathRegex = c.optString("pathRegex", "").trim(),
+            excludeUploaderRegex = c.optString("excludeUploaderRegex", "").trim(),
+            uploadYears = c.optString("uploadYears", "").trim(),
         )
     }
 
@@ -480,6 +501,18 @@ object GrabServer {
             )
         }
         sj.put("topLargest", tlArr)
+        // v1.5.0：文件夹 Top（最多 5 个，按 群号 + 所在文件夹 归组计数）
+        val tfArr = JSONArray()
+        for (fc in ScanStats.topFolders(matchSnapshot, 5)) {
+            tfArr.put(
+                JSONObject()
+                    .put("folder", fc.folder)
+                    .put("count", fc.count)
+                    .put("groupCode", fc.groupCode.toString())
+                    .put("groupName", fc.groupName),
+            )
+        }
+        sj.put("topFolders", tfArr)
         // v1.4.6：扫描汇总显示重复文件统计（按文件名 / 按 MD5）+ 已下载/未下载数量
         val dupName = ScanStats.duplicateStats(matchSnapshot, byMd5 = false)
         val dupMd5 = ScanStats.duplicateStats(matchSnapshot, byMd5 = true)
@@ -538,7 +571,9 @@ object GrabServer {
             all
         }
         // v1.4.9：预览关键词筛选（在「只看未下载」之后过滤；total 是筛选后的数量）
-        val list = PreviewFilter.filter(undone, req.optString("query", ""))
+        val filtered = PreviewFilter.filter(undone, req.optString("query", ""))
+        // v1.5.0：命中预览排序（只改展示顺序，在筛选之后排；空 / 不认识的 sort 保持默认原顺序）
+        val list = PreviewSort.sort(filtered, req.optString("sort", ""))
         val end = minOf(list.size, offset + limit)
         for (i in offset until end) {
             val m = list[i]

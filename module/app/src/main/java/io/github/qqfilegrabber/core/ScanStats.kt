@@ -100,4 +100,39 @@ object ScanStats {
             compareByDescending<MatchEntry> { it.size.coerceAtLeast(0L) }.thenBy { it.name },
         ).take(limit)
     }
+
+    /** 命中文件数最多的文件夹（v1.5.0；按 群号 + 所在文件夹 归组）。 */
+    data class FolderCount(
+        val groupCode: Long,
+        val groupName: String,
+        val folder: String,
+        val count: Int,
+    )
+
+    /**
+     * 文件夹 Top（v1.5.0）：按 群号 + 所在文件夹 归组计数，数量从多到少；同数量按群号升序、文件夹升序。
+     * 根目录（folderPath 为空）归一成 "/"；空列表或 limit <= 0 返回空；纯函数不改原列表。
+     */
+    fun topFolders(matches: List<MatchEntry>, limit: Int = 5): List<FolderCount> {
+        if (matches.isEmpty() || limit <= 0) return emptyList()
+        val counts = HashMap<Pair<Long, String>, Int>()
+        val names = HashMap<Pair<Long, String>, String>()
+        for (m in matches) {
+            val key = m.groupCode to m.folderPath.ifBlank { "/" }
+            counts[key] = (counts[key] ?: 0) + 1
+            if (m.groupName.isNotBlank() && names[key].isNullOrBlank()) names[key] = m.groupName.trim()
+        }
+        return counts.entries.map { (key, n) ->
+            FolderCount(
+                groupCode = key.first,
+                groupName = names[key] ?: "",
+                folder = key.second,
+                count = n,
+            )
+        }.sortedWith(
+            compareByDescending<FolderCount> { it.count }
+                .thenBy { it.groupCode }
+                .thenBy { it.folder },
+        ).take(limit)
+    }
 }

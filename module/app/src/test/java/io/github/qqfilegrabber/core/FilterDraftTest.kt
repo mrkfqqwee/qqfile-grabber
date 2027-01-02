@@ -460,4 +460,23 @@ class FilterDraftTest {
         assertEquals("", old.excludeNameRegex)
         assertEquals("", old.uploadWeekdays)
     }
+
+    @Test
+    fun v150_pathRegexExcludeUploaderRegexUploadYears_roundTrip_andOldDraftDefaults() {
+        val d = FilterDraft(
+            pathRegex = "资料|2024",
+            excludeUploaderRegex = "bot|测试",
+            uploadYears = "2024-2026,2028",
+        )
+        val back = FilterDraft.decode(d.encode())
+        assertEquals(d, back)
+        assertEquals("资料|2024", back.pathRegex)
+        assertEquals("bot|测试", back.excludeUploaderRegex)
+        assertEquals("2024-2026,2028", back.uploadYears)
+        // 老草稿没有 v1.5.0 的 key 时回默认值（空 = 不限）
+        val old = FilterDraft.decode("types=doc\nexcludeNameRegex=^临时\n")
+        assertEquals("", old.pathRegex)
+        assertEquals("", old.excludeUploaderRegex)
+        assertEquals("", old.uploadYears)
+    }
 }

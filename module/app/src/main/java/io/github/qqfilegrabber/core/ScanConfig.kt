@@ -1,7 +1,10 @@
 package io.github.qqfilegrabber.core
 
 import java.text.Normalizer
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 /**
  * 一次扫描/抓取的完整筛选配置。
@@ -79,6 +82,11 @@ import java.util.Locale
  * @param uploadHourEnd 上传时段结束小时（v1.4.8，0~23，按北京时间 UTC+8；-1 = 不限）；开始 > 结束表示跨夜（如 22 到 6）；只填结束 = 0 点到该小时；上传时间缺失不过滤
  * @param minFolderDepth 所在文件夹最少层数（v1.4.8，0 = 不限；根目录 = 0，/资料 = 1，/资料/子目录 = 2）
  * @param maxFolderDepth 所在文件夹最多层数（v1.4.8，0 = 不限；和 minFolderDepth 可单独/叠加使用）
+ * @param excludeNameRegex 排除文件名正则（v1.4.9，空 = 不用）：完整文件名忽略大小写包含匹配，命中即排除；非法正则按不排除处理
+ * @param uploadWeekdays 上传星期（v1.4.9，空 = 不限）：北京时间，1=周一…7=周日，支持 1,3,5 / 1-5 / 周一~周五；上传时间未知不过滤
+ * @param pathRegex 路径正则（v1.5.0，空 = 不用）：对所在文件夹完整路径（不含文件名）做忽略大小写的包含匹配；语法不对按不命中处理（界面先拦下）
+ * @param excludeUploaderRegex 排除上传者正则（v1.5.0，空 = 不用）：上传者名字忽略大小写包含匹配，命中即排除；语法不对按不排除处理
+ * @param uploadYears 上传年份（v1.5.0，空 = 不限）：北京时间年份，支持 2024,2026 / 2024-2027（全角/区间符号也认）；上传时间未知不过滤
  */
 data class ScanConfig(
     val groupCode: Long = 0,
@@ -166,6 +174,10 @@ data class ScanConfig(
     // ---- v1.4.9 新增 ----
     val excludeNameRegex: String = "",
     val uploadWeekdays: String = "",
+    // ---- v1.5.0 新增 ----
+    val pathRegex: String = "",
+    val excludeUploaderRegex: String = "",
+    val uploadYears: String = "",
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
@@ -182,6 +194,16 @@ data class ScanConfig(
         else runCatching { Regex(excludeNameRegex, RegexOption.IGNORE_CASE) }.getOrNull()
     }
     private val uploadWeekdayMask: Int by lazy { parseWeekdayMask(uploadWeekdays) }
+    // v1.5.0：路径正则 / 排除上传者正则（只编译一次；路径正则语法不对按不命中，排除正则语法不对按不排除）
+    private val pathRegexCompiled: Regex? by lazy {
+        if (pathRegex.isBlank()) null
+        else runCatching { Regex(pathRegex, RegexOption.IGNORE_CASE) }.getOrNull()
+    }
+    private val excludeUploaderRegexCompiled: Regex? by lazy {
+        if (excludeUploaderRegex.isBlank()) null
+        else runCatching { Regex(excludeUploaderRegex, RegexOption.IGNORE_CASE) }.getOrNull()
+    }
+    private val uploadYearSet: Set<Int> by lazy { parseYearSet(uploadYears) }
 
     /** 归一化（v1.4.0）：nfkc 开启时先全角转半角，再转小写；关闭时只转小写（行为和以前一致）。 */
     private fun norm(s: String): String {
@@ -301,6 +323,12 @@ data class ScanConfig(
             val re = excludeNameRegexCompiled
             if (re != null && re.containsMatchIn(rawNorm)) return false
         }
+        // v1.5.0：路径正则（对所在文件夹完整路径匹配；根目录 "" 也算一条路径；语法不对按不命中，界面先拦下）
+        if (pathRegex.isNotBlank()) {
+            val re = pathRegexCompiled ?: return false
+            val rawPath = if (nfkc) Normalizer.normalize(folderPath, Normalizer.Form.NFKC) else folderPath
+            if (!re.containsMatchIn(rawPath)) return false
+        }
         // v1.4.8：所在文件夹深度范围（根目录 0，/资料 1，/资料/子目录 2；0 = 不限）
         if (minFolderDepth > 0 || maxFolderDepth > 0) {
             val depth = folderDepth(folderPath)
@@ -364,6 +392,14 @@ data class ScanConfig(
             val u = norm(entry.uploader)
             if (exu.any { u.contains(it) }) return false
         }
+        // 6c) v1.5.0：排除上传者正则（对上传者名字忽略大小写匹配；命中即排除；语法不对按不排除）
+        if (excludeUploaderRegex.isNotBlank()) {
+            val re = excludeUploaderRegexCompiled
+            if (re != null) {
+                val rawUploader = if (nfkc) Normalizer.normalize(entry.uploader, Normalizer.Form.NFKC) else entry.uploader
+                if (re.containsMatchIn(rawUploader)) return false
+            }
+        }
 
         if (minSizeBytes > 0 && entry.size < minSizeBytes) return false
         if (maxSizeBytes > 0 && entry.size > maxSizeBytes) return false
@@ -395,6 +431,11 @@ data class ScanConfig(
         if (wdMask != 0 && entry.uploadTimeSec > 0L) {
             val wd = beijingWeekday(entry.uploadTimeSec)
             if ((wdMask and (1 shl (wd - 1))) == 0) return false
+        }
+        // 5h) v1.5.0 上传年份：按北京时间年份过滤（支持多选/区间）；上传时间未知不过滤
+        val years = uploadYearSet
+        if (years.isNotEmpty() && entry.uploadTimeSec > 0L) {
+            if (beijingYear(entry.uploadTimeSec) !in years) return false
         }
         return true
     }
@@ -488,6 +529,52 @@ data class ScanConfig(
                 else -> t.toIntOrNull()
             }
             return if (n != null && n in 1..7) n else null
+        }
+
+        /**
+         * 上传时间（秒）→ 北京时间年份（v1.5.0）：固定 UTC+8；<=0 返回 0。
+         */
+        fun beijingYear(uploadTimeSec: Long): Int {
+            if (uploadTimeSec <= 0L) return 0
+            return runCatching {
+                val fmt = SimpleDateFormat("yyyy", Locale.US)
+                fmt.timeZone = TimeZone.getTimeZone("UTC")
+                fmt.format(Date((uploadTimeSec + 8L * 3600L) * 1000L)).toInt()
+            }.getOrDefault(0)
+        }
+
+        /**
+         * 解析上传年份输入（v1.5.0）→ 年份集合；空/无有效内容返回空集合（= 不限）。
+         * 支持 2024,2026 / 2024-2027 / 2024~2027 / 2024 至 2027（全角数字和符号先 NFKC 归一）；
+         * 年份范围限制在 1970..2100，非法片段忽略，不抛异常。
+         */
+        fun parseYearSet(raw: String?): Set<Int> {
+            if (raw.isNullOrBlank()) return emptySet()
+            val n = Normalizer.normalize(raw, Normalizer.Form.NFKC).trim()
+                .replace(Regex("\\s*([-~—–至到])\\s*")) { it.groupValues[1] }
+            val out = LinkedHashSet<Int>()
+            for (tok in n.split(' ', '\t', '\n', '\r', ',', '，', '、', ';', '；', '\u3000')) {
+                val t = tok.trim()
+                if (t.isEmpty()) continue
+                val parts = t.split(Regex("[-~—–至到]"))
+                if (parts.size == 1) {
+                    yearToken(parts[0])?.let { out.add(it) }
+                } else if (parts.size == 2) {
+                    val a = yearToken(parts[0])
+                    val b = yearToken(parts[1])
+                    if (a != null && b != null && a <= b) {
+                        for (y in a..b) out.add(y)
+                    }
+                }
+            }
+            return out
+        }
+
+        private fun yearToken(raw: String): Int? {
+            val t = raw.trim()
+            if (!Regex("\\d{4}").matches(t)) return null
+            val y = t.toIntOrNull() ?: return null
+            return if (y in 1970..2100) y else null
         }
 
         /** 文件名主体（v1.4.6）：去掉最后一个点后面的扩展名；没有点或点在开头时原样返回（已去首尾空白）。 */

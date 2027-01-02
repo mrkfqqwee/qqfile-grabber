@@ -90,6 +90,10 @@ data class FilterDraft(
     // ---- v1.4.9 新增 ----
     val excludeNameRegex: String = "",
     val uploadWeekdays: String = "",
+    // ---- v1.5.0 新增 ----
+    val pathRegex: String = "",
+    val excludeUploaderRegex: String = "",
+    val uploadYears: String = "",
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -165,6 +169,10 @@ data class FilterDraft(
         append("maxFolderDepth=").append(sanitize(maxFolderDepth)).append('\n')
         append("excludeNameRegex=").append(sanitize(excludeNameRegex)).append('\n')
         append("uploadWeekdays=").append(sanitize(uploadWeekdays)).append('\n')
+        // v1.5.0
+        append("pathRegex=").append(sanitize(pathRegex)).append('\n')
+        append("excludeUploaderRegex=").append(sanitize(excludeUploaderRegex)).append('\n')
+        append("uploadYears=").append(sanitize(uploadYears)).append('\n')
     }
 
     companion object {
@@ -256,6 +264,9 @@ data class FilterDraft(
                     "maxFolderDepth" -> d.copy(maxFolderDepth = v)
                     "excludeNameRegex" -> d.copy(excludeNameRegex = v)
                     "uploadWeekdays" -> d.copy(uploadWeekdays = v)
+                    "pathRegex" -> d.copy(pathRegex = v)
+                    "excludeUploaderRegex" -> d.copy(excludeUploaderRegex = v)
+                    "uploadYears" -> d.copy(uploadYears = v)
                     else -> d
                 }
             }

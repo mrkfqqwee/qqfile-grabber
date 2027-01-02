@@ -459,4 +459,85 @@ class FormatsTest {
             if (part.isNotEmpty()) assertTrue(!Character.isHighSurrogate(part.last()))
         }
     }
+
+    // ---------- v1.5.0：按类型+上传者目录 / 新占位符 {星期} {下载次数} {MD5前8} ----------
+
+    @Test
+    fun v150_typeUploaderDirLayout_andEnumParsing() {
+        assertEquals(
+            "学习群_123456/文档/张三",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.TYPE_UPLOADER, "张三", 0),
+        )
+        assertEquals(
+            "学习群_123456/视频/未知上传者",
+            Formats.relativeDir("学习群", 123456, FileCategory.VIDEO, DirLayout.TYPE_UPLOADER, "  ", 0),
+        )
+        // 上传者名字里的非法字符会被清洗
+        assertEquals(
+            "学习群_123456/安装包/上传_者",
+            Formats.relativeDir("学习群", 123456, FileCategory.APK, DirLayout.TYPE_UPLOADER, "上传/者", 0),
+        )
+        assertEquals(DirLayout.TYPE_UPLOADER, DirLayout.fromKey("type_uploader"))
+        assertEquals("按类型+上传者", DirLayout.labelOf("type_uploader"))
+        assertTrue(DirLayout.KEYS.contains("type_uploader"))
+    }
+
+    @Test
+    fun v150_weekdayOf_and_md5Prefix() {
+        val thu = java.time.LocalDateTime.of(2027, 1, 7, 12, 0)
+            .toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        val fri = java.time.LocalDateTime.of(2027, 1, 8, 12, 0)
+            .toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        assertEquals("周四", Formats.weekdayOf(thu))
+        assertEquals("周五", Formats.weekdayOf(fri))
+        assertEquals("未知时间", Formats.weekdayOf(0L))
+        assertEquals("未知时间", Formats.weekdayOf(-5L))
+        assertEquals("a1b2c3d4", Formats.md5Prefix("  A1B2C3D4E5F6  "))
+        assertEquals("无MD5", Formats.md5Prefix(""))
+        assertEquals("无MD5", Formats.md5Prefix("   "))
+    }
+
+    @Test
+    fun v150_templatePlaceholders_inFileNameAndDirTemplate() {
+        val thu = java.time.LocalDateTime.of(2027, 1, 7, 12, 0)
+            .toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        // 文件名模板：{星期} 北京时间、{下载次数} 负数按 0、{MD5前8} 取前 8 位小写
+        assertEquals(
+            "周四_7_a1b2c3d4_讲义.pdf",
+            Formats.fileNameFromTemplate(
+                "{星期}_{下载次数}_{MD5前8}_{原名}", "讲义.pdf",
+                uploadTimeSec = thu, downloadTimes = 7, md5 = "A1B2C3D4E5",
+            ),
+        )
+        // 小写 md5 占位也认；空 MD5 = 无MD5；下载次数负数按 0；上传时间未知 = 未知时间
+        assertEquals(
+            "未知时间_0_无MD5_讲义.pdf",
+            Formats.fileNameFromTemplate(
+                "{星期}_{下载次数}_{md5前8}_{原名}", "讲义.pdf",
+                uploadTimeSec = 0L, downloadTimes = -3, md5 = "  ",
+            ),
+        )
+        // 目录模板同步支持 3 个新占位符
+        assertEquals(
+            "学习群_123456/周四/7/a1b2c3d4",
+            Formats.relativeDirTemplate(
+                "学习群", 123456, FileCategory.DOC,
+                uploadTimeSec = thu, template = "{星期}/{下载次数}/{MD5前8}", downloadTimes = 7, md5 = "A1B2C3D4E5",
+            ),
+        )
+        // 默认参数：未知时间 / 0 次 / 无MD5
+        assertEquals(
+            "学习群_123456/未知时间/0/无MD5",
+            Formats.relativeDirTemplate("学习群", 123456, FileCategory.DOC, template = "{星期}/{下载次数}/{MD5前8}"),
+        )
+        // relativeDir 选自定义目录时把下载次数/MD5 传到模板里
+        assertEquals(
+            "学习群_123456/周四/7/a1b2c3d4",
+            Formats.relativeDir(
+                "学习群", 123456, FileCategory.DOC, DirLayout.TEMPLATE,
+                uploadTimeSec = thu, dirTemplate = "{星期}/{下载次数}/{MD5前8}",
+                downloadTimes = 7, md5 = "A1B2C3D4E5",
+            ),
+        )
+    }
 }
