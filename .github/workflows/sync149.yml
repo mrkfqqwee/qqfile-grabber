@@ -1,0 +1,44 @@
+name: sync-v149
+on:
+  push:
+    paths:
+      - .github/workflows/sync149.yml
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download and verify release artifacts
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/96afbbdfceeb495290f07a68919fd13f.apk?lk3s=8e244e95&rcl=021798854691500fdbddc0100230405ff0f00000000004fb71ba8&rrcfp=cb23d0ed&x-expires=1799460199&x-signature=RW0OIUx0hsxNFTrXRYCrArvbNXo%3D" -o "QQ群文件抓取器-v1.4.9.apk"
+          echo "7ffdd14b2b248056253221af6d9b88b75b5b909b5c2ae3814573133e62c7a406  QQ群文件抓取器-v1.4.9.apk" | sha256sum -c -
+          curl -fsSL "https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/a36974fd79384041bc74b24c40199d2a.zip?lk3s=8e244e95&rcl=021798854691500fdbddc0100230405ff0f00000000004fb71ba8&rrcfp=cb23d0ed&x-expires=1799460199&x-signature=Q0kBlbhPbPSoFIfe%2BFx8xzqMaQ4%3D" -o "QQ群文件抓取器-v1.4.9-source.zip"
+          echo "d33ea267c10b4a8c4e02ae01ba25208b89c8df26816ffa5d3851c6a9616a4e9b  QQ群文件抓取器-v1.4.9-source.zip" | sha256sum -c -
+          curl -fsSL "https://p26-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/572f7b651593482092c79e7254547572.md?lk3s=8e244e95&rcl=021798854691500fdbddc0100230405ff0f00000000004fb71ba8&rrcfp=cb23d0ed&x-expires=1799460199&x-signature=4F5kzaAJx0cm2xQmx3c5x9nzxLA%3D" -o "使用说明.md"
+          echo "c93a346ac24cb7b828a55ec7cdb35ccee423092e3ae2d14418de51168736ed70  使用说明.md" | sha256sum -c -
+          curl -fsSL "https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/739d69109b184816bdb3f5a02ffc5640.md?lk3s=8e244e95&rcl=021798854691500fdbddc0100230405ff0f00000000004fb71ba8&rrcfp=cb23d0ed&x-expires=1799460199&x-signature=9GMpdz5LSd39PsfCSrFqGLw5vS4%3D" -o "验证记录.md"
+          echo "5d17a52632e72f77e89713e13c063f6479804d68f016a1b0c438dc07e1bc8abf  验证记录.md" | sha256sum -c -
+          curl -fsSL "https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/e12e5a3f269146adb3073b9eda00754d.md?lk3s=8e244e95&rcl=021798854691500fdbddc0100230405ff0f00000000004fb71ba8&rrcfp=cb23d0ed&x-expires=1799460220&x-signature=2%2FYu7RK1HaePOBaVuGOe5BOYK2k%3D" -o "README.md"
+          echo "1a702abb4393b5726a99f563e48ed9cd4124f17ece96793ced05059e3b2c69aa  README.md" | sha256sum -c -
+      - name: Replace module source tree and remove sync workflow
+        run: |
+          set -euo pipefail
+          rm -rf module .github/workflows/sync149.yml
+          rm -rf /tmp/qfg_pkg && mkdir -p /tmp/qfg_pkg
+          unzip -q "QQ群文件抓取器-v1.4.9-source.zip" -d /tmp/qfg_pkg
+          cp -a "/tmp/qfg_pkg/QQ群文件抓取器-v1.4.9/module" module
+          rm -rf module/local.properties module/keystore.properties module/keystore
+      - name: Commit and push to main
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "release: v1.4.9 artifacts + module source"
+          git push origin main
