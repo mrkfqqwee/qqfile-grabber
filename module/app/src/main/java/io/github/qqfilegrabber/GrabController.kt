@@ -119,6 +119,10 @@ object GrabController {
     @Volatile
     private var lastGrabConfig: ScanConfig? = null
 
+    /** v1.6.1：上一次抓取的全量命中（[lastGrabConfig] 同一批次），重试结束自动导出总清单时用它，避免被之后的新扫描覆盖。 */
+    @Volatile
+    private var lastGrabMatches: List<MatchEntry> = emptyList()
+
     /** v1.3.3：上一次下载/重试快照里的失败 fileId 集合——「强制重新下载」时失败项的旧文件还在盘上，不能只靠 exists 判断。 */
     @Volatile
     private var lastFailedIds: Set<String> = emptySet()
@@ -428,6 +432,7 @@ object GrabController {
             // v1.4.1 修复：被下载条件拦下时清掉上一次的下载任务记录，避免「重试失败项」误补下旧任务
             lastTasks = emptyList()
             lastGrabConfig = null
+            lastGrabMatches = emptyList()
             lastFailedIds = emptySet()
             GrabLog.w("下载中止：$guardErr")
             download = DlState(state = "error", saveRoot = rawSink.rootDisplay, mode = rawSink.mode.label)
@@ -454,6 +459,7 @@ object GrabController {
         if (cfg.forceRedownload) GrabLog.i("强制重新下载已开启：已下载过的文件也会重新下一遍")
         lastTasks = tasks
         lastGrabConfig = cfg
+        lastGrabMatches = effective
         lastFailedIds = emptySet()
         // v1.2.1：空间检查只算真正要写盘的任务——本地已有、队列里会直接跳过的任务不占新空间。
         // 之前把跳过的也算进去，已经下过大半再重抓时会被误判「存储空间不足」直接中止。
@@ -1071,7 +1077,7 @@ object GrabController {
             // v1.1.1：重试也写一份清单（清单_重试_时间.csv），把失败/已取消/已完成的最新状态记下来
             writeDownloadManifest(rawSink, tasks, snapshot.failures, cancelled, cfg, "清单_重试", "重试清单已写入")
             autoExportFailuresIfNeeded(rawSink, snapshot.errors, snapshot.failed, cancelled, cfg)
-            autoExportSummaryIfNeeded(rawSink, cancelled, cfg, matches.ifEmpty { lastTasks.map { it.match } })
+            autoExportSummaryIfNeeded(rawSink, cancelled, cfg, SummaryCsv.retryMatches(lastGrabMatches, tasks))
             autoCleanPartsIfNeeded(rawSink, cfg)
             GrabLog.i("重试结束：完成 ${snapshot.done}，跳过 ${snapshot.skipped}，失败 ${snapshot.failed}")
         } catch (t: Throwable) {

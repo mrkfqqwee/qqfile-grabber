@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.6.0"
+    const val VERSION = "1.6.1"
 
     private val started = AtomicBoolean(false)
 
@@ -583,7 +583,8 @@ object GrabServer {
     private fun matches(req: JSONObject): JSONObject {
         val offset = req.optInt("offset", 0).coerceAtLeast(0)
         // v1.6.0：预览条数可选 100/200/500/1000，服务端上限同步放宽到 1000
-        val limit = req.optInt("limit", 100).coerceIn(1, PreviewLimit.MAX)
+        // v1.6.1 修复：请求没带 limit 时默认值对齐界面默认 200（之前是旧版 100，文档写默认 200）
+        val limit = req.optInt("limit", PreviewLimit.DEFAULT).coerceIn(1, PreviewLimit.MAX)
         val arr = JSONArray()
         // v1.2.0：预览里标注「已下载」（v1.2.1 起和 exists 同口径：直写模式还会校验台账里记的文件真的还在）
         // v1.4.9：改走只读台账判定，预览轮询不构造 sink、不在 Download 建目录/写 .write_probe

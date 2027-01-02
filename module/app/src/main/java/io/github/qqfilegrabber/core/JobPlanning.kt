@@ -147,6 +147,10 @@ object JobPlanner {
         val y = b.lowercase(Locale.ROOT)
         var i = 0
         var j = 0
+        // v1.6.1 修复：数字段数值相等但前导零个数不同（如 2 vs 02）时，先记下差别继续比后面的字符，
+        // 不能立刻返回，否则「第02a课」会被排到「第2z课」后面（a < z 被前导零长度盖掉）。
+        // 只有整串其余部分都相等时，才用这个前导零数作为最后的并列裁决。
+        var zeroPadDiff = 0
         while (i < x.length && j < y.length) {
             val cx = x[i]
             val cy = y[j]
@@ -162,7 +166,7 @@ object JobPlanner {
                 if (nx.length != ny.length) return nx.length - ny.length
                 if (nx != ny) return nx.compareTo(ny)
                 val pad = (i2 - i) - (j2 - j)
-                if (pad != 0) return pad
+                if (pad != 0 && zeroPadDiff == 0) zeroPadDiff = pad
                 i = i2
                 j = j2
             } else {
@@ -171,7 +175,8 @@ object JobPlanner {
                 j++
             }
         }
-        return (x.length - i) - (y.length - j)
+        if (i < x.length || j < y.length) return (x.length - i) - (y.length - j)
+        return zeroPadDiff
     }
 
     /**

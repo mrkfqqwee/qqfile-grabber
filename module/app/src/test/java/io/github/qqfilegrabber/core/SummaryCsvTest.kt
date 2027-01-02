@@ -57,4 +57,16 @@ class SummaryCsvTest {
     fun toCsv_emptyList_hasOnlyHeader() {
         assertEquals("\uFEFF" + SummaryCsv.HEADER + "\n", SummaryCsv.toCsv(emptyList()))
     }
+
+    @Test
+    fun v161_retryMatches_prefersStoredGrabMatches_andFallsBackToTasks() {
+        val grabMatch = m("old-1", "旧抓取.pdf")
+        val taskMatch = m("task-1", "重试任务.pdf")
+        val tasks = listOf(DownloadTask(taskMatch, "群_1/文档", "重试任务.pdf"))
+        // 正常：用上次抓取的全量命中，不受之后新扫描影响
+        assertEquals(listOf(grabMatch), SummaryCsv.retryMatches(listOf(grabMatch), tasks))
+        // 没有记录全量命中时退回本次重试任务的命中，不返回空
+        assertEquals(listOf(taskMatch), SummaryCsv.retryMatches(emptyList(), tasks))
+        assertTrue(SummaryCsv.retryMatches(emptyList(), emptyList()).isEmpty())
+    }
 }

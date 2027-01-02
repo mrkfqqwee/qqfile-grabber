@@ -48,6 +48,26 @@ class PreviewSortTest {
     }
 
     @Test
+    fun v161_naturalSort_leadingZerosDoNotOverrideFollowingChars() {
+        val list = listOf(
+            m("第02a课.pdf", 1, 0),
+            m("第2z课.pdf", 1, 0),
+            m("第2a课.pdf", 1, 0),
+        )
+        // 数字段数值相等（02 == 2）时继续比后面的字符：a < z，所以第02a课在前；后缀相同再用前导零个数裁决（2a 在 02a 前）
+        assertEquals(
+            listOf("第2a课.pdf", "第02a课.pdf", "第2z课.pdf"),
+            PreviewSort.sort(list, PreviewSort.NATURAL_ASC).map { it.name },
+        )
+        // 自然键相同时才用大小兜底；前导零不同但其余相同仍保持确定性
+        val sameSuffix = listOf(m("a2b.pdf", 9, 0), m("a02b.pdf", 1, 0), m("a01b.pdf", 5, 0))
+        assertEquals(
+            listOf("a01b.pdf", "a2b.pdf", "a02b.pdf"),
+            PreviewSort.sort(sameSuffix, PreviewSort.NATURAL_ASC).map { it.name },
+        )
+    }
+
+    @Test
     fun sort_bySizeTimeAndName_withTieBreakers() {
         val list = listOf(
             m("b.pdf", 200, 100),
