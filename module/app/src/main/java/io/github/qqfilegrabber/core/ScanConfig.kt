@@ -321,11 +321,19 @@ data class ScanConfig(
             return base.endsWith(token)
         }
 
-        /** 是否包含中文（CJK 统一表意文字：基本区 4E00-9FFF、扩展 A 3400-4DBF、兼容表意 F900-FAFF）。 */
+        /**
+         * 是否包含中文（CJK 统一表意文字：基本区 4E00-9FFF、扩展 A 3400-4DBF、兼容表意 F900-FAFF；
+         * v1.4.5 起按 Unicode 码点遍历，扩展 B 及以后（如「𠮷」U+20BB7）也能识别，不再漏判生僻字）。
+         */
         fun containsCjk(s: String): Boolean {
-            for (ch in s) {
-                val c = ch.code
-                if (c in 0x4E00..0x9FFF || c in 0x3400..0x4DBF || c in 0xF900..0xFAFF) return true
+            var i = 0
+            while (i < s.length) {
+                val cp = Character.codePointAt(s, i)
+                if (cp in 0x4E00..0x9FFF || cp in 0x3400..0x4DBF || cp in 0xF900..0xFAFF ||
+                    cp in 0x20000..0x2A6DF || cp in 0x2A700..0x2B73F || cp in 0x2B740..0x2B81F ||
+                    cp in 0x2B820..0x2CEAF || cp in 0x2CEB0..0x2EBEF || cp in 0x30000..0x3134F
+                ) return true
+                i += Character.charCount(cp)
             }
             return false
         }

@@ -11,6 +11,9 @@ object NameList {
      */
     fun build(matches: List<MatchEntry>): String {
         if (matches.isEmpty()) return ""
-        return matches.joinToString("\n") { it.name.trim().ifEmpty { "未命名" } } + "\n"
+        return matches.joinToString("\n") {
+            // v1.4.5：文件名里混进 \r / \n 时折成空格，否则一条文件名会被拆成多行，TXT 就没法一行一个了
+            it.name.replace(Regex("[\\r\\n]+"), " ").trim().ifEmpty { "未命名" }
+        } + "\n"
     }
 }

@@ -445,4 +445,28 @@ class JobPlanningTest {
         val noMd5 = listOf(m("p", 1, name = "同名.pdf"), m("q", 2, name = "同名.pdf"))
         assertTrue(JobPlanner.keepDuplicates(noMd5, byMd5 = true).isEmpty())
     }
+
+    @Test
+    fun limitResults_appliesGlobalAndPerGroupCapsInOriginalOrder() {
+        val list = listOf(
+            m("a", 10).copy(groupCode = 1L),
+            m("b", 10).copy(groupCode = 2L),
+            m("c", 10).copy(groupCode = 1L),
+            m("d", 10).copy(groupCode = 2L),
+            m("e", 10).copy(groupCode = 3L),
+            m("f", 10).copy(groupCode = 1L),
+        )
+        // 两个上限都 0：原样返回（不裁剪）
+        assertEquals(listOf("a", "b", "c", "d", "e", "f"), JobPlanner.limitResults(list, 0, 0).map { it.fileId })
+        // 只限全局：取前 N 个
+        assertEquals(listOf("a", "b", "c"), JobPlanner.limitResults(list, 3, 0).map { it.fileId })
+        // 只限每群：每个群最多 2 个（群 1 有 a/c/f → 留 a/c；群 2 有 b/d → 都留；群 3 有 e → 留 e）
+        assertEquals(listOf("a", "b", "c", "d", "e"), JobPlanner.limitResults(list, 0, 2).map { it.fileId })
+        // 两个同时生效：每群最多 1 个，全局最多 3 个 → 群 1 取 a、群 2 取 b、群 3 取 e，后面的 c/d/f 超每群上限跳过
+        assertEquals(listOf("a", "b", "e"), JobPlanner.limitResults(list, 3, 1).map { it.fileId })
+        // 全局上限比群数还小：先到先得
+        assertEquals(listOf("a", "b"), JobPlanner.limitResults(list, 2, 1).map { it.fileId })
+        // 空列表
+        assertTrue(JobPlanner.limitResults(emptyList(), 5, 2).isEmpty())
+    }
 }

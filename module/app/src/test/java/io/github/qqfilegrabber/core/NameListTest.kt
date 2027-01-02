@@ -33,4 +33,10 @@ class NameListTest {
         val list = listOf(m("  "), m("正常.docx", group = "群B", code = 2L))
         assertEquals("未命名\n正常.docx\n", NameList.build(list))
     }
+
+    @Test
+    fun build_replacesLineBreaksInsideName_soOneFileStaysOneLine() {
+        val list = listOf(m("第一行\n第二行.txt"), m("a\r\nb.txt"), m("尾部换行\n"))
+        assertEquals("第一行 第二行.txt\na b.txt\n尾部换行\n", NameList.build(list))
+    }
 }

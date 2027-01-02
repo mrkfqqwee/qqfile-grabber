@@ -817,12 +817,19 @@ class MainActivity : Activity() {
         }
         c3.addView(cbDuplicatesOnly)
         cbDuplicatesByMd5 = CheckBox(this).apply {
-            text = "重复文件按 MD5 判定（需同时勾上面「只抓重复文件」；MD5 相同的算同一份，空 MD5 不参与；不勾则按文件名）"
+            text = "重复文件按 MD5 判定（勾上会自动同时勾选「只抓重复文件」；MD5 相同的算同一份，空 MD5 不参与；不勾则按文件名）"
             textSize = 13.5f
             isChecked = false
             setTextColor(getColor(R.color.text_primary))
         }
         c3.addView(cbDuplicatesByMd5)
+        // v1.4.5：MD5 判定依赖「只抓重复文件」，自动联动——勾 MD5 就自动勾上只抓重复；取消只抓重复时顺手取消 MD5
+        cbDuplicatesOnly.setOnCheckedChangeListener { _, checked ->
+            if (!checked && cbDuplicatesByMd5.isChecked) cbDuplicatesByMd5.isChecked = false
+        }
+        cbDuplicatesByMd5.setOnCheckedChangeListener { _, checked ->
+            if (checked && !cbDuplicatesOnly.isChecked) cbDuplicatesOnly.isChecked = true
+        }
         cbRequireMd5 = CheckBox(this).apply {
             text = "只抓带 MD5 的群文件（群文件条目的 MD5 为空就不算命中；配合 MD5 校验/去重时可用）"
             textSize = 13.5f
@@ -2581,18 +2588,33 @@ class MainActivity : Activity() {
         }
         val types = JSONArray()
         for ((cat, cb) in typeChecks) if (cb.isChecked) types.put(cat.key)
-        // 类型全不选 + 没填自定义后缀 + 没勾空白后缀 + 没填自定义名称关键词 + 没填路径/上传者关键词 + 其他筛选全空 → 什么都没法匹配，拦一下
-        // （v1.0.9：类型全不选 = 不限类型，允许只靠路径关键词 / 上传者关键词筛选）
-        // v1.4.3 修复：补上 v1.4.2 新增的 5 个筛选条件（最多下载次数 / 最近 N 小时 / 文件名最短最长 / 排除空白后缀），
-        // 之前只设这些条件、类型全不选时会被误拦「至少勾选一种文件类型」。
-        if (types.length() == 0 && etCustomExt.text.isBlank() && !cbNoExt.isChecked && etKeyword.text.isBlank() &&
-            etPathKeyword.text.isBlank() && etUploader.text.isBlank() && afterDate.isEmpty() && beforeDate.isEmpty() &&
-            minDownloadTimes == 0 && maxDownloadTimes == 0 && recentHours == 0 &&
-            minNameLen == 0 && maxNameLen == 0 && !cbExcludeNoExt.isChecked &&
-            !cbDuplicatesOnly.isChecked && !cbRequireMd5.isChecked && !cbNameHasDigit.isChecked &&
-            !cbNameHasCjk.isChecked && !cbSkipRootFiles.isChecked && !cbSkipUnknownTime.isChecked
-        ) {
-            toast("至少勾选一种文件类型，或填/勾任意一个筛选条件（自定义后缀、空白后缀、名称/路径/上传者关键词、上传日期、热门/冷门下载次数、最近 N 小时、文件名长度、排除空白后缀、只抓重复、带 MD5、文件名含数字/中文、排除根目录、跳过时间未知）")
+        // 类型全不选 = 不限类型；但所有筛选条件/范围条件都空时就什么都匹配不到，拦一下。
+        // v1.4.5 修复：之前只列了一部分条件，导致「类型全不选 + 只筛大小 / 只筛最近 N 天 / 只筛早于 N 天 /
+        // 只跳过空文件 / 只跳过失效文件 / 只抓新文件 / 只抓新增 / 只填排除词 / 只设目录剪枝 / 只设下载数量上限」
+        // 等合法用法被误拦「至少勾选一种文件类型」。现在统一判断是否设置了任意一个筛选或范围条件。
+        val hasAnyFilter = types.length() > 0 ||
+            etCustomExt.text.isNotBlank() || cbNoExt.isChecked || etExcludeExt.text.isNotBlank() ||
+            etKeyword.text.isNotBlank() || etExclude.text.isNotBlank() ||
+            etPathKeyword.text.isNotBlank() || etExcludePath.text.isNotBlank() ||
+            etUploader.text.isNotBlank() || etExcludeUploader.text.isNotBlank() ||
+            mbToBytes(etMinMb.text.toString()) > 0L || mbToBytes(etMaxMb.text.toString()) > 0L ||
+            (etDays.text.toString().trim().toIntOrNull() ?: 0) > 0 ||
+            (etOlderDays.text.toString().trim().toIntOrNull() ?: 0) > 0 ||
+            afterDate.isNotEmpty() || beforeDate.isNotEmpty() ||
+            minDownloadTimes > 0 || maxDownloadTimes > 0 || recentHours > 0 ||
+            minNameLen > 0 || maxNameLen > 0 ||
+            cbSkipEmpty.isChecked || cbSkipDead.isChecked || cbExcludeNoExt.isChecked ||
+            cbOnlyNew.isChecked || cbOnlyAdded.isChecked ||
+            cbDuplicatesOnly.isChecked || cbDuplicatesByMd5.isChecked || cbRequireMd5.isChecked ||
+            cbNameHasDigit.isChecked || cbNameHasCjk.isChecked ||
+            cbSkipRootFiles.isChecked || cbSkipUnknownTime.isChecked ||
+            etPrune.text.isNotBlank() || maxResults > 0 || perGroupLimit > 0 ||
+            etMaxTotalMb.text.toString().trim().toDoubleOrNull()?.let { it > 0.0 } == true ||
+            perGroupMaxMb > 0.0 ||
+            (etMaxDepth.text.toString().trim().toIntOrNull() ?: 0) > 0 ||
+            (etMaxScanSec.text.toString().trim().toIntOrNull() ?: 0) > 0
+        if (!hasAnyFilter) {
+            toast("至少勾选一种文件类型，或设置任意一个筛选/范围条件（后缀、关键词、路径、上传者、大小、时间、下载次数、文件名长度、只抓新/新增/重复、带 MD5、含数字/中文、排除条件、跳过空/失效/时间未知、目录剪枝、数量上限等）")
             return null
         }
         fun sentName(g: GroupItem): String = if (g.name.isBlank() && g.remark.isBlank()) "" else g.display

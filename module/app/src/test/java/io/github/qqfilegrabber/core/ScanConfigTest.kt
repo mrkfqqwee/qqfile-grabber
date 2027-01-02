@@ -740,6 +740,8 @@ class ScanConfigTest {
         assertFalse(cjk.matches(entry("math_notes_2027.pdf"), now))
         assertTrue(cjk.matches(entry("日本語だけ.pdf"), now)) // 汉字也在 CJK 区间，算含中文
         assertFalse(cjk.matches(entry("ひらがなだけ.pdf"), now)) // 纯假名不算
+        assertTrue(cjk.matches(entry("𠮷野家.pdf"), now)) // v1.4.5：扩展 B 生僻字（U+20BB7，代理对）也算含中文
+        assertTrue(cjk.matches(entry("𠀀.pdf"), now)) // 扩展 B 起点 U+20000
         // 组合：既含中文又含数字
         val both = ScanConfig(nameHasDigit = true, nameHasCjk = true)
         assertTrue(both.matches(entry("第3课.pdf"), now))

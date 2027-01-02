@@ -191,9 +191,14 @@ object GrabController {
             val api = GroupFileApi(pb, oidb)
             val nowSec = System.currentTimeMillis() / 1000L
 
+            // v1.4.5：只抓重复文件是先扫描、后按重复组过滤的；如果扫描阶段就按 maxResults/perGroupLimit
+            // 提前截断，前面全是唯一文件时可能直接截成 0 个，后面的重复组根本扫不到。
+            // 所以勾了「只抓重复文件」又有数量上限时，先放开扫描上限，等重复过滤完再按上限裁剪。
+            val deferCaps = cfg.duplicatesOnly && (cfg.maxResults > 0 || cfg.perGroupLimit > 0)
+            val scanCfg = if (deferCaps) cfg.copy(maxResults = 0, perGroupLimit = 0) else cfg
             val result = GroupBatch.scan(
                 groups = targets,
-                baseConfig = cfg,
+                baseConfig = scanCfg,
                 nowSec = nowSec,
                 sourceFactory = { g -> OidbPageSource(api, g.code) },
                 isCancelled = { cancelFlag.get() },
@@ -290,6 +295,21 @@ object GrabController {
                     )
                     val byWhat = if (cfg.duplicatesByMd5) "MD5" else "文件名"
                     GrabLog.i("只抓重复文件：非重复的 $removed 个已剔除，剩 ${effective.size} 个（按${byWhat}判定）")
+                }
+            }
+            // v1.4.5：重复过滤完再套数量上限（全局 maxResults + 每群 perGroupLimit 同时生效，保持原顺序）
+            if (deferCaps && effective.isNotEmpty()) {
+                val limited = JobPlanner.limitResults(effective, cfg.maxResults, cfg.perGroupLimit)
+                if (limited.size != effective.size) {
+                    val cut = effective.size - limited.size
+                    effective = limited
+                    matches = effective
+                    groupStats = GroupBatch.recountStats(groupStats, effective)
+                    scan = scan.copy(
+                        matched = effective.size,
+                        matchedBytes = effective.sumOf { it.size.coerceAtLeast(0) },
+                    )
+                    GrabLog.i("只抓重复文件：按数量上限保留 ${effective.size} 个（全局最多 ${cfg.maxResults} / 每群最多 ${cfg.perGroupLimit}，剔除 $cut 个）")
                 }
             }
             // 只抓新文件（v1.2.0）：把本地已经有的（台账/文件在盘）从命中里剔除，预览 / 统计 / 下载计划都用剔除后的结果。

@@ -165,6 +165,29 @@ object JobPlanner {
     }
 
     /**
+     * 按数量上限裁剪命中列表（v1.4.5）：用于「只抓重复文件」先过滤、再套「最多抓前 N 个 / 每群最多 N 个」。
+     * [maxResults] 是所有群合计上限（<=0 不限）；[perGroupLimit] 是每个群各自上限（<=0 不限）；两个同时设都生效。
+     * 保持原顺序；同一个群先按出现顺序数，超过每群上限的跳过，再继续看后面的群。
+     */
+    fun limitResults(matches: List<MatchEntry>, maxResults: Int, perGroupLimit: Int): List<MatchEntry> {
+        val totalCap = maxResults.coerceAtLeast(0)
+        val perCap = perGroupLimit.coerceAtLeast(0)
+        if (totalCap == 0 && perCap == 0) return matches
+        val counts = HashMap<Long, Int>()
+        val out = ArrayList<MatchEntry>()
+        for (m in matches) {
+            if (totalCap > 0 && out.size >= totalCap) break
+            if (perCap > 0) {
+                val c = counts[m.groupCode] ?: 0
+                if (c >= perCap) continue
+                counts[m.groupCode] = c + 1
+            }
+            out.add(m)
+        }
+        return out
+    }
+
+    /**
      * 重复文件去重：有 MD5 按 MD5（忽略大小写）；没 MD5 按「文件名(忽略大小写)+大小」。
      * [keep] 决定同一组重复里保留哪一条（v1.3.4，见 [DedupeKeep]）：
      * - first（默认，老行为）：保留先出现的那一条；
