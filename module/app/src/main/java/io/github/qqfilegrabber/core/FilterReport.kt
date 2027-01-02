@@ -7,7 +7,11 @@ package io.github.qqfilegrabber.core
  */
 object FilterReport {
 
-    fun build(cfg: ScanConfig): String {
+    /**
+     * @param targets 本次任务实际扫描/抓取的群列表（v1.7.6 修复：多选群聊时报告只显示第一个群的问题）
+     * @param version 当前模块版本号（由调用方传 GrabServer.VERSION，避免报告里把版本号写死变旧）
+     */
+    fun build(cfg: ScanConfig, targets: List<GroupTarget> = emptyList(), version: String = ""): String {
         val lines = ArrayList<String>()
         lines.add("QQ群文件抓取器 · 筛选条件报告")
         lines.add("")
@@ -18,13 +22,26 @@ object FilterReport {
             cfg.groupName.isNotBlank() -> "群名 ${cfg.groupName.trim()}"
             else -> "未指定（由任务按所选群聊执行）"
         }
-        lines.add("目标：" + scope)
+        val validTargets = targets.filter { it.code > 0L || it.name.isNotBlank() }
+        if (validTargets.size == 1) {
+            lines.add("目标：" + targetText(validTargets[0]))
+        } else if (validTargets.size > 1) {
+            lines.add("目标：${validTargets.size} 个群聊")
+            for (t in validTargets) lines.add("  · " + targetText(t))
+        } else {
+            lines.add("目标：" + scope)
+        }
         lines.add("递归子文件夹：" + if (cfg.recursive) "是" else "否（只扫群根目录当前文件夹）")
         val allTypes = FileCategory.values().toSet()
+        val hasExtraType = cfg.customExts.isNotEmpty() || cfg.noExt
         val typeText = when {
-            cfg.types.isEmpty() -> "不限（不按文件类型过滤）"
-            cfg.types == allTypes -> "全部类型"
-            else -> cfg.types.joinToString("、") { it.label }
+            cfg.types.isNotEmpty() && cfg.types == allTypes -> "全部类型"
+            cfg.types.isNotEmpty() -> {
+                val base = cfg.types.joinToString("、") { it.label }
+                if (hasExtraType) "$base（并额外包含自定义后缀 / 空白后缀）" else base
+            }
+            hasExtraType -> "未勾选大类，仅按自定义后缀 / 空白后缀筛选"
+            else -> "不限（不按文件类型过滤）"
         }
         lines.add("文件类型：" + typeText)
         lines.add("")
@@ -154,6 +171,7 @@ object FilterReport {
         addIf(opts, cfg.maxDepth > 0, "最多下探子文件夹层数：${cfg.maxDepth}")
         addIf(opts, cfg.maxScanSeconds > 0, "单群扫描最长秒数：${cfg.maxScanSeconds}")
         addIf(opts, cfg.speedLimitKbps > 0, "下载限速：${cfg.speedLimitKbps} KB/s")
+        if (cfg.concurrency != 2) opts.add("同时下载数：${cfg.concurrency}（默认 2）")
         addIf(opts, cfg.wifiOnly, "仅 Wi-Fi 时下载：是")
         addIf(opts, cfg.chargeOnly, "仅充电时下载：是")
         addIf(opts, cfg.verifyMd5, "下载后校验 MD5：是")
@@ -169,8 +187,24 @@ object FilterReport {
             for (o in opts) lines.add("· " + o)
         }
         lines.add("")
-        lines.add("（报告由 qqfile-grabber v1.7.5 生成，仅记录本次扫描/抓取使用的条件）")
+        lines.add(
+            if (version.isNotBlank()) {
+                "（报告由 qqfile-grabber v${version.trim()} 生成，仅记录本次扫描/抓取使用的条件）"
+            } else {
+                "（报告由 qqfile-grabber 生成，仅记录本次扫描/抓取使用的条件）"
+            },
+        )
         return lines.joinToString("\n") + "\n"
+    }
+
+    private fun targetText(t: GroupTarget): String {
+        val name = t.name.trim()
+        return when {
+            t.code > 0L && name.isNotBlank() -> "群号 ${t.code}（$name）"
+            t.code > 0L -> "群号 ${t.code}"
+            name.isNotBlank() -> "群名 $name"
+            else -> "未指定"
+        }
     }
 
     private fun addIf(list: MutableList<String>, cond: Boolean, text: String) {

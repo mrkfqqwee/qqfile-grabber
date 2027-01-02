@@ -14,10 +14,13 @@ class FilterReportTest {
         assertTrue(txt.contains("递归子文件夹：是"))
         assertTrue(txt.contains("文件类型：全部类型"))
         assertTrue(txt.contains("没有附加筛选条件"))
-        assertTrue(txt.contains("v1.7.5"))
+        // v1.7.6：版本号由调用方传入，不再写死在报告源码里
+        assertTrue(txt.contains("qqfile-grabber"))
+        assertFalse(txt.contains("v1.7.5"))
         // 默认设置里不该误报条件
         assertFalse(txt.contains("已启用筛选条件"))
         assertFalse(txt.contains("下载与保存设置"))
+        assertFalse(txt.contains("同时下载数"))
     }
 
     @Test
@@ -65,11 +68,13 @@ class FilterReportTest {
             nfkc = true,
             dirLayout = DirLayout.TYPE_EXT.key,
             fileNameTemplate = "{季度}_{原名}",
+            concurrency = 3,
             wifiOnly = true,
             autoRetry = 2,
         )
         val txt = FilterReport.build(cfg)
-        assertTrue(txt.contains("文件类型：文档、图片"))
+        assertTrue(txt.contains("文件类型：文档、图片（并额外包含自定义后缀 / 空白后缀）"))
+        assertTrue(txt.contains("同时下载数：3（默认 2）"))
         assertTrue(txt.contains("自定义后缀：pdf, _v2"))
         assertTrue(txt.contains("空白后缀（无扩展名）：是"))
         assertTrue(txt.contains("排除后缀：png"))
@@ -123,5 +128,36 @@ class FilterReportTest {
         // 没有关键词时单独勾「全部命中」不应被算成一条筛选条件
         val noKw = FilterReport.build(ScanConfig(pathUploaderAll = true, types = emptySet()))
         assertTrue(noKw.contains("没有附加筛选条件"))
+    }
+
+    @Test
+    fun v176_onlyCustomSuffixOrNoExt_doesNotClaimTypeIsUnlimited() {
+        val suffixOnly = FilterReport.build(ScanConfig(types = emptySet(), customExts = setOf("pdf")))
+        assertTrue(suffixOnly.contains("文件类型：未勾选大类，仅按自定义后缀 / 空白后缀筛选"))
+        assertFalse(suffixOnly.contains("文件类型：不限"))
+        val noExtOnly = FilterReport.build(ScanConfig(types = emptySet(), noExt = true))
+        assertTrue(noExtOnly.contains("文件类型：未勾选大类，仅按自定义后缀 / 空白后缀筛选"))
+        assertFalse(noExtOnly.contains("文件类型：不限"))
+        // 完全没设类型相关条件时仍应写「不限」
+        val noTypeFilter = FilterReport.build(ScanConfig(types = emptySet(), keyword = "讲义"))
+        assertTrue(noTypeFilter.contains("文件类型：不限（不按文件类型过滤）"))
+    }
+
+    @Test
+    fun v176_multiTargets_allListed_andVersionComesFromCaller() {
+        val targets = listOf(
+            GroupTarget(111111L, "资料群"),
+            GroupTarget(222222L, ""),
+            GroupTarget(0L, ""),
+        )
+        val txt = FilterReport.build(ScanConfig(), targets, "1.7.6")
+        assertTrue(txt.contains("目标：2 个群聊"))
+        assertTrue(txt.contains("  · 群号 111111（资料群）"))
+        assertTrue(txt.contains("  · 群号 222222"))
+        assertFalse(txt.contains("未指定（由任务按所选群聊执行）"))
+        assertTrue(txt.contains("v1.7.6"))
+        // 单群目标保持和旧版一样的一行格式
+        val single = FilterReport.build(ScanConfig(), listOf(GroupTarget(1057540028L, "学习群")), "1.7.6")
+        assertTrue(single.contains("目标：群号 1057540028（学习群）"))
     }
 }

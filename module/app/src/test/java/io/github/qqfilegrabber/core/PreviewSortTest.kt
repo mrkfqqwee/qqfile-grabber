@@ -304,4 +304,16 @@ class PreviewSortTest {
         assertTrue(order.indexOf("2") < order.indexOf("emo"))
         assertTrue(order.indexOf("emo") < order.indexOf("1"))
     }
+
+    @Test
+    fun v176_nameLenAsc_tieBreakerUsesTrimmedNameLikeLength() {
+        fun e(id: String, name: String, size: Long) = MatchEntry(
+            fileId = id, name = name, folderPath = "", category = FileCategory.OTHER,
+            size = size, busId = 102,
+        )
+        // 两个名字 trim 后都是 abc.pdf（同长度）；先按名字（相等）再按大小升序 → 5 在前
+        // 旧实现按未 trim 的名字排（前导空格排最前），会把 size=10 的排到 size=5 前面
+        val list = listOf(e("spaced", "  abc.pdf", 10), e("plain", "abc.pdf", 5))
+        assertEquals(listOf(5L, 10L), PreviewSort.sort(list, PreviewSort.NAME_LEN_ASC).map { it.size })
+    }
 }

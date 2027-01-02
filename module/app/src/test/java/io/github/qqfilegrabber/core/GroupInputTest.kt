@@ -1,6 +1,7 @@
 package io.github.qqfilegrabber.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -62,5 +63,19 @@ class GroupInputTest {
         // 最多保留 MAX_BATCH 个
         val many = (1..(GroupInput.MAX_BATCH + 10)).map { 100000L + it }
         assertEquals(GroupInput.MAX_BATCH, GroupInput.formatCodes(many).split(',').size)
+    }
+
+    @Test
+    fun v176_leadingZeroOrOutOfRangeCodes_rejectedConsistently() {
+        // v1.7.6 修复：5 位但前导零导致数值 <10000（如 00001）之前会被当成 1 号群
+        assertEquals(emptyList<Long>(), GroupInput.parseCodes("00001 00000 01234"))
+        assertEquals(listOf(12345L), GroupInput.parseCodes("12345"))
+        assertTrue(GroupInput.isValidCode(10000L))
+        assertTrue(GroupInput.isValidCode(999999999999L))
+        assertFalse(GroupInput.isValidCode(9999L))
+        assertFalse(GroupInput.isValidCode(1000000000000L))
+        // 和 formatCodes 同一口径：脏缓存/手输前导零不会出现「已勾选但复制不出来」
+        assertEquals("", GroupInput.formatCodes(listOf(1L, 9999L, 1000000000000L)))
+        assertEquals("12345", GroupInput.formatCodes(listOf(12345L)))
     }
 }

@@ -447,9 +447,12 @@ class MainActivity : Activity() {
                 toast("还没有勾选群：先在上面列表勾一个或多个群，或手动输入群号添加")
                 return@setOnClickListener
             }
-            getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
-                ClipData.newPlainText("已选群号", text),
-            )
+            val clipboard = getSystemService(ClipboardManager::class.java)
+            if (clipboard == null) {
+                toast("复制失败：系统剪贴板不可用")
+                return@setOnClickListener
+            }
+            clipboard.setPrimaryClip(ClipData.newPlainText("已选群号", text))
             toast("已复制 ${text.split(',').size} 个群号，可直接粘贴到群号输入框")
         }
 
@@ -1263,7 +1266,7 @@ class MainActivity : Activity() {
         }
         c3.addView(cbExcludeNameCjk)
         cbExcludeNameDigit = CheckBox(this).apply {
-            text = "排除文件名含数字的（按去掉扩展名后的名字主体判断，mp3/mp4/7z 扩展名不算；如 第3课、2027 期末 会被排除；和「只抓文件名含数字」互斥）"
+            text = "排除文件名含数字的（按去掉扩展名后的名字主体判断，mp3/mp4/7z 扩展名不算；如 第3课、2027 期末 会被排除；和「只抓文件名含数字」「只抓文件名主体以数字开头」互斥）"
             textSize = 13.5f
             isChecked = false
             setTextColor(getColor(R.color.text_primary))
@@ -3806,7 +3809,8 @@ class MainActivity : Activity() {
             .getString(KEY_CHECKED_GROUPS, "").orEmpty()
         for (p in raw.split(',')) {
             val c = p.trim().toLongOrNull() ?: continue
-            if (c > 0L) groupChecked.add(c)
+            // v1.7.6 修复：恢复勾选也校验 5~12 位合法群号，避免脏缓存让「已选数量」和复制结果对不上
+            if (GroupInput.isValidCode(c)) groupChecked.add(c)
         }
     }
 

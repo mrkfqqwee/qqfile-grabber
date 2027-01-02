@@ -861,9 +861,9 @@ object GrabController {
     }
 
     /**
-     * 导出当前筛选条件报告 TXT（v1.7.5）：按本次扫描/抓取实际使用的 [lastConfig] 生成可读文本，
-     * 写到 保存根目录/筛选条件_时间.txt；没扫过（还没有 lastConfig）或写盘失败返回 null。
-     * 不依赖当前命中数量，0 条命中也能导出（方便核对为什么没搜到）。
+     * 导出当前筛选条件报告 TXT（v1.7.5；v1.7.6 传入实际扫描的全部群聊目标和当前版本号）：
+     * 按本次扫描/抓取实际使用的 [lastConfig] 生成可读文本，写到 保存根目录/筛选条件_时间.txt；
+     * 没扫过（还没有 lastConfig）或写盘失败返回 null。不依赖当前命中数量，0 条命中也能导出。
      */
     fun exportFilterReport(): String? {
         val cfg = lastConfig ?: return null
@@ -871,7 +871,7 @@ object GrabController {
         return runCatching {
             val sink = AndroidFileSink(ctx)
             val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            val path = sink.writeText("筛选条件_$ts.txt", FilterReport.build(cfg))
+            val path = sink.writeText("筛选条件_$ts.txt", FilterReport.build(cfg, lastScanTargets, GrabServer.VERSION))
             if (path != null) GrabLog.i("筛选条件报告已导出：$path")
             path
         }.getOrNull()

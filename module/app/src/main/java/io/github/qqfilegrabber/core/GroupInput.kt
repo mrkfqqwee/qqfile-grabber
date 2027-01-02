@@ -7,12 +7,17 @@ package io.github.qqfilegrabber.core
  */
 object GroupInput {
     const val MAX_BATCH = 200
+    const val MIN_CODE = 10000L
+    const val MAX_CODE = 999999999999L
+
+    /** v1.7.6：群号合法范围（5~12 位数字）；避免 "00001" 被 toLong 成 1 后混进已选群、复制时又被过滤掉。 */
+    fun isValidCode(code: Long): Boolean = code in MIN_CODE..MAX_CODE
 
     /** v1.7.5：把已选群号格式化成一行（默认英文逗号分隔，去重保序、只保留 5~12 位合法群号、最多 MAX_BATCH 个）；可直接粘回「输入群号」框。 */
     fun formatCodes(codes: Collection<Long>, separator: String = ","): String {
         val out = LinkedHashSet<Long>()
         for (c in codes) {
-            if (c in 10000L..999999999999L) out.add(c)
+            if (isValidCode(c)) out.add(c)
             if (out.size >= MAX_BATCH) break
         }
         return out.joinToString(separator)
@@ -24,7 +29,8 @@ object GroupInput {
         // 前后不能再挨着数字：13 位以上的长数字串不会被切出一段当成群号
         for (m in Regex("(?<!\\d)\\d{5,12}(?!\\d)").findAll(raw)) {
             val code = m.value.toLongOrNull() ?: continue
-            if (code > 0L) out.add(code)
+            // v1.7.6 修复：5 位以上但前导零导致数值 < 10000（如 00001）不是合法群号
+            if (isValidCode(code)) out.add(code)
             if (out.size >= MAX_BATCH) break
         }
         return out.toList()

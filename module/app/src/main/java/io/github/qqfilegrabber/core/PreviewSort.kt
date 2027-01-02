@@ -131,13 +131,14 @@ object PreviewSort {
                     .thenBy { it.name.lowercase(Locale.ROOT) }
                     .thenBy { it.size },
             )
-            // v1.7.5：名字短→长（按文件名的码点数升序，去首尾空白；同长度按名字忽略大小写、再按大小）
+            // v1.7.5：名字短→长（按文件名的码点数升序，去首尾空白；同长度按去空白后的名字忽略大小写、再按大小）
+            // v1.7.6 修复：同长度比较也用 trim 后的名字，和长度口径一致（之前会按原始前导空格排）
             NAME_LEN_ASC -> matches.sortedWith(
                 compareBy<MatchEntry> {
                     val n = it.name.trim()
                     n.codePointCount(0, n.length)
                 }
-                    .thenBy { it.name.lowercase(Locale.ROOT) }
+                    .thenBy { it.name.trim().lowercase(Locale.ROOT) }
                     .thenBy { it.size },
             )
             else -> matches

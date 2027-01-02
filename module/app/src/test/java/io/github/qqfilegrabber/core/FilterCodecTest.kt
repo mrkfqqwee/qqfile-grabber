@@ -99,6 +99,22 @@ class FilterCodecTest {
         excludeWeekdays = "6,7",
         excludeNameLetter = true,
         autoExportHtmlReport = true,
+        // v1.7.1
+        excludeHourStart = "23",
+        excludeHourEnd = "5",
+        excludeAfterDate = "2026-02-01",
+        excludeBeforeDate = "2026-05-01",
+        excludeMinNameLen = "4",
+        excludeMaxNameLen = "40",
+        // v1.7.3
+        strictExtMatch = true,
+        keywordCaseSensitive = true,
+        excludeKeywordAll = true,
+        // v1.7.5
+        onlyEmpty = true,
+        skipHidden = true,
+        nameStartsWithDigit = true,
+        pathUploaderAll = true,
     )
 
     @Test
@@ -197,6 +213,22 @@ class FilterCodecTest {
         assertEquals("6,7", back.excludeWeekdays)
         assertTrue(back.excludeNameLetter)
         assertTrue(back.autoExportHtmlReport)
+        // v1.7.1
+        assertEquals("23", back.excludeHourStart)
+        assertEquals("5", back.excludeHourEnd)
+        assertEquals("2026-02-01", back.excludeAfterDate)
+        assertEquals("2026-05-01", back.excludeBeforeDate)
+        assertEquals("4", back.excludeMinNameLen)
+        assertEquals("40", back.excludeMaxNameLen)
+        // v1.7.3
+        assertTrue(back.strictExtMatch)
+        assertTrue(back.keywordCaseSensitive)
+        assertTrue(back.excludeKeywordAll)
+        // v1.7.5
+        assertTrue(back.onlyEmpty)
+        assertTrue(back.skipHidden)
+        assertTrue(back.nameStartsWithDigit)
+        assertTrue(back.pathUploaderAll)
     }
 
     @Test
