@@ -175,6 +175,11 @@ data class FilterDraft(
     val excludeNameBaseAllAlnum: Boolean = false,
     val nameBaseAllCjkLetter: Boolean = false,
     val excludeNameBaseAllCjkLetter: Boolean = false,
+    // ---- v1.7.27 新增 ----
+    val minExtLen: String = "",
+    val maxExtLen: String = "",
+    val nameHasFullwidth: Boolean = false,
+    val excludeNameHasFullwidth: Boolean = false,
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -335,6 +340,11 @@ data class FilterDraft(
         append("excludeNameBaseAllAlnum=").append(excludeNameBaseAllAlnum).append('\n')
         append("nameBaseAllCjkLetter=").append(nameBaseAllCjkLetter).append('\n')
         append("excludeNameBaseAllCjkLetter=").append(excludeNameBaseAllCjkLetter).append('\n')
+        // v1.7.27
+        append("minExtLen=").append(sanitize(minExtLen)).append('\n')
+        append("maxExtLen=").append(sanitize(maxExtLen)).append('\n')
+        append("nameHasFullwidth=").append(nameHasFullwidth).append('\n')
+        append("excludeNameHasFullwidth=").append(excludeNameHasFullwidth).append('\n')
     }
 
     companion object {
@@ -494,6 +504,10 @@ data class FilterDraft(
                     "excludeNameBaseAllAlnum" -> d.copy(excludeNameBaseAllAlnum = v.toBoolean())
                     "nameBaseAllCjkLetter" -> d.copy(nameBaseAllCjkLetter = v.toBoolean())
                     "excludeNameBaseAllCjkLetter" -> d.copy(excludeNameBaseAllCjkLetter = v.toBoolean())
+                    "minExtLen" -> d.copy(minExtLen = v)
+                    "maxExtLen" -> d.copy(maxExtLen = v)
+                    "nameHasFullwidth" -> d.copy(nameHasFullwidth = v.toBoolean())
+                    "excludeNameHasFullwidth" -> d.copy(excludeNameHasFullwidth = v.toBoolean())
                     else -> d
                 }
             }

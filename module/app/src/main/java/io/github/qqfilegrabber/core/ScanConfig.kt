@@ -353,6 +353,15 @@ data class ScanConfig(
     val nameBaseAllCjkLetter: Boolean = false,
     /** 排除文件名主体只由中文汉字和英文字母组成的文件；空主体不排除。 */
     val excludeNameBaseAllCjkLetter: Boolean = false,
+    // ---- v1.7.27 新增 ----
+    /** 扩展名最短长度（按码点，无后缀算 0；0 = 不限）。 */
+    val minExtLen: Int = 0,
+    /** 扩展名最长长度（按码点；0 = 不限）。 */
+    val maxExtLen: Int = 0,
+    /** 只抓文件名（完整文件名去掉首尾空白后）含全角字符的文件（全角 ASCII U+FF01..U+FF5E、全角空格 U+3000 等；NFKC 开启时全角先归一）。 */
+    val nameHasFullwidth: Boolean = false,
+    /** 排除文件名含全角字符的文件（和 nameHasFullwidth 互斥，排除优先）。 */
+    val excludeNameHasFullwidth: Boolean = false,
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
@@ -564,6 +573,9 @@ data class ScanConfig(
         val nameTrim = rawNorm.trim()
         if (nameHasSpace && nameTrim.none { it.isWhitespace() }) return false
         if (excludeNameSpace && nameTrim.any { it.isWhitespace() }) return false
+        // v1.7.27：文件名含全角字符 / 排除含全角字符（完整文件名 trim 后判断；NFKC 开启时全角已先归一成半角）
+        if (nameHasFullwidth && !containsFullwidth(nameTrim)) return false
+        if (excludeNameHasFullwidth && containsFullwidth(nameTrim)) return false
         // v1.7.8：文件名主体结尾/开头字符筛选（去掉扩展名后，忽略首尾空白）
         if (nameEndsWithLetter) {
             val tail = baseNameWithoutExt(lower).trimEnd().lastOrNull()
@@ -690,6 +702,12 @@ data class ScanConfig(
             val len = base.codePointCount(0, base.length)
             if (minBaseNameLen > 0 && len < minBaseNameLen) return false
             if (maxBaseNameLen > 0 && len > maxBaseNameLen) return false
+        }
+        // v1.7.27：扩展名长度范围（按码点，无后缀长度 0；复用上面的 ext，和自定义后缀/预览 ext: 同口径）
+        if (minExtLen > 0 || maxExtLen > 0) {
+            val extLen = ext.codePointCount(0, ext.length)
+            if (minExtLen > 0 && extLen < minExtLen) return false
+            if (maxExtLen > 0 && extLen > maxExtLen) return false
         }
         // v1.7.23：文件名主体纯数字（去掉扩展名并 trim 后全部是数字；空主体不算）
         // v1.7.24：扩展为文件名主体构成筛选（纯数字 / 纯中文汉字 / 纯英文字母）；同一套主体口径
@@ -952,6 +970,37 @@ data class ScanConfig(
             while (i < s.length) {
                 val cp = Character.codePointAt(s, i)
                 if (isCjkCodePoint(cp)) return true
+                i += Character.charCount(cp)
+            }
+            return false
+        }
+
+        /**
+         * v1.7.27：单个 Unicode 码点是否全角字符：全角 ASCII（U+FF01..U+FF5E，含全角字母/数字/标点）、
+         * 全角空格 U+3000、全角符号区 U+FFE0..U+FFE6；中文汉字不算全角。
+         */
+        fun isFullwidthCodePoint(cp: Int): Boolean =
+            cp == 0x3000 || cp in 0xFF01..0xFF5E || cp in 0xFFE0..0xFFE6
+
+        /** v1.7.27：单个 Unicode 码点是否标点符号（连接/破折/起止/引号/其他标点，中英文标点、括号、下划线、连字符等；+ = 等数学符号不算）。 */
+        fun isPunctuationCodePoint(cp: Int): Boolean = when (Character.getType(cp)) {
+            Character.CONNECTOR_PUNCTUATION.toInt(),
+            Character.DASH_PUNCTUATION.toInt(),
+            Character.START_PUNCTUATION.toInt(),
+            Character.END_PUNCTUATION.toInt(),
+            Character.INITIAL_QUOTE_PUNCTUATION.toInt(),
+            Character.FINAL_QUOTE_PUNCTUATION.toInt(),
+            Character.OTHER_PUNCTUATION.toInt(),
+            -> true
+            else -> false
+        }
+
+        /** v1.7.27：字符串里是否包含任意全角字符（和 isFullwidthCodePoint 同口径，按码点遍历）。 */
+        fun containsFullwidth(s: String): Boolean {
+            var i = 0
+            while (i < s.length) {
+                val cp = Character.codePointAt(s, i)
+                if (isFullwidthCodePoint(cp)) return true
                 i += Character.charCount(cp)
             }
             return false

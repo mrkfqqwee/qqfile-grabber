@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.7.26"
+    const val VERSION = "1.7.27"
 
     private val started = AtomicBoolean(false)
 
@@ -336,6 +336,17 @@ object GrabServer {
         }
         "exportGroupWeekday" -> {
             val path = GrabController.exportGroupWeekdayCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        // v1.7.27：按群聊 × 年份交叉统计 CSV / 按上传者 × 星期交叉统计 CSV
+        "exportGroupYear" -> {
+            val path = GrabController.exportGroupYearCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        "exportUploaderWeekday" -> {
+            val path = GrabController.exportUploaderWeekdayCsv()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("没有可导出的命中文件，或写不进保存目录")
         }
@@ -646,6 +657,11 @@ object GrabServer {
             excludeNameBaseAllAlnum = c.optBoolean("excludeNameBaseAllAlnum", false),
             nameBaseAllCjkLetter = c.optBoolean("nameBaseAllCjkLetter", false),
             excludeNameBaseAllCjkLetter = c.optBoolean("excludeNameBaseAllCjkLetter", false),
+            // ---- v1.7.27 新增 ----
+            minExtLen = c.optInt("minExtLen", 0).coerceIn(0, 10_000),
+            maxExtLen = c.optInt("maxExtLen", 0).coerceIn(0, 10_000),
+            nameHasFullwidth = c.optBoolean("nameHasFullwidth", false),
+            excludeNameHasFullwidth = c.optBoolean("excludeNameHasFullwidth", false),
         )
     }
 

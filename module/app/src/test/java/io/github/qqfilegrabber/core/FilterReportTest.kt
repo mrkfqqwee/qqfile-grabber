@@ -444,4 +444,27 @@ class FilterReportTest {
         assertFalse(plain.contains("纯中文汉字或英文字母"))
     }
 
+
+    @Test
+    fun v1727_extLenAndFullwidthConditionLinesListed_andDefaultNotShown() {
+        val txt = FilterReport.build(
+            ScanConfig(
+                minExtLen = 2, maxExtLen = 8,
+                nameHasFullwidth = true, excludeNameHasFullwidth = true,
+            ),
+            version = "1.7.27",
+        )
+        assertTrue(txt.contains("扩展名长度（无后缀算 0）：>= 2 且 <= 8 字"))
+        assertTrue(txt.contains("只抓文件名含全角字符：是"))
+        assertTrue(txt.contains("排除文件名含全角字符：是"))
+        assertTrue(txt.contains("v1.7.27"))
+        val oneSide = FilterReport.build(ScanConfig(maxExtLen = 4), version = "1.7.27")
+        assertTrue(oneSide.contains("扩展名长度（无后缀算 0）：<= 4 字"))
+        assertFalse(oneSide.contains(">= "))
+        val plain = FilterReport.build(ScanConfig(), version = "1.7.27")
+        assertFalse(plain.contains("扩展名长度"))
+        assertFalse(plain.contains("只抓文件名含全角字符"))
+        assertFalse(plain.contains("排除文件名含全角字符"))
+    }
+
 }

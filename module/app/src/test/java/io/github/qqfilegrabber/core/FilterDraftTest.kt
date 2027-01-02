@@ -944,4 +944,35 @@ class FilterDraftTest {
         assertTrue(bad.excludeNameBaseAllCjkLetter)
     }
 
+
+    @Test
+    fun v1727_extLenAndFullwidthFields_roundTrip_andOldDraftDefaults() {
+        val d = FilterDraft(
+            minExtLen = "2", maxExtLen = "8",
+            nameHasFullwidth = true, excludeNameHasFullwidth = false,
+        )
+        val back = FilterDraft.decode(d.encode())
+        assertEquals(d, back)
+        assertEquals("2", back.minExtLen)
+        assertEquals("8", back.maxExtLen)
+        assertTrue(back.nameHasFullwidth)
+        assertFalse(back.excludeNameHasFullwidth)
+        val d2 = FilterDraft(nameHasFullwidth = false, excludeNameHasFullwidth = true)
+        val back2 = FilterDraft.decode(d2.encode())
+        assertEquals(d2, back2)
+        assertFalse(back2.nameHasFullwidth)
+        assertTrue(back2.excludeNameHasFullwidth)
+        // 老草稿没有这些 key → 默认值，其余照常恢复
+        val old = FilterDraft.decode("types=doc\nkeyword=讲义\n")
+        assertEquals("", old.minExtLen)
+        assertEquals("", old.maxExtLen)
+        assertFalse(old.nameHasFullwidth)
+        assertFalse(old.excludeNameHasFullwidth)
+        assertEquals("讲义", old.keyword)
+        // 非法布尔按 false
+        val bad = FilterDraft.decode("nameHasFullwidth=yes\nexcludeNameHasFullwidth=1\n")
+        assertFalse(bad.nameHasFullwidth)
+        assertFalse(bad.excludeNameHasFullwidth)
+    }
+
 }

@@ -315,6 +315,11 @@ class MainActivity : Activity() {
     private lateinit var cbExcludeNameBaseAllAlnum: CheckBox
     private lateinit var cbNameBaseAllCjkLetter: CheckBox
     private lateinit var cbExcludeNameBaseAllCjkLetter: CheckBox
+    // ---- v1.7.27 新增控件 ----
+    private lateinit var etMinExtLen: EditText
+    private lateinit var etMaxExtLen: EditText
+    private lateinit var cbNameHasFullwidth: CheckBox
+    private lateinit var cbExcludeNameHasFullwidth: CheckBox
     private var previewLimit: Int = PreviewLimit.DEFAULT
     private val previewLimitButtons = LinkedHashMap<Int, Button>()
     private lateinit var filePrefixFavRow: LinearLayout
@@ -1461,6 +1466,16 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_secondary))
             setPadding(0, dp(2), 0, dp(2))
         })
+        // v1.7.27：扩展名长度范围（按码点，无后缀算 0；NFKC 开启时全角先归一）
+        val rowExtLen = row(c3)
+        etMinExtLen = edit(rowExtLen, "扩展名最短字数（无后缀算 0，空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        etMaxExtLen = edit(rowExtLen, "扩展名最长字数（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        c3.addView(TextView(this).apply {
+            text = "扩展名 = 文件名最后一段后缀（如「讲义.PDF」的扩展名是 pdf，按码点数算字数；没有后缀的 README、结尾孤点「纪要.」长度按 0 算；NFKC 开启时全角点/全角字母先归一）。填最短 1 就只留下带后缀的文件。"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(2), 0, dp(2))
+        })
         // v1.7.1：排除文件名长度范围（按完整文件名字符数，含边界；落在范围内即排除）
         val rowExcludeNameLen = row(c3)
         etExcludeMinNameLen = edit(rowExcludeNameLen, "排除文件名长度：最短字数（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
@@ -1591,6 +1606,21 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c3.addView(cbExcludeNameSpace)
+        // v1.7.27：只抓文件名含全角字符 / 排除文件名含全角字符（互斥）
+        cbNameHasFullwidth = CheckBox(this).apply {
+            text = "只抓文件名含全角字符的（完整文件名去掉首尾空白后，含全角字母/数字/标点/全角空格，如 讲义（终稿）.PDF、１２３.txt；中文汉字不算全角；NFKC 开启时全角先归一成半角，这个条件就筛不到全角了；和「排除文件名含全角字符」互斥）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbNameHasFullwidth)
+        cbExcludeNameHasFullwidth = CheckBox(this).apply {
+            text = "排除文件名含全角字符的（完整文件名去掉首尾空白后，含全角字母/数字/标点/全角空格就排除；NFKC 开启时全角已归一，不会排除；和「只抓文件名含全角字符」互斥）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbExcludeNameHasFullwidth)
         cbNameHasCjk = CheckBox(this).apply {
             text = "只抓文件名含中文的（文件名里没有汉字的不要，过滤纯英文/数字命名资料）"
             textSize = 13.5f
@@ -1745,6 +1775,15 @@ class MainActivity : Activity() {
         cbExcludeNameSpace.setOnCheckedChangeListener { _, checked ->
             if (applyingDraft) return@setOnCheckedChangeListener
             if (checked && cbNameHasSpace.isChecked) cbNameHasSpace.isChecked = false
+        }
+        // v1.7.27：文件名含全角 / 排除含全角 互斥
+        cbNameHasFullwidth.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbExcludeNameHasFullwidth.isChecked) cbExcludeNameHasFullwidth.isChecked = false
+        }
+        cbExcludeNameHasFullwidth.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbNameHasFullwidth.isChecked) cbNameHasFullwidth.isChecked = false
         }
         cbNameHasCjk.setOnCheckedChangeListener { _, checked ->
             if (applyingDraft) return@setOnCheckedChangeListener
@@ -2341,11 +2380,17 @@ class MainActivity : Activity() {
         btnExportUploaderSize.setOnClickListener { exportUploaderSize() }
         val btnExportGroupWeekday = button(rowTools27, "导出按群聊×星期交叉统计 CSV", primary = false)
         btnExportGroupWeekday.setOnClickListener { exportGroupWeekday() }
+        // v1.7.27：按群聊 × 年份交叉统计 CSV / 按上传者 × 星期交叉统计 CSV
+        val rowTools28 = row(c4)
+        val btnExportGroupYear = button(rowTools28, "导出按群聊×年份交叉统计 CSV", primary = false)
+        btnExportGroupYear.setOnClickListener { exportGroupYear() }
+        val btnExportUploaderWeekday = button(rowTools28, "导出按上传者×星期交叉统计 CSV", primary = false)
+        btnExportUploaderWeekday.setOnClickListener { exportUploaderWeekday() }
 
         // ---- 5. 命中预览 ----
         val c5 = card(root, "5. 命中文件预览（条数可选 100/200/500/1000）")
         // v1.4.9：预览关键词筛选（文件名 / 文件夹 / 上传者 / 群名 / 群号，多词空格分隔需全部命中）
-        etPreviewQuery = edit(c5, "预览搜索：空格分隔多词全部命中，前面加 - 排除；字段前缀：name:文件名 base:基名 ext:后缀 path:文件夹 up:上传者 group:群聊 type:类型 md5:哈希 id:文件ID size:大小 dl:下载次数 len:文件名长度 depth:文件夹深度 time:时间 re:正则；v1.7.16 支持 | 或条件和 * ? 通配符（如 ext:pdf|docx name:*第?课* size:>=10mb dl:>=100 time:7d）；v1.7.18 新增 len:>=4 len:4-10 depth:0 depth:1-3；v1.7.19 新增 md5:abc123 id:文件ID base:讲义；v1.7.21 新增 hour:8-18 weekday:周一-周五/周末 year:2024-2026 month:6-8 folder:文件夹名；v1.7.23 新增 day:1-15 quarter:1-2/Q2 pathlen:>=10 groupcode:群号 dup:name/md5；v1.7.24 新增 baselen:>=4 extlen:3 uplen:>=2 foldernamelen:2-10；v1.7.25 新增 digitcount:>=4 lettercount:>=2 cjkcount:>=1 spacecount:1；空 = 全部", InputType.TYPE_CLASS_TEXT)
+        etPreviewQuery = edit(c5, "预览搜索：空格分隔多词全部命中，前面加 - 排除；字段前缀：name:文件名 base:基名 ext:后缀 path:文件夹 up:上传者 group:群聊 type:类型 md5:哈希 id:文件ID size:大小 dl:下载次数 len:文件名长度 depth:文件夹深度 time:时间 re:正则；v1.7.16 支持 | 或条件和 * ? 通配符（如 ext:pdf|docx name:*第?课* size:>=10mb dl:>=100 time:7d）；v1.7.18 新增 len:>=4 len:4-10 depth:0 depth:1-3；v1.7.19 新增 md5:abc123 id:文件ID base:讲义；v1.7.21 新增 hour:8-18 weekday:周一-周五/周末 year:2024-2026 month:6-8 folder:文件夹名；v1.7.23 新增 day:1-15 quarter:1-2/Q2 pathlen:>=10 groupcode:群号 dup:name/md5；v1.7.24 新增 baselen:>=4 extlen:3 uplen:>=2 foldernamelen:2-10；v1.7.25 新增 digitcount:>=4 lettercount:>=2 cjkcount:>=1 spacecount:1；v1.7.27 新增 punctcount:>=2 fullwidthcount:1 uppercount:>=2 lowercount:>=2；空 = 全部", InputType.TYPE_CLASS_TEXT)
         etPreviewQuery.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -2730,6 +2775,11 @@ class MainActivity : Activity() {
             excludeNameBaseAllAlnum = cbExcludeNameBaseAllAlnum.isChecked,
             nameBaseAllCjkLetter = cbNameBaseAllCjkLetter.isChecked,
             excludeNameBaseAllCjkLetter = cbExcludeNameBaseAllCjkLetter.isChecked,
+            // v1.7.27 新字段
+            minExtLen = etMinExtLen.text.toString(),
+            maxExtLen = etMaxExtLen.text.toString(),
+            nameHasFullwidth = cbNameHasFullwidth.isChecked,
+            excludeNameHasFullwidth = cbExcludeNameHasFullwidth.isChecked,
         )
     }
 
@@ -2919,6 +2969,11 @@ class MainActivity : Activity() {
         cbExcludeNameBaseAllAlnum.isChecked = d.excludeNameBaseAllAlnum
         cbNameBaseAllCjkLetter.isChecked = d.nameBaseAllCjkLetter
         cbExcludeNameBaseAllCjkLetter.isChecked = d.excludeNameBaseAllCjkLetter
+        // v1.7.27 新字段
+        etMinExtLen.setText(d.minExtLen)
+        etMaxExtLen.setText(d.maxExtLen)
+        cbNameHasFullwidth.isChecked = d.nameHasFullwidth
+        cbExcludeNameHasFullwidth.isChecked = d.excludeNameHasFullwidth
         } finally {
             applyingDraft = false
         }
@@ -2932,6 +2987,8 @@ class MainActivity : Activity() {
         if (cbNameStartsWithCjk.isChecked && cbExcludeNameStartsWithCjk.isChecked) cbNameStartsWithCjk.isChecked = false
         if (cbNameEndsWithDigit.isChecked && cbExcludeNameDigit.isChecked) cbNameEndsWithDigit.isChecked = false
         if (cbNameHasSpace.isChecked && cbExcludeNameSpace.isChecked) cbNameHasSpace.isChecked = false
+        // v1.7.27：文件名含全角 / 排除含全角互斥（排除优先）
+        if (cbNameHasFullwidth.isChecked && cbExcludeNameHasFullwidth.isChecked) cbNameHasFullwidth.isChecked = false
         // v1.7.18：文件名包含上传者名字 只抓/排除互斥（排除优先）
         if (cbNameContainsUploader.isChecked && cbExcludeNameContainsUploader.isChecked) cbNameContainsUploader.isChecked = false
         // v1.7.19：文件名包含群名 只抓/排除互斥（排除优先）
@@ -5118,6 +5175,23 @@ class MainActivity : Activity() {
             toast("文件名主体最短字数不能大于最长字数（两者留空或 0 = 不限）")
             return null
         }
+        // v1.7.27：扩展名长度范围校验（0~10000，留空/0 = 该侧不限）
+        val minExtLenRaw = etMinExtLen.text.toString().trim()
+        val minExtLen = if (minExtLenRaw.isEmpty()) 0 else minExtLenRaw.toIntOrNull()
+        if (minExtLen == null || minExtLen < 0 || minExtLen > 10_000) {
+            toast("扩展名最短字数请填 0~10000 的整数（留空或 0 = 不限）")
+            return null
+        }
+        val maxExtLenRaw = etMaxExtLen.text.toString().trim()
+        val maxExtLen = if (maxExtLenRaw.isEmpty()) 0 else maxExtLenRaw.toIntOrNull()
+        if (maxExtLen == null || maxExtLen < 0 || maxExtLen > 10_000) {
+            toast("扩展名最长字数请填 0~10000 的整数（留空或 0 = 不限）")
+            return null
+        }
+        if (minExtLen > 0 && maxExtLen > 0 && minExtLen > maxExtLen) {
+            toast("扩展名最短字数不能大于最长字数（两者留空或 0 = 不限）")
+            return null
+        }
         // v1.7.1：排除文件名长度范围校验（0~10000，留空/0 = 该侧不限）
         val excludeMinLenRaw = etExcludeMinNameLen.text.toString().trim()
         var excludeMinNameLen = if (excludeMinLenRaw.isEmpty()) 0 else excludeMinLenRaw.toIntOrNull() ?: -1
@@ -5186,11 +5260,12 @@ class MainActivity : Activity() {
             excludeMinFolderDepth > 0 || excludeMaxFolderDepth > 0 ||
             minDownloadTimes > 0 || maxDownloadTimes > 0 || recentHours > 0 ||
             minNameLen > 0 || maxNameLen > 0 || minBaseNameLen > 0 || maxBaseNameLen > 0 ||
+            minExtLen > 0 || maxExtLen > 0 ||
             excludeAfterRaw.isNotEmpty() || excludeBeforeRaw.isNotEmpty() ||
             excludeHourStart >= 0 || excludeHourEnd >= 0 ||
             excludeMinNameLen > 0 || excludeMaxNameLen > 0 ||
             excludeMinSizeBytes > 0L || excludeMaxSizeBytes > 0L ||
-            cbNameHasSpace.isChecked || cbExcludeNameSpace.isChecked || cbNameEndsWithDigit.isChecked ||
+            cbNameHasSpace.isChecked || cbExcludeNameSpace.isChecked || cbNameHasFullwidth.isChecked || cbExcludeNameHasFullwidth.isChecked || cbNameEndsWithDigit.isChecked ||
             cbNameEndsWithLetter.isChecked || cbExcludeNameEndsWithLetter.isChecked ||
             cbExcludeNameStartsWithDigit.isChecked || cbNameEndsWithCjk.isChecked ||
             cbNameStartsWithLetter.isChecked || cbExcludeNameStartsWithLetter.isChecked ||
@@ -5396,6 +5471,11 @@ class MainActivity : Activity() {
             put("excludeNameBaseAllAlnum", cbExcludeNameBaseAllAlnum.isChecked)
             put("nameBaseAllCjkLetter", cbNameBaseAllCjkLetter.isChecked)
             put("excludeNameBaseAllCjkLetter", cbExcludeNameBaseAllCjkLetter.isChecked)
+            // v1.7.27 新增
+            put("minExtLen", minExtLen)
+            put("maxExtLen", maxExtLen)
+            put("nameHasFullwidth", cbNameHasFullwidth.isChecked)
+            put("excludeNameHasFullwidth", cbExcludeNameHasFullwidth.isChecked)
         }
     }
 
@@ -5678,6 +5758,22 @@ class MainActivity : Activity() {
     private fun exportGroupWeekday() {
         asyncCall(JSONObject().put("cmd", "exportGroupWeekday"), 8000) { r ->
             if (r != null && r.optBoolean("ok")) toast("群聊×星期交叉统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.27：导出按群聊 × 年份交叉统计 CSV（每个群各上传年份的文件数/总大小/群内占比）。 */
+    private fun exportGroupYear() {
+        asyncCall(JSONObject().put("cmd", "exportGroupYear"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("群聊×年份交叉统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.27：导出按上传者 × 星期交叉统计 CSV（每位上传者周一~周日的文件数/总大小/上传者内占比）。 */
+    private fun exportUploaderWeekday() {
+        asyncCall(JSONObject().put("cmd", "exportUploaderWeekday"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("上传者×星期交叉统计已导出：${r.optString("path")}")
             else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }

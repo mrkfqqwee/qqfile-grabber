@@ -709,4 +709,66 @@ class PreviewFilterTest {
         assertEquals(listOf("plain"), PreviewFilter.filter(files, "cjkcount:0").map { it.fileId })
         assertEquals(listOf("dot", "pdf"), PreviewFilter.filter(files, "base:纪要").map { it.fileId })
     }
+
+    @Test
+    fun v1727_punctFullwidthUpperLowerCountFields() {
+        val files = listOf(
+            m("a", "报告（终稿）_v2.PDF"), // punct=4（（）_ .）, fullwidth=2, upper=3(PDF), lower=1(v)
+            m("b", "Report 2026-01-02 终稿.txt"), // punct=3（- - .）, fullwidth=0, upper=1(R), lower=8(eport+txt)
+            m("c", "ＡＢＣ中文．ｐｄｆ"), // punct=1（．）, fullwidth=7(ＡＢＣ．ｐｄｆ), upper=3, lower=3
+            m("d", "README"), // punct=0, fullwidth=0, upper=6, lower=0
+            m("e", "a_b-c.txt"), // punct=3（_ - .）, fullwidth=0, upper=0, lower=6
+        )
+        fun hit(q: String) = PreviewFilter.filter(files, q).map { it.fileId }.toSet()
+        val all = setOf("a", "b", "c", "d", "e")
+
+        // punctcount: Unicode 标点（中英文标点/括号/下划线/连字符，+ = 等数学符号不算）
+        assertEquals(setOf("a"), hit("punctcount:4"))
+        assertEquals(setOf("a", "b", "e"), hit("punctcount:>=3"))
+        assertEquals(setOf("d"), hit("punctcount:0"))
+        assertEquals(setOf("c"), hit("标点个数:1"))
+        assertEquals(setOf("b", "e"), hit("标点符号个数:3"))
+        assertEquals(setOf("d"), hit("文件名标点数:0"))
+        assertEquals(setOf("c", "d"), hit("-punctcount:>=3"))
+        assertEquals(setOf("a"), hit("puncts:4-4"))
+        assertEquals(all, hit("punctcount:"))
+        assertEquals(all, hit("punctcount:abc"))
+        assertEquals(all, hit("punctcount:-1"))
+
+        // fullwidthcount: 全角 ASCII / 全角空格 / 全角符号，中文汉字不算
+        assertEquals(setOf("a"), hit("fullwidthcount:2"))
+        assertEquals(setOf("a", "c"), hit("fullwidthcount:>=2"))
+        assertEquals(setOf("b", "d", "e"), hit("fullwidthcount:0"))
+        assertEquals(setOf("c"), hit("全角个数:7"))
+        assertEquals(setOf("a"), hit("全角字符数:2"))
+        assertEquals(setOf("b", "d", "e"), hit("文件名全角数:0"))
+        assertEquals(setOf("b", "d", "e"), hit("-fullwidthcount:>=2"))
+        assertEquals(emptySet<String>(), hit("fullwidth_count:1"))
+        assertEquals(all, hit("fullwidthcount:"))
+        assertEquals(all, hit("fullwidthcount:abc"))
+
+        // uppercount: A-Z 与全角 Ａ-Ｚ，含扩展名；a=3 b=1 c=3 d=6 e=0
+        assertEquals(setOf("a", "c"), hit("uppercount:3"))
+        assertEquals(setOf("a", "b", "c", "d"), hit("uppercount:>=1"))
+        assertEquals(setOf("e"), hit("uppercount:0"))
+        assertEquals(setOf("d"), hit("大写个数:6"))
+        assertEquals(setOf("b"), hit("大写字母数:1"))
+        assertEquals(setOf("a", "c"), hit("文件名字母大写数:3"))
+        assertEquals(setOf("e"), hit("-uppercount:>=1"))
+        assertEquals(setOf("a", "c"), hit("uppercase:3"))
+        assertEquals(all, hit("uppercount:"))
+        assertEquals(all, hit("uppercount:abc"))
+
+        // lowercount: a-z 与全角 ａ-ｚ，含扩展名；a=1 b=8 c=3 d=0 e=6
+        assertEquals(setOf("a"), hit("lowercount:1"))
+        assertEquals(setOf("b", "e"), hit("lowercount:>=5"))
+        assertEquals(setOf("d"), hit("lowercount:0"))
+        assertEquals(setOf("c"), hit("小写个数:3"))
+        assertEquals(setOf("b"), hit("小写字母数:8"))
+        assertEquals(setOf("e"), hit("文件名小写字母数:6"))
+        assertEquals(setOf("d"), hit("-lowercount:>=1"))
+        assertEquals(setOf("c"), hit("lowercase:3"))
+        assertEquals(all, hit("lowercount:"))
+        assertEquals(all, hit("lowercount:abc"))
+    }
 }

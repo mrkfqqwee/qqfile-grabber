@@ -37,6 +37,10 @@ import java.util.Locale
  *   v1.7.25：`digitcount:>=4` / `数字个数:` / `文件名数字数:` 按文件名（含扩展名、去首尾空白）里数字字符个数比较/区间；
  *   `lettercount:>=2` / `字母个数:` / `文件名字母数:` 按英文字母（A-Z/a-z/全角字母）个数；`cjkcount:>=1` / `汉字个数:` / `中文个数:` 按中文汉字个数；
  *   `spacecount:1` / `空格个数:` / `文件名空格数:` 按空白字符个数（去首尾空白后统计）；四个字段都支持比较符、区间与 `-` 排除；
+ *   v1.7.27：`punctcount:>=2` / `标点个数:` / `标点符号个数:` 按文件名标点符号个数（Unicode 标点：中英文标点/括号/下划线/连字符等，+ = 等数学符号不算）；
+ *   `fullwidthcount:1` / `全角个数:` / `全角字符数:` 按文件名全角字符个数（全角 ASCII U+FF01..FF5E、全角空格 U+3000、全角符号 U+FFE0..FFE6；中文汉字不算）；
+ *   `uppercount:>=2` / `大写个数:` / `大写字母数:` 按英文字母大写个数（A-Z 与全角 Ａ-Ｚ）；`lowercount:>=1` / `小写个数:` / `小写字母数:` 按英文字母小写个数（a-z 与全角 ａ-ｚ）；
+ *   四个字段都支持比较符、区间与 `-` 排除（均按文件名去首尾空白后、逐码点统计，含扩展名）；
  *   `time:7d` / `日期:` / `时间:` / `上传时间:` 按上传时间筛：`7d` / `24h` = 最近 N 天/小时，`unknown` = 时间未知，
  *     `>2026-01-01` / `>=` / `<` / `<=` / `=2026-01-01`（整天）或区间 `2026-01-01..2026-12-31`（含起止当天）；
  *   `re:^第\\d+课` / `正则:` 文件名正则（忽略大小写；语法不对按忽略这个词处理，不会把列表清空）。
@@ -53,6 +57,7 @@ object PreviewFilter {
         DAY, QUARTER, PATH_LEN, GROUP_CODE, DUPLICATE,
         BASE_LEN, EXT_LEN, UPLOADER_LEN, FOLDER_NAME_LEN,
         DIGIT_COUNT, LETTER_COUNT, CJK_COUNT, SPACE_COUNT,
+        PUNCT_COUNT, FULLWIDTH_COUNT, UPPER_COUNT, LOWER_COUNT,
     }
 
     private data class NumCmp(
@@ -339,6 +344,11 @@ object PreviewFilter {
             "lettercount", "letter_count", "letters", "字母个数", "字母数量", "字母数", "文件名字母数" -> Field.LETTER_COUNT
             "cjkcount", "cjk_count", "chinesecount", "chinese_count", "汉字个数", "汉字数", "中文个数", "中文字数", "文件名中文数" -> Field.CJK_COUNT
             "spacecount", "space_count", "spaces", "空格个数", "空格数", "文件名空格数" -> Field.SPACE_COUNT
+            // v1.7.27
+            "punctcount", "punct_count", "puncts", "punctuationcount", "punctuation_count", "标点个数", "标点数量", "标点数", "标点符号个数", "文件名标点数" -> Field.PUNCT_COUNT
+            "fullwidthcount", "fullwidth_count", "fullwidths", "全角个数", "全角数量", "全角字符个数", "全角字符数", "文件名全角数" -> Field.FULLWIDTH_COUNT
+            "uppercount", "upper_count", "uppercasecount", "uppercase_count", "uppercase", "upper", "大写个数", "大写数量", "大写字母个数", "大写字母数", "文件名字母大写数" -> Field.UPPER_COUNT
+            "lowercount", "lower_count", "lowercasecount", "lowercase_count", "lowercase", "lower", "小写个数", "小写数量", "小写字母个数", "小写字母数", "文件名小写字母数" -> Field.LOWER_COUNT
             else -> Field.ANY
         }
         if (field == Field.ANY) {
@@ -370,7 +380,8 @@ object PreviewFilter {
             Field.SIZE -> parseNumCmp(value, isSize = true)?.let { Term(Rule.Number(Field.SIZE, it)) }
             Field.DOWNLOADS, Field.NAME_LEN, Field.FOLDER_DEPTH, Field.PATH_LEN,
             Field.BASE_LEN, Field.EXT_LEN, Field.UPLOADER_LEN, Field.FOLDER_NAME_LEN,
-            Field.DIGIT_COUNT, Field.LETTER_COUNT, Field.CJK_COUNT, Field.SPACE_COUNT ->
+            Field.DIGIT_COUNT, Field.LETTER_COUNT, Field.CJK_COUNT, Field.SPACE_COUNT,
+            Field.PUNCT_COUNT, Field.FULLWIDTH_COUNT, Field.UPPER_COUNT, Field.LOWER_COUNT ->
                 parseNumCmp(value, isSize = false)?.let { Term(Rule.Number(field, it)) }
             Field.HOUR, Field.YEAR, Field.MONTH, Field.DAY, Field.QUARTER ->
                 parseBoundedNumCmp(value, field)?.let { Term(Rule.Number(field, it)) }
@@ -446,6 +457,14 @@ object PreviewFilter {
                 Field.LETTER_COUNT -> countCodePoints(m.name.trim()) { ScanConfig.isLatinLetterCodePoint(it) }
                 Field.CJK_COUNT -> countCodePoints(m.name.trim()) { ScanConfig.isCjkCodePoint(it) }
                 Field.SPACE_COUNT -> countCodePoints(m.name.trim()) { Character.isWhitespace(it) }
+                Field.PUNCT_COUNT -> countCodePoints(m.name.trim()) { ScanConfig.isPunctuationCodePoint(it) }
+                Field.FULLWIDTH_COUNT -> countCodePoints(m.name.trim()) { ScanConfig.isFullwidthCodePoint(it) }
+                Field.UPPER_COUNT -> countCodePoints(m.name.trim()) {
+                    it in 0x41..0x5A || it in 0xFF21..0xFF3A
+                }
+                Field.LOWER_COUNT -> countCodePoints(m.name.trim()) {
+                    it in 0x61..0x7A || it in 0xFF41..0xFF5A
+                }
                 Field.HOUR -> if (m.uploadTimeSec > 0L) ScanConfig.beijingHour(m.uploadTimeSec).toLong() else null
                 Field.YEAR -> if (m.uploadTimeSec > 0L) ScanConfig.beijingYear(m.uploadTimeSec).toLong() else null
                 Field.MONTH -> if (m.uploadTimeSec > 0L) ScanConfig.beijingMonth(m.uploadTimeSec).toLong() else null

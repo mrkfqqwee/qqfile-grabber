@@ -4,11 +4,23 @@ LSPosed 模块 + 独立 App：在 QQ 主进程里拉群文件列表，递归扫�
 包名 `io.github.qqfilegrabber` · 作用域 `com.tencent.mobileqq` · 最低 Android 10（API 29）
 
 ## 当前版本
-**v1.7.26**（versionCode 61）— 安装包：[QQ群文件抓取器-v1.7.26.apk](./QQ群文件抓取器-v1.7.26.apk)
+**v1.7.27**（versionCode 62）— 安装包：[QQ群文件抓取器-v1.7.27.apk](./QQ群文件抓取器-v1.7.27.apk)
 
-- 源码 ZIP：[QQ群文件抓取器-v1.7.26-source.zip](./QQ群文件抓取器-v1.7.26-source.zip)
-- 文档：[使用说明.md](./使用说明.md) · [验证记录.md](./验证记录.md)（已同步 v1.7.26）
-- 旧版 v1.0.8 / v1.0.9 / v1.1.0 / v1.1.1 / v1.2.0 / v1.2.1 / v1.3.0 / v1.3.1 / v1.3.2 / v1.3.3 / v1.3.5 / v1.4.0 / v1.4.1 / v1.4.2 / v1.4.3 / v1.4.4 / v1.4.5 / v1.4.6 / v1.4.7 / v1.4.8 / v1.4.9 / v1.5.0 / v1.5.1 / v1.6.0 / v1.6.1 / v1.7.0 / v1.7.1 / v1.7.2 / v1.7.3 / v1.7.4 / v1.7.5 / v1.7.6 / v1.7.7 / v1.7.8 / v1.7.10 / v1.7.11 / v1.7.12 / v1.7.13 / v1.7.14 / v1.7.15 / v1.7.16 / v1.7.17 / v1.7.18 / v1.7.19 / v1.7.20 / v1.7.21 / v1.7.22 / v1.7.23 / v1.7.24 / v1.7.25 的 APK、源码 ZIP 仍保留在仓库根目录（旧 raw 链接不变；v1.3.4 的 10 项功能已包含在 v1.3.5 中；v1.7.9 的 4 处修复已包含在 v1.7.10 中）
+- 源码 ZIP：[QQ群文件抓取器-v1.7.27-source.zip](./QQ群文件抓取器-v1.7.27-source.zip)
+- 文档：[使用说明.md](./使用说明.md) · [验证记录.md](./验证记录.md)（已同步 v1.7.27）
+- 旧版 v1.0.8 / v1.0.9 / v1.1.0 / v1.1.1 / v1.2.0 / v1.2.1 / v1.3.0 / v1.3.1 / v1.3.2 / v1.3.3 / v1.3.5 / v1.4.0 / v1.4.1 / v1.4.2 / v1.4.3 / v1.4.4 / v1.4.5 / v1.4.6 / v1.4.7 / v1.4.8 / v1.4.9 / v1.5.0 / v1.5.1 / v1.6.0 / v1.6.1 / v1.7.0 / v1.7.1 / v1.7.2 / v1.7.3 / v1.7.4 / v1.7.5 / v1.7.6 / v1.7.7 / v1.7.8 / v1.7.10 / v1.7.11 / v1.7.12 / v1.7.13 / v1.7.14 / v1.7.15 / v1.7.16 / v1.7.17 / v1.7.18 / v1.7.19 / v1.7.20 / v1.7.21 / v1.7.22 / v1.7.23 / v1.7.24 / v1.7.25 / v1.7.26 的 APK、源码 ZIP 仍保留在仓库根目录（旧 raw 链接不变；v1.3.4 的 10 项功能已包含在 v1.3.5 中；v1.7.9 的 4 处修复已包含在 v1.7.10 中）
+- v1.7.27 新增 10 项延伸功能（详见验证记录「零之六十」）：
+  - 扩展名长度范围：卡片 3 新增「扩展名最短/最长字数」两个输入框（0~10000，空/0 = 不限，最短 ≤ 最长；按码点，无后缀/结尾孤点 0，NFKC 开启先归一，填最短 1 = 只留带后缀的文件）；`ScanConfig.minExtLen` / `maxExtLen`（默认 0），草稿/条件报告/协议 JSON 全接入
+  - 只抓 / 排除文件名含全角字符：卡片 3「文件名含空格」下方新增 2 个互斥勾选框；全角 ASCII（`U+FF01..FF5E`）/全角空格（`U+3000`）/全角符号（`U+FFE0..FFE6`）命中，中文汉字不算全角，NFKC 开启时全角先归一半角（只抓筛不到、排除不误排）；`ScanConfig.nameHasFullwidth` / `excludeNameHasFullwidth`（默认 false），界面互斥、排除优先，草稿/报告/协议全接入
+  - 预览搜索 `punctcount:` / `标点个数:` / `标点符号个数:` 按完整文件名去首尾空白后的 Unicode 标点码点数比较/区间/取反（中英文标点、括号、下划线、连字符等，`+ =` 等数学符号不算）
+  - 预览搜索 `fullwidthcount:` / `全角个数:` / `全角字符数:` 按完整文件名全角字符个数（全角 ASCII、全角空格、全角符号；中文汉字不算）比较/区间/取反
+  - 预览搜索 `uppercount:` / `大写个数:` / `大写字母数:` 按完整文件名英文字母大写个数（A-Z 与全角 Ａ-Ｚ）比较/区间/取反
+  - 预览搜索 `lowercount:` / `小写个数:` / `小写字母数:` 按完整文件名英文字母小写个数（a-z 与全角 ａ-ｚ）比较/区间/取反
+  - 导出按群聊×年份交叉统计 CSV：卡片 4 新按钮 + 命令 `exportGroupYear`，列 群号,群名,年份,文件数,总大小(字节),群内占比；年份 yyyy（缺失/<=0 归「未知时间」），同群号第一个非空群名（空归「未知群名」），群号升序、同群年份新到旧未知时间最后，写 `群聊年份交叉统计_yyyyMMdd_HHmmss.csv`；`core/GroupYearCsv`
+  - 导出按上传者×星期交叉统计 CSV：卡片 4 新按钮 + 命令 `exportUploaderWeekday`，列 上传者,星期,文件数,总大小(字节),上传者内占比；北京时间周一~周日（缺失/<=0 归「未知时间」），空上传者归「未知上传者」，上传者合计降序 → 忽略大小写升序（未知最后），同上传者周一→周日未知时间最后，写 `上传者星期交叉统计_yyyyMMdd_HHmmss.csv`；`core/UploaderWeekdayCsv`
+  - 目录结构「按年月+大小档」：`DirLayout.MONTH_SIZE` key `month_size`，`<群名_群号>/<yyyy-MM>/<大小档>`（缺失「未知时间」，负数按 0），共 27 种
+  - 下载顺序与预览排序「按上传者→旧到新」：`SortMode.UPLOADER_TIME_ASC` / `PreviewSort.UPLOADER_TIME_ASC` key 均为 `uploader_time_asc`，上传者忽略大小写升序（空上传者最后），同上传者上传时间从旧到新（未知时间最后），同时间按文件名忽略大小写再按大小；下载顺序共 27 种、预览排序 OPTIONS 共 26 种
+  - 同步 `core/ScanConfig.kt` / `FilterDraft.kt` / `FilterReport.kt` / `PreviewFilter.kt` / `DirLayout.kt` / `Formats.kt` / `JobPlanning.kt` / `PreviewSort.kt`、新增 `core/GroupYearCsv.kt` / `core/UploaderWeekdayCsv.kt`、`GrabController.kt` / `GrabServer.kt` / `MainActivity.kt`、`app/build.gradle.kts` versionCode 61 → 62 / versionName 1.7.26 → 1.7.27；`GrabServer.VERSION = "1.7.27"`；JVM 单测 686 → **703 / 703 全过**（86 个测试类：`ScanConfigTest` +2、`PreviewFilterTest` +1、`FormatsTest` +1、`JobPlanningTest` +1、`PreviewSortTest` +1、`FilterDraftTest` +1、`FilterReportTest` +1、新增 `GroupYearCsvTest` 4、`UploaderWeekdayCsvTest` 5）；本地与独立低内存重建通过（本地单测 45s + release 1m 45s / 独立重建 2m 18s，APK 3,517,976 字节，本地与重建同大小；真机没跑过）
 - v1.7.26 修复 3 类 bug（详见验证记录「零之五十九」）：
   - 中文汉字识别补齐 Unicode 15 扩展 H（`31350-323AF`）/ 扩展 I（`2EBF0-2EE5F`）/ 兼容表意补充区（`2F800-2FA1F`）：`ScanConfig.isCjkCodePoint` 与 `containsCjk` / 主体纯中文 / 主体中文或英文 / `cjkcount:` 同步生效
   - 结尾孤点口径统一：`baseNameWithoutExt` 按 `FileClassifier.extensionOf` 判断，`123.` / `纪要.` 这类无后缀文件整个名字都是主体；新增 `baseForSuffix` 让 `tokenHit` 的 SUFFIX 分支与 `matchesSuffix`（自定义后缀 / 排除后缀）同样不剥尾点；主体长度 / 主体关键词 / 预览 `base:` `baselen:` 同步修正

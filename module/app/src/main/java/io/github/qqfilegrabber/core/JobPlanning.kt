@@ -8,7 +8,7 @@ import java.util.Locale
  * v1.3.4 新增文件名升序 / 降序 / 按群聊；v1.4.0 新增按下载次数 / 旧到新；v1.4.2 新增文件名自然序；
  * v1.4.6 新增按文件名长度升序 / 降序；v1.4.8 新增冷门优先（下载少优先）/ 文件名自然倒序；
  * v1.7.14 新增按群聊→旧到新；v1.7.16 新增按群聊→新到旧；v1.7.18 新增按上传者→新到旧；
- * v1.7.21 新增按扩展名→旧到新；v1.7.22 修复扩展名排序未跟随 NFKC 开关）。
+ * v1.7.21 新增按扩展名→旧到新；v1.7.22 修复扩展名排序未跟随 NFKC 开关；v1.7.27 新增按上传者→旧到新）。
  */
 enum class SortMode(val key: String, val label: String) {
     DEFAULT("", "默认顺序"),
@@ -45,7 +45,9 @@ enum class SortMode(val key: String, val label: String) {
     // ---- v1.7.24 新增 ----
     SIZE_TIME_DESC("size_time_desc", "按大小→新到旧"),
     // ---- v1.7.25 新增 ----
-    SIZE_TIME_ASC("size_time_asc", "按大小→旧到新");
+    SIZE_TIME_ASC("size_time_asc", "按大小→旧到新"),
+    // ---- v1.7.27 新增 ----
+    UPLOADER_TIME_ASC("uploader_time_asc", "按上传者→旧到新");
 
     companion object {
         val KEYS: List<String> = values().map { it.key }
@@ -179,6 +181,14 @@ object JobPlanner {
         SortMode.UPLOADER_TIME_DESC -> matches.sortedWith(
             compareBy<MatchEntry> { it.uploader.trim().lowercase(Locale.ROOT).ifEmpty { "\uFFFF" } }
                 .thenByDescending { if (it.uploadTimeSec <= 0L) Long.MIN_VALUE else it.uploadTimeSec }
+                .thenBy { it.name.lowercase(Locale.ROOT) }
+                .thenBy { it.size },
+        )
+        // v1.7.27 按上传者→旧到新：上传者忽略大小写升序（空上传者最后）；同一上传者内上传时间升序（未知时间最后）；
+        // 同时间按文件名忽略大小写，再按大小
+        SortMode.UPLOADER_TIME_ASC -> matches.sortedWith(
+            compareBy<MatchEntry> { it.uploader.trim().lowercase(Locale.ROOT).ifEmpty { "\uFFFF" } }
+                .thenBy { if (it.uploadTimeSec <= 0L) Long.MAX_VALUE else it.uploadTimeSec }
                 .thenBy { it.name.lowercase(Locale.ROOT) }
                 .thenBy { it.size },
         )

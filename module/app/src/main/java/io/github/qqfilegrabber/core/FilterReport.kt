@@ -136,6 +136,9 @@ object FilterReport {
         addIf(conds, cfg.excludeNameEndsWithDigit, "排除文件名主体以数字结尾：是")
         addIf(conds, cfg.nameHasSpace, "只抓文件名含空格：是")
         addIf(conds, cfg.excludeNameSpace, "排除文件名含空格：是")
+        // v1.7.27：文件名含全角字符（只抓 / 排除）
+        addIf(conds, cfg.nameHasFullwidth, "只抓文件名含全角字符：是（完整文件名去掉首尾空白后含全角字母/数字/标点/全角空格；NFKC 开启时全角先归一）")
+        addIf(conds, cfg.excludeNameHasFullwidth, "排除文件名含全角字符：是（完整文件名去掉首尾空白后含全角字符就排除；NFKC 开启时不排除）")
         addIf(conds, cfg.nameHasCjk, "只抓文件名含中文：是")
         addIf(conds, cfg.nameHasLetter, "只抓文件名主体含英文字母：是")
         addIf(conds, cfg.excludeNameCjk, "排除文件名含中文：是")
@@ -163,6 +166,12 @@ object FilterReport {
             val a = if (cfg.minBaseNameLen > 0) ">= ${cfg.minBaseNameLen}" else ""
             val b = if (cfg.maxBaseNameLen > 0) "<= ${cfg.maxBaseNameLen}" else ""
             conds.add("文件名主体长度（不含扩展名）：" + listOf(a, b).filter { it.isNotEmpty() }.joinToString(" 且 ") + " 字")
+        }
+        // v1.7.27：扩展名长度范围（无后缀长度 0）
+        if (cfg.minExtLen > 0 || cfg.maxExtLen > 0) {
+            val a = if (cfg.minExtLen > 0) ">= ${cfg.minExtLen}" else ""
+            val b = if (cfg.maxExtLen > 0) "<= ${cfg.maxExtLen}" else ""
+            conds.add("扩展名长度（无后缀算 0）：" + listOf(a, b).filter { it.isNotEmpty() }.joinToString(" 且 ") + " 字")
         }
         if (cfg.excludeMinNameLen > 0 || cfg.excludeMaxNameLen > 0) {
             val a = if (cfg.excludeMinNameLen > 0) ">= ${cfg.excludeMinNameLen}" else ""

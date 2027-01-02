@@ -2339,4 +2339,75 @@ class ScanConfigTest {
         assertFalse(customSuffix.matches(entry("纪要."), now))
         assertTrue(customSuffix.matches(entry("纪要.pdf"), now))
     }
+
+    @Test
+    fun v1727_extLengthRange_countsCodePointsAndZeroForNoExt() {
+        val now = 1_700_000_000L
+        assertEquals(0, ScanConfig().minExtLen)
+        assertEquals(0, ScanConfig().maxExtLen)
+        // 最短 1：带后缀才留下；无后缀 / 结尾孤点（长度 0）不命中
+        val min1 = ScanConfig(types = emptySet(), minExtLen = 1)
+        assertTrue(min1.matches(entry("a.pdf"), now))
+        assertTrue(min1.matches(entry("a.7z"), now))
+        assertFalse(min1.matches(entry("README"), now))
+        assertFalse(min1.matches(entry("纪要."), now))
+        // 最长 3：长后缀不命中；无后缀长度 0 仍满足（0 <= 3）
+        val max3 = ScanConfig(types = emptySet(), maxExtLen = 3)
+        assertTrue(max3.matches(entry("a.pdf"), now))
+        assertTrue(max3.matches(entry("README"), now))
+        assertFalse(max3.matches(entry("a.torrent"), now))
+        assertFalse(max3.matches(entry("a.docx"), now))
+        // 区间 4~4
+        val exactly4 = ScanConfig(types = emptySet(), minExtLen = 4, maxExtLen = 4)
+        assertTrue(exactly4.matches(entry("a.docx"), now))
+        assertFalse(exactly4.matches(entry("a.pdf"), now))
+        assertFalse(exactly4.matches(entry("a.torrent"), now))
+        assertFalse(exactly4.matches(entry("README"), now))
+        // 按码点算：😀x 是 2 个字（UTF-16 长度 3）
+        assertTrue(ScanConfig(types = emptySet(), minExtLen = 2, maxExtLen = 2).matches(entry("a.😀x"), now))
+        // NFKC：全角点/全角字母开启后归一成 pdf（长度 3），关闭时全角点不算扩展名分隔符（无后缀 0）
+        assertTrue(ScanConfig(types = emptySet(), minExtLen = 3, maxExtLen = 3, nfkc = true).matches(entry("讲义．ＰＤＦ"), now))
+        assertFalse(ScanConfig(types = emptySet(), minExtLen = 3, maxExtLen = 3).matches(entry("讲义．ＰＤＦ"), now))
+    }
+
+    @Test
+    fun v1727_fullwidthNameFilter_withMutexAndNfkc() {
+        val now = 1_700_000_000L
+        assertFalse(ScanConfig().nameHasFullwidth)
+        assertFalse(ScanConfig().excludeNameHasFullwidth)
+        val only = ScanConfig(types = emptySet(), nameHasFullwidth = true)
+        assertTrue(only.matches(entry("讲义（终稿）.pdf"), now)) // 全角括号
+        assertTrue(only.matches(entry("１２３.txt"), now)) // 全角数字
+        assertTrue(only.matches(entry("ＡＢＣ.pdf"), now)) // 全角字母
+        assertTrue(only.matches(entry("讲义　终稿.pdf"), now)) // 中间全角空格
+        assertTrue(only.matches(entry("报告！.pdf"), now)) // 全角标点
+        assertFalse(only.matches(entry("中文讲义.pdf"), now)) // 中文汉字不算全角
+        assertFalse(only.matches(entry("normal.pdf"), now))
+        assertFalse(only.matches(entry("　讲义.pdf"), now)) // 首尾全角空格被 trim 掉
+        // NFKC 开启时全角先归一成半角，只抓全角就筛不到
+        assertFalse(ScanConfig(types = emptySet(), nameHasFullwidth = true, nfkc = true).matches(entry("讲义（终稿）.pdf"), now))
+        assertFalse(ScanConfig(types = emptySet(), nameHasFullwidth = true, nfkc = true).matches(entry("１２３.txt"), now))
+        // 排除模式
+        val exc = ScanConfig(types = emptySet(), excludeNameHasFullwidth = true)
+        assertFalse(exc.matches(entry("讲义（终稿）.pdf"), now))
+        assertFalse(exc.matches(entry("ＡＢＣ.pdf"), now))
+        assertTrue(exc.matches(entry("中文讲义.pdf"), now))
+        assertTrue(exc.matches(entry("normal.pdf"), now))
+        // 排除 + NFKC：全角已归一，不会误排除
+        assertTrue(ScanConfig(types = emptySet(), excludeNameHasFullwidth = true, nfkc = true).matches(entry("讲义（终稿）.pdf"), now))
+        // 两侧同开：只抓 ∩ 不排除 → 全部不命中
+        assertFalse(ScanConfig(types = emptySet(), nameHasFullwidth = true, excludeNameHasFullwidth = true).matches(entry("ＡＢＣ.pdf"), now))
+        // 辅助函数边界
+        assertTrue(ScanConfig.isFullwidthCodePoint(0x3000))
+        assertTrue(ScanConfig.isFullwidthCodePoint(0xFF01))
+        assertTrue(ScanConfig.isFullwidthCodePoint(0xFF5E))
+        assertTrue(ScanConfig.isFullwidthCodePoint(0xFFE0))
+        assertTrue(ScanConfig.isFullwidthCodePoint(0xFFE6))
+        assertFalse(ScanConfig.isFullwidthCodePoint(0xFF00))
+        assertFalse(ScanConfig.isFullwidthCodePoint(0xFF60))
+        assertFalse(ScanConfig.isFullwidthCodePoint(0xFFDF))
+        assertFalse(ScanConfig.isFullwidthCodePoint(0xFFE7))
+        assertTrue(ScanConfig.containsFullwidth("（"))
+        assertFalse(ScanConfig.containsFullwidth("中文abc"))
+    }
 }
