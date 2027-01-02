@@ -1024,4 +1024,60 @@ class PreviewFilterTest {
         assertEquals(all, hit("repeatcount:abc"))
     }
 
+    @Test
+    fun v1737_uniqueCountMaxWordLenAsciiEmojiCount() {
+        val items = listOf(
+            m("u1", "Aaββ.pdf"),        // 码点 8，不同码点 7，最长词段 4（Aaββ），ASCII 6，补充平面 0
+            m("u2", "第12课-数学 a_b.pdf"), // 码点 15，不同码点 15，最长词段 4（第12课），ASCII 11，补充平面 0
+            m("u3", "😀😀a.pdf"),        // 码点 7，不同码点 6，最长词段 3（pdf），ASCII 5，补充平面 2
+            m("u4", "𠀀abc.txt"),        // 码点 8，不同码点 7，最长词段 4（𠀀abc），ASCII 7，补充平面 1
+            m("u5", "abcdefgh.pdf"),    // 码点 12，不同码点 10，最长词段 8，ASCII 12，补充平面 0
+        )
+        val all = items.map { it.fileId }.toSet()
+        fun hit(q: String): Set<String> = PreviewFilter.filter(items, q).map { it.fileId }.toSet()
+
+        // 不同码点个数（区分大小写，trim 后含扩展名）
+        assertEquals(setOf("u5"), hit("uniquecount:10"))
+        assertEquals(setOf("u1", "u4"), hit("不同字符数:7"))
+        assertEquals(setOf("u1", "u4"), hit("不重复字符数:7"))
+        assertEquals(setOf("u3"), hit("字符种类数:6"))
+        assertEquals(setOf("u5"), hit("unique_count:10"))
+        assertEquals(setOf("u2", "u5"), hit("uniquecount:>=10"))
+        assertEquals(setOf("u1", "u3", "u4"), hit("-uniquecount:>=10"))
+        assertEquals(all, hit("uniquecount:"))
+        assertEquals(all, hit("uniquecount:abc"))
+
+        // 最长连续字母/数字段（按码点算，扩展区汉字算 1 个码点；和 wordcount 同样断段）
+        assertEquals(setOf("u5"), hit("maxwordlen:8"))
+        assertEquals(setOf("u1", "u2", "u4"), hit("最长词段长度:4"))
+        assertEquals(setOf("u1", "u2", "u4"), hit("最长词段:4"))
+        assertEquals(setOf("u1", "u2", "u4", "u5"), hit("max_word_length:>=4"))
+        assertEquals(setOf("u3"), hit("-maxwordlen:>=4"))
+        assertEquals(all, hit("maxwordlen:"))
+        assertEquals(all, hit("maxwordlen:abc"))
+
+        // ASCII 码点（U+0000..U+007F）个数
+        assertEquals(setOf("u5"), hit("asciicount:12"))
+        assertEquals(setOf("u1"), hit("ASCII字符数:6"))
+        assertEquals(setOf("u1"), hit("ascii:6"))
+        assertEquals(setOf("u1"), hit("ASCII个数:6"))
+        assertEquals(setOf("u2", "u5"), hit("ascii_count:>=11"))
+        assertEquals(setOf("u1", "u3", "u4"), hit("-asciicount:>=11"))
+        assertEquals(all, hit("asciicount:"))
+        assertEquals(all, hit("asciicount:abc"))
+
+        // emoji / 补充平面码点（> U+FFFF，每个算 1 个）
+        assertEquals(setOf("u3"), hit("emojicount:2"))
+        assertEquals(setOf("u4"), hit("emojicount:1"))
+        assertEquals(setOf("u3"), hit("emoji_count:2"))
+        assertEquals(setOf("u3"), hit("emoji个数:2"))
+        assertEquals(setOf("u4"), hit("补充平面字符数:1"))
+        assertEquals(setOf("u4"), hit("扩展区字符数:1"))
+        assertEquals(setOf("u4"), hit("增补字符数:1"))
+        assertEquals(setOf("u1", "u2", "u5"), hit("emojicount:0"))
+        assertEquals(setOf("u1", "u2", "u5"), hit("-emojicount:>=1"))
+        assertEquals(all, hit("emojicount:"))
+        assertEquals(all, hit("emojicount:abc"))
+    }
+
 }

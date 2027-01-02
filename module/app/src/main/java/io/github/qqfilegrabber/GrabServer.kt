@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.7.36"
+    const val VERSION = "1.7.37"
 
     private val started = AtomicBoolean(false)
 
@@ -409,6 +409,21 @@ object GrabServer {
         }
         "exportSizeYear" -> {
             val path = GrabController.exportSizeYearCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        "exportSizeMonth" -> {
+            val path = GrabController.exportSizeMonthCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        "exportWeekdayQuarter" -> {
+            val path = GrabController.exportWeekdayQuarterCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        "exportCategoryExt" -> {
+            val path = GrabController.exportCategoryExtCsv()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("没有可导出的命中文件，或写不进保存目录")
         }

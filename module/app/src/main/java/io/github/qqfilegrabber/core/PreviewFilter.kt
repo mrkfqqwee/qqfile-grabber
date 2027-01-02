@@ -60,6 +60,10 @@ import java.util.Locale
  *   `consonantcount:` / `辅音个数:` 按英文字母里辅音个数（A-Z/a-z/全角英文字母里除元音外的 21 个，中文/带音标字母不算）；
  *   `wordcount:` / `词段数:` / `字母数字段个数:` 按文件名里连续字母或数字段的个数（Unicode isLetterOrDigit 连续算一段，汉字算字母，标点/空白/下划线断段）；
  *   `repeatcount:` / `重复字符数:` 按文件名里重复多出来的字符个数（trim 后区分大小写统计每个码点出现次数，出现 k>1 次记 k-1；如 `aaa.pdf` = 2）；均支持比较符、区间、`-` 排除。
+ *   v1.7.37：`uniquecount:` / `不同字符数:` / `不重复字符数:` 按文件名（trim 后含扩展名）里不同码点个数（区分大小写）；
+ *   `maxwordlen:` / `最长词段长度:` 按连续字母或数字段里最长一段的码点数（同 wordcount 的断段规则，汉字算字母，标点/空白/下划线断段）；
+ *   `asciicount:` / `ASCII字符数:` 按文件名里 ASCII 码点（U+0000~U+007F，半角英文字母/数字/符号/空格等）个数；
+ *   `emojicount:` / `emoji个数:` / `补充平面字符数:` 按文件名里补充平面码点（> U+FFFF，emoji 和扩展区汉字等，每个算 1 个）个数；均支持比较符、区间、`-` 排除。
  *   `time:7d` / `日期:` / `时间:` / `上传时间:` 按上传时间筛：`7d` / `24h` = 最近 N 天/小时，`unknown` = 时间未知，
  *     `>2026-01-01` / `>=` / `<` / `<=` / `=2026-01-01`（整天）或区间 `2026-01-01..2026-12-31`（含起止当天）；
  *   `re:^第\\d+课` / `正则:` 文件名正则（忽略大小写；语法不对按忽略这个词处理，不会把列表清空）。
@@ -81,6 +85,7 @@ object PreviewFilter {
         COLON_COUNT, SEMICOLON_COUNT, COMMA_COUNT, SYMBOL_COUNT,
         ANY_LETTER_COUNT, ALNUM_COUNT, MARK_COUNT, CONTROL_COUNT,
         VOWEL_COUNT, CONSONANT_COUNT, WORD_COUNT, REPEAT_COUNT,
+        UNIQUE_COUNT, MAX_WORD_LEN, ASCII_COUNT, EMOJI_COUNT,
     }
 
     private data class NumCmp(
@@ -430,6 +435,11 @@ object PreviewFilter {
             "consonantcount", "consonant_count", "consonants", "consonant", "辅音个数", "辅音数量", "辅音数", "辅音字母个数", "辅音字母数量", "辅音字母数", "文件名辅音数" -> Field.CONSONANT_COUNT
             "wordcount", "word_count", "words", "segmentcount", "segment_count", "segments", "字母数字段个数", "字母数字段数", "词段个数", "词段数", "单词个数", "单词数", "文件名词段数", "文件名单词数" -> Field.WORD_COUNT
             "repeatcount", "repeat_count", "repeatedcount", "repeated_count", "dupcharcount", "dup_char_count", "重复字符个数", "重复字符数", "重复字符数量", "重复个数", "重复数", "文件名重复字符数" -> Field.REPEAT_COUNT
+            // v1.7.37
+            "uniquecount", "unique_count", "uniques", "distinctcount", "distinct_count", "distinct", "differentcount", "different_count", "不同字符数", "不同字符个数", "不重复字符数", "不重复字符个数", "去重字符数", "唯一字符数", "字符种类数", "文件名不同字符数" -> Field.UNIQUE_COUNT
+            "maxwordlen", "max_word_len", "maxwordlength", "max_word_length", "longestword", "longest_word", "longestwordlen", "longest_word_len", "最长词段长度", "最长词段", "词段最长长度", "最长的词段长度", "最长字母数字段长度", "文件名最长词段长度" -> Field.MAX_WORD_LEN
+            "asciicount", "ascii_count", "ascii", "asciis", "asciicharcount", "ascii_char_count", "ascii字符数", "ascii字符个数", "ascii个数", "ascii字符数量", "ASCII字符数", "ASCII字符个数", "ASCII个数", "文件名ascii字符数" -> Field.ASCII_COUNT
+            "emojicount", "emoji_count", "emojis", "emoji", "astralcount", "astral_count", "supplementarycount", "supplementary_count", "emoji个数", "emoji数量", "emoji数", "表情个数", "表情符号个数", "补充平面字符数", "补充平面字符个数", "扩展区字符数", "增补字符数", "文件名emoji数" -> Field.EMOJI_COUNT
             else -> Field.ANY
         }
         if (field == Field.ANY) {
@@ -466,7 +476,8 @@ object PreviewFilter {
             Field.UNDERSCORE_COUNT, Field.HYPHEN_COUNT, Field.QUESTION_COUNT, Field.BRACKET_COUNT,
             Field.COLON_COUNT, Field.SEMICOLON_COUNT, Field.COMMA_COUNT, Field.SYMBOL_COUNT,
             Field.ANY_LETTER_COUNT, Field.ALNUM_COUNT, Field.MARK_COUNT, Field.CONTROL_COUNT,
-            Field.VOWEL_COUNT, Field.CONSONANT_COUNT, Field.WORD_COUNT, Field.REPEAT_COUNT ->
+            Field.VOWEL_COUNT, Field.CONSONANT_COUNT, Field.WORD_COUNT, Field.REPEAT_COUNT,
+            Field.UNIQUE_COUNT, Field.MAX_WORD_LEN, Field.ASCII_COUNT, Field.EMOJI_COUNT ->
                 parseNumCmp(value, isSize = false)?.let { Term(Rule.Number(field, it)) }
             Field.HOUR, Field.YEAR, Field.MONTH, Field.DAY, Field.QUARTER ->
                 parseBoundedNumCmp(value, field)?.let { Term(Rule.Number(field, it)) }
@@ -576,6 +587,10 @@ object PreviewFilter {
                 Field.CONSONANT_COUNT -> countCodePoints(m.name.trim()) { isLatinConsonantCodePoint(it) }
                 Field.WORD_COUNT -> countWordSegments(m.name.trim())
                 Field.REPEAT_COUNT -> countRepeatedExcessCodePoints(m.name.trim())
+                Field.UNIQUE_COUNT -> countDistinctCodePoints(m.name.trim())
+                Field.MAX_WORD_LEN -> maxWordSegmentLength(m.name.trim())
+                Field.ASCII_COUNT -> countAsciiCodePoints(m.name.trim())
+                Field.EMOJI_COUNT -> countEmojiCodePoints(m.name.trim())
                 Field.HOUR -> if (m.uploadTimeSec > 0L) ScanConfig.beijingHour(m.uploadTimeSec).toLong() else null
                 Field.YEAR -> if (m.uploadTimeSec > 0L) ScanConfig.beijingYear(m.uploadTimeSec).toLong() else null
                 Field.MONTH -> if (m.uploadTimeSec > 0L) ScanConfig.beijingMonth(m.uploadTimeSec).toLong() else null
@@ -717,6 +732,43 @@ object PreviewFilter {
         for (c in freq.values) if (c > 1) n += (c - 1)
         return n
     }
+
+    /** v1.7.37：不同码点个数（区分大小写，trim 后含扩展名；emoji 等补充平面算 1 个码点）。 */
+    private fun countDistinctCodePoints(s: String): Long {
+        val seen = HashSet<Int>()
+        var i = 0
+        while (i < s.length) {
+            val cp = Character.codePointAt(s, i)
+            seen.add(cp)
+            i += Character.charCount(cp)
+        }
+        return seen.size.toLong()
+    }
+
+    /** v1.7.37：最长连续字母或数字段的码点数（断段规则同 [countWordSegments]；空串/无字母数字为 0）。 */
+    private fun maxWordSegmentLength(s: String): Long {
+        var maxLen = 0L
+        var curLen = 0L
+        var i = 0
+        while (i < s.length) {
+            val cp = Character.codePointAt(s, i)
+            if (Character.isLetterOrDigit(cp)) {
+                curLen++
+                if (curLen > maxLen) maxLen = curLen
+            } else {
+                curLen = 0L
+            }
+            i += Character.charCount(cp)
+        }
+        return maxLen
+    }
+
+    /** v1.7.37：ASCII 码点个数（U+0000~U+007F，含半角字母/数字/符号/内部空白；去首尾空白后统计）。 */
+    private fun countAsciiCodePoints(s: String): Long = countCodePoints(s) { it in 0..0x7F }
+
+    /** v1.7.37：补充平面码点个数（> U+FFFF，emoji 与扩展区汉字等；每个码点算 1 个，不按 UTF-16 代理对算 2）。 */
+    private fun countEmojiCodePoints(s: String): Long =
+        countCodePoints(s) { Character.isSupplementaryCodePoint(it) }
 
     private inline fun countCodePoints(s: String, pred: (Int) -> Boolean): Long {
         var n = 0L

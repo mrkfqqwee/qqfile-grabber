@@ -123,6 +123,7 @@ object Formats {
      * - 按大小档+类型（v1.7.25）：<群名_群号>/<大小档>/<类型>
      * - 按年月+大小档（v1.7.27）：<群名_群号>/<yyyy-MM>/<大小档>（上传时间缺失用「未知时间」）
      * - 按扩展名+大小档（v1.7.35）：<群名_群号>/<扩展名小写或 无后缀>/<大小档>（NFKC 开启时全角点/全角字母先归一；负数按 0 算「小于1MB」）
+     * - 按类型+星期（v1.7.37）：<群名_群号>/<类型>/<周一~周日|未知时间>（北京时间）
      * - 不分目录：<群名_群号>
      * - 自定义目录（v1.3.4）：<群名_群号>/<按 [dirTemplate] 展开的各级目录>，空模板/展开为空时退回「按类型」
      */
@@ -230,6 +231,9 @@ object Formats {
                 val ext = FileClassifier.extensionOf(effName).lowercase(Locale.ROOT).ifEmpty { "无后缀" }
                 "$group/${pathSegment(ext, "无后缀")}/${sizeBucket(sizeBytes)}"
             }
+            // v1.7.37：按类型 + 上传星期两级目录（<类型>/<周一~周日|未知时间>，北京时间）
+            DirLayout.TYPE_WEEKDAY ->
+                "$group/${pathSegment(category.label, "其他")}/${weekdayOf(uploadTimeSec)}"
             DirLayout.FLAT -> group
             DirLayout.TEMPLATE -> relativeDirTemplate(
                 groupName, groupCode, category, uploader, uploadTimeSec, effName, sizeBytes, dirTemplate,
@@ -449,6 +453,17 @@ object Formats {
         if (uploadTimeSec <= 0L) return "未知时间"
         val y = ScanConfig.beijingYear(uploadTimeSec)
         return if (y > 0) y.toString() else "未知时间"
+    }
+
+    /**
+     * v1.7.37：上传时间 → 北京时间（UTC+8）年月 yyyy-MM；缺失 / 超出可表示范围返回「未知时间」。
+     * 供大小档 × 月份交叉统计 CSV 使用，和 year:/month: 筛选、上传月份统计的北京时间口径一致。
+     */
+    fun beijingMonthOf(uploadTimeSec: Long): String {
+        if (uploadTimeSec <= 0L) return "未知时间"
+        val y = ScanConfig.beijingYear(uploadTimeSec)
+        val m = ScanConfig.beijingMonth(uploadTimeSec)
+        return if (y > 0 && m in 1..12) String.format(Locale.US, "%04d-%02d", y, m) else "未知时间"
     }
 
     /** v1.7.3：上传时间 → 两位月份（01~12）；缺失/失败返回「未知时间」。 */

@@ -2424,11 +2424,20 @@ class MainActivity : Activity() {
         val rowTools35b = row(c4)
         val btnExportSizeYear = button(rowTools35b, "导出按大小档×年份交叉统计 CSV", primary = false)
         btnExportSizeYear.setOnClickListener { exportSizeYear() }
+        // v1.7.37：按大小档 × 月份 / 按星期 × 季度 / 按类型 × 扩展名交叉统计 CSV（一行两个 + 单独一行）
+        val rowTools37 = row(c4)
+        val btnExportSizeMonth = button(rowTools37, "导出按大小档×月份交叉统计 CSV", primary = false)
+        btnExportSizeMonth.setOnClickListener { exportSizeMonth() }
+        val btnExportWeekdayQuarter = button(rowTools37, "导出按星期×季度交叉统计 CSV", primary = false)
+        btnExportWeekdayQuarter.setOnClickListener { exportWeekdayQuarter() }
+        val rowTools37b = row(c4)
+        val btnExportCategoryExt = button(rowTools37b, "导出按类型×扩展名交叉统计 CSV", primary = false)
+        btnExportCategoryExt.setOnClickListener { exportCategoryExt() }
 
         // ---- 5. 命中预览 ----
         val c5 = card(root, "5. 命中文件预览（条数可选 100/200/500/1000）")
         // v1.4.9：预览关键词筛选（文件名 / 文件夹 / 上传者 / 群名 / 群号，多词空格分隔需全部命中）
-        etPreviewQuery = edit(c5, "预览搜索：空格分隔多词全部命中，前面加 - 排除；字段前缀：name:文件名 base:基名 ext:后缀 path:文件夹 up:上传者 group:群聊 type:类型 md5:哈希 id:文件ID size:大小 dl:下载次数 len:文件名长度 depth:文件夹深度 time:时间 re:正则；v1.7.16 支持 | 或条件和 * ? 通配符（如 ext:pdf|docx name:*第?课* size:>=10mb dl:>=100 time:7d）；v1.7.18 新增 len:>=4 len:4-10 depth:0 depth:1-3；v1.7.19 新增 md5:abc123 id:文件ID base:讲义；v1.7.21 新增 hour:8-18 weekday:周一-周五/周末 year:2024-2026 month:6-8 folder:文件夹名；v1.7.23 新增 day:1-15 quarter:1-2/Q2 pathlen:>=10 groupcode:群号 dup:name/md5；v1.7.24 新增 baselen:>=4 extlen:3 uplen:>=2 foldernamelen:2-10；v1.7.25 新增 digitcount:>=4 lettercount:>=2 cjkcount:>=1 spacecount:1；v1.7.27 新增 punctcount:>=2 fullwidthcount:1 uppercount:>=2 lowercount:>=2；v1.7.29 新增 underscorecount:>=2 hyphencount:1 questioncount:>=1 bracketcount:2；v1.7.31 新增 coloncount:>=1 semicoloncount:1 commacount:1 symbolcount:>=1；v1.7.33 新增 anylettercount:>=1 alnumcount:>=1 markcount:1 controlcount:0；v1.7.35 新增 vowelcount:>=2 consonantcount:>=2 wordcount:>=2 repeatcount:>=1；空 = 全部", InputType.TYPE_CLASS_TEXT)
+        etPreviewQuery = edit(c5, "预览搜索：空格分隔多词全部命中，前面加 - 排除；字段前缀：name:文件名 base:基名 ext:后缀 path:文件夹 up:上传者 group:群聊 type:类型 md5:哈希 id:文件ID size:大小 dl:下载次数 len:文件名长度 depth:文件夹深度 time:时间 re:正则；v1.7.16 支持 | 或条件和 * ? 通配符（如 ext:pdf|docx name:*第?课* size:>=10mb dl:>=100 time:7d）；v1.7.18 新增 len:>=4 len:4-10 depth:0 depth:1-3；v1.7.19 新增 md5:abc123 id:文件ID base:讲义；v1.7.21 新增 hour:8-18 weekday:周一-周五/周末 year:2024-2026 month:6-8 folder:文件夹名；v1.7.23 新增 day:1-15 quarter:1-2/Q2 pathlen:>=10 groupcode:群号 dup:name/md5；v1.7.24 新增 baselen:>=4 extlen:3 uplen:>=2 foldernamelen:2-10；v1.7.25 新增 digitcount:>=4 lettercount:>=2 cjkcount:>=1 spacecount:1；v1.7.27 新增 punctcount:>=2 fullwidthcount:1 uppercount:>=2 lowercount:>=2；v1.7.29 新增 underscorecount:>=2 hyphencount:1 questioncount:>=1 bracketcount:2；v1.7.31 新增 coloncount:>=1 semicoloncount:1 commacount:1 symbolcount:>=1；v1.7.33 新增 anylettercount:>=1 alnumcount:>=1 markcount:1 controlcount:0；v1.7.35 新增 vowelcount:>=2 consonantcount:>=2 wordcount:>=2 repeatcount:>=1；v1.7.37 新增 uniquecount:>=2 maxwordlen:>=4 asciicount:>=1 emojicount:>=1；空 = 全部", InputType.TYPE_CLASS_TEXT)
         etPreviewQuery.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -5908,6 +5917,30 @@ class MainActivity : Activity() {
     private fun exportSizeYear() {
         asyncCall(JSONObject().put("cmd", "exportSizeYear"), 8000) { r ->
             if (r != null && r.optBoolean("ok")) toast("大小档×年份交叉统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.37：导出按大小档 × 月份交叉统计 CSV（四个大小档各上传月份 yyyy-MM 的文件数/总大小/大小档内占比）。 */
+    private fun exportSizeMonth() {
+        asyncCall(JSONObject().put("cmd", "exportSizeMonth"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("大小档×月份交叉统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.37：导出按星期 × 季度交叉统计 CSV（周一~周日 Q1~Q4 的文件数/总大小/星期内占比）。 */
+    private fun exportWeekdayQuarter() {
+        asyncCall(JSONObject().put("cmd", "exportWeekdayQuarter"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("星期×季度交叉统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.37：导出按类型 × 扩展名交叉统计 CSV（每个大类下各扩展名的文件数/总大小/类型内占比）。 */
+    private fun exportCategoryExt() {
+        asyncCall(JSONObject().put("cmd", "exportCategoryExt"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("类型×扩展名交叉统计已导出：${r.optString("path")}")
             else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }
