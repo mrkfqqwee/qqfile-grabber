@@ -38,7 +38,7 @@ jobs:
           mv qfg1715-manual.md '使用说明.md'
           mv qfg1715-record.md '验证记录.md'
           mv qfg1715-readme.md README.md
-          rm -f .github/workflows/1715.yml
+          rm -f .github/workflows/upload1715.yml
       - name: Commit and push
         run: |
           set -e
