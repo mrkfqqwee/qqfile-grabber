@@ -1,0 +1,44 @@
+name: sync-v150
+on:
+  push:
+    paths:
+      - .github/workflows/sync150.yml
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download and verify release artifacts
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 8 --retry-delay 3 --retry-all-errors "https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/dea0fc95b91147f4a79438852f3c7c28.apk?lk3s=8e244e95&rcl=021798856032949fdbddc01000c0136ff1a00000000008da6fbaf&rrcfp=cb23d0ed&x-expires=1799461589&x-signature=Ps1sTEF6wC9c%2BpzWHn4k6Ir3Y%2Fg%3D" -o "QQ群文件抓取器-v1.5.0.apk"
+          echo "93c990d5258fb708ada301dc155190d80b3d54a304d06f1d7dd997a0b76545ab  QQ群文件抓取器-v1.5.0.apk" | sha256sum -c -
+          curl -fsSL --retry 8 --retry-delay 3 --retry-all-errors "https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/0748d9a721024bd48d6addf6ce0a46e3.zip?lk3s=8e244e95&rcl=021798856032949fdbddc01000c0136ff1a00000000008da6fbaf&rrcfp=cb23d0ed&x-expires=1799461589&x-signature=HvlXkxYAIviTmSG%2BttD42ubj8AU%3D" -o "QQ群文件抓取器-v1.5.0-source.zip"
+          echo "a3f6ded3224bc2070162ccf60848438d8ecd2473b25c660900010f1d833b0d50  QQ群文件抓取器-v1.5.0-source.zip" | sha256sum -c -
+          curl -fsSL --retry 8 --retry-delay 3 --retry-all-errors "https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/f1bf50476bf4428ab2181f0291b8551e.md?lk3s=8e244e95&rcl=021798856032949fdbddc01000c0136ff1a00000000008da6fbaf&rrcfp=cb23d0ed&x-expires=1799461589&x-signature=bxkPrJGHDX9SPDfwMV2vblZi%2BTQ%3D" -o "使用说明.md"
+          echo "0b5ad12c7bbcb603c3a9d296ddf502737c3bda6410c30c00175dfbef85febb94  使用说明.md" | sha256sum -c -
+          curl -fsSL --retry 8 --retry-delay 3 --retry-all-errors "https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/14ec7505d2884f439ea12bb49d20d1c5.md?lk3s=8e244e95&rcl=021798856032949fdbddc01000c0136ff1a00000000008da6fbaf&rrcfp=cb23d0ed&x-expires=1799461589&x-signature=%2BSv2JKvCn%2BJFbGbYyiX8F9OS6CE%3D" -o "验证记录.md"
+          echo "559c0b5fe25178dcae8a05e170000c222ddf8a775634987e8127784161acc996  验证记录.md" | sha256sum -c -
+          curl -fsSL --retry 8 --retry-delay 3 --retry-all-errors "https://p26-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/22380eb289604079aae65b312426df6a.md?lk3s=8e244e95&rcl=021798856032949fdbddc01000c0136ff1a00000000008da6fbaf&rrcfp=cb23d0ed&x-expires=1799461607&x-signature=6sAxPoQzy0LKmhVDioHap49vK38%3D" -o "README.md"
+          echo "2ed8b5d05788bec23e7bf3f07d9a34ff78c84c3ee225c1d3a3109c169e3b9315  README.md" | sha256sum -c -
+      - name: Replace module source tree and remove sync workflow
+        run: |
+          set -euo pipefail
+          rm -rf module .github/workflows/sync150.yml
+          rm -rf /tmp/qfg_pkg && mkdir -p /tmp/qfg_pkg
+          unzip -q "QQ群文件抓取器-v1.5.0-source.zip" -d /tmp/qfg_pkg
+          cp -a "/tmp/qfg_pkg/QQ群文件抓取器-v1.5.0/module" module
+          rm -rf module/local.properties module/keystore.properties module/keystore
+      - name: Commit and push to main
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "release: v1.5.0 artifacts + module source"
+          git push origin main
