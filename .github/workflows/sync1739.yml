@@ -1,0 +1,47 @@
+name: sync1739
+on: push
+permissions:
+  contents: write
+jobs:
+  sync:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download v1.7.39 files
+        run: |
+          set -e
+          curl -fsSL --retry 3 --max-time 180 -o qfg1739.apk 'https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/0c63da2e024045bb84ef6e646c1a099a.apk?lk3s=8e244e95&rcl=021798904775601fdbddc070001192eff200000000000837e428b&rrcfp=cb23d0ed&x-expires=1799510361&x-signature=ZTRYYveYIEfRE6%2Bft1AQHutaJIw%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg1739-src.zip 'https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/f8274470be5b47ecbdf7de90a65c2b70.zip?lk3s=8e244e95&rcl=021798904775601fdbddc070001192eff200000000000837e428b&rrcfp=cb23d0ed&x-expires=1799510361&x-signature=epuIlqbw6DsufUbdPZvCAaa2MmI%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg1739-manual.md 'https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/ea1ea327144d4dbe85cd3ad639c9c17d.md?lk3s=8e244e95&rcl=021798904775601fdbddc070001192eff200000000000837e428b&rrcfp=cb23d0ed&x-expires=1799510361&x-signature=1dFBl8K9exzAwOOuB8eN87rhAns%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg1739-record.md 'https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/c547e0fbfd0e4bb6b724ea67000f32c1.md?lk3s=8e244e95&rcl=021798904775601fdbddc070001192eff200000000000837e428b&rrcfp=cb23d0ed&x-expires=1799510361&x-signature=vJXAPJ93oqWESMBPW%2FwlOIfRXN8%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg1739-readme.md 'https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/138d07729c1f41919b0bf9763baf82e3.md?lk3s=8e244e95&rcl=021798904775601fdbddc070001192eff200000000000837e428b&rrcfp=cb23d0ed&x-expires=1799510361&x-signature=Nv4YgK4FGq92Acd9j0I%2F1sMOtys%3D'
+          sha256sum -c <<'SUMS'
+          08e6ac5b6a489d0c7f6697b03595244aedd7adabad7c0d3746901e6399599490  qfg1739.apk
+          a29302add9e4d017000d0d9dfa59d0ab4f3449f8ad60ede2201f5d4c00790f28  qfg1739-src.zip
+          106c7bcc93002fb397ca1eebf6b8c57708830f0f61c66e3e6deefd2c09f85ecd  qfg1739-manual.md
+          39ff1e5a7237493207fca0604472080c8931cde111ad881949b3f91236ac57e9  qfg1739-record.md
+          0c859d952402aca2c8fa3a6caefa226d0dfed156bc6de91152636eece40be82d  qfg1739-readme.md
+          SUMS
+      - name: Update repo files
+        run: |
+          set -e
+          rm -rf /tmp/qfg_src && mkdir -p /tmp/qfg_src
+          unzip -q qfg1739-src.zip -d /tmp/qfg_src
+          rm -rf module
+          cp -r '/tmp/qfg_src/QQ群文件抓取器-v1.7.39/module' module
+          rm -rf module/local.properties module/keystore.properties module/keystore
+          mv qfg1739.apk 'QQ群文件抓取器-v1.7.39.apk'
+          mv qfg1739-src.zip 'QQ群文件抓取器-v1.7.39-source.zip'
+          mv qfg1739-manual.md '使用说明.md'
+          mv qfg1739-record.md '验证记录.md'
+          mv qfg1739-readme.md README.md
+          rm -f .github/workflows/sync1739.yml .github/workflows/sync1738.yml .github/workflows/sync1737.yml .github/workflows/sync1736.yml .github/workflows/sync1735.yml .github/workflows/sync1734.yml .github/workflows/sync1733.yml .github/workflows/sync1731.yml .github/workflows/sync1730.yml .github/workflows/sync1729.yml .github/workflows/sync1727.yml .github/workflows/sync1726.yml .github/trigger1725.txt .qfg_bin_test.bin
+      - name: Commit and push
+        run: |
+          set -e
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'Update QQ群文件抓取器 to v1.7.39 (10 new features, APK, source zip, docs, module)'
+          git push origin main
