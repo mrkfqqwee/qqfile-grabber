@@ -109,4 +109,41 @@ class UploaderMonthCsvTest {
         assertEquals("\"张,三\"\"老师\"\"\",2024-05,2,30,100.0%", lines[1])
         assertTrue(csv.endsWith("\n"))
     }
+
+    @Test
+    fun v1728_literalUnknownUploader_notMergedWithBlank_andSortsNormally() {
+        val mar = ts(2024, 3, 15)
+        val may = ts(2024, 5, 2)
+        val list = listOf(
+            m("u1", "", may, size = 10),
+            m("u2", "   ", may, size = 20),
+            m("l1", "未知上传者", may, size = 100),
+            m("l2", " 未知上传者 ", mar, size = 200),
+            m("a1", "阿明", may, size = 1),
+            m("a2", "阿明", mar, size = 2),
+        )
+        val rows = UploaderMonthCsv.rows(list)
+        assertEquals(5, rows.size)
+        // 合计都为 2 个的上传者：按忽略大小写升序，「未知上传者」(未 U+672A) 在「阿明」(阿 U+963F) 前，空上传者仍最后
+        assertEquals(
+            listOf("未知上传者", "未知上传者", "阿明", "阿明", "未知上传者"),
+            rows.map { it.uploader },
+        )
+        assertEquals(
+            listOf("2024-05", "2024-03", "2024-05", "2024-03", "2024-05"),
+            rows.map { it.month },
+        )
+        // 真实「未知上传者」内占比按自己的 2 个算，而不是和空上传者合并后的 4 个
+        assertEquals("50.0%", rows[0].percent)
+        assertEquals(100L, rows[0].totalBytes)
+        assertEquals("50.0%", rows[1].percent)
+        assertEquals(200L, rows[1].totalBytes)
+        assertEquals("50.0%", rows[2].percent)
+        assertEquals(1L, rows[2].totalBytes)
+        assertEquals("50.0%", rows[3].percent)
+        assertEquals(2L, rows[3].totalBytes)
+        // 空上传者只有 2 个、都在 2024-05，总大小 30
+        assertEquals("100.0%", rows[4].percent)
+        assertEquals(30L, rows[4].totalBytes)
+    }
 }

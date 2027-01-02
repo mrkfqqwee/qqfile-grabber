@@ -6,7 +6,7 @@ import java.util.Locale
 /**
  * 命中预览排序（v1.5.0；v1.6.0 新增自然顺序；v1.7.0 新增按上传者 / 下载最多；
  * v1.7.1 新增旧到新 / 冷门优先；v1.7.3 新增按扩展名 / 按文件夹 / 按群聊；
- * v1.7.5 新增名字短→长；v1.7.7 新增名字长→短 / 按类型；v1.7.18 新增按上传者→新到旧；v1.7.19 新增按扩展名→新到旧；v1.7.23 新增按类型→新到旧；v1.7.24 新增按大小→新到旧；v1.7.25 新增按大小→旧到新；v1.7.27 新增按上传者→旧到新）：
+ * v1.7.5 新增名字短→长；v1.7.7 新增名字长→短 / 按类型；v1.7.18 新增按上传者→新到旧；v1.7.19 新增按扩展名→新到旧；v1.7.23 新增按类型→新到旧；v1.7.24 新增按大小→新到旧；v1.7.25 新增按大小→旧到新；v1.7.27 新增按上传者→旧到新；v1.7.29 新增按类型→旧到新）：
  * 只改「命中文件预览」列表的展示顺序，不改扫描结果和下载顺序。
  * 空 / 不认识的 key 一律按默认（扫描原顺序）。
  */
@@ -48,6 +48,8 @@ object PreviewSort {
     const val SIZE_TIME_ASC = "size_time_asc"
     // v1.7.27
     const val UPLOADER_TIME_ASC = "uploader_time_asc"
+    // v1.7.29
+    const val TYPE_TIME_ASC = "type_time_asc"
 
     data class Option(val key: String, val label: String)
 
@@ -92,6 +94,8 @@ object PreviewSort {
         Option(SIZE_TIME_ASC, "按大小→旧到新"),
         // v1.7.27
         Option(UPLOADER_TIME_ASC, "按上传者→旧到新"),
+        // v1.7.29
+        Option(TYPE_TIME_ASC, "按类型→旧到新"),
     )
 
     fun fromKey(raw: String?): Option {
@@ -250,6 +254,14 @@ object PreviewSort {
             TYPE_TIME_DESC -> matches.sortedWith(
                 compareBy<MatchEntry> { it.category.ordinal }
                     .thenByDescending { if (it.uploadTimeSec <= 0L) Long.MIN_VALUE else it.uploadTimeSec }
+                    .thenBy { it.name.lowercase(Locale.ROOT) }
+                    .thenBy { it.size },
+            )
+            // v1.7.29：按类型→旧到新（类型顺序同下载排序：文档→图片→视频→音频→压缩包→安装包→其他；
+            // 同类型内上传时间升序、未知时间最后；同时间按名字忽略大小写、再按大小）
+            TYPE_TIME_ASC -> matches.sortedWith(
+                compareBy<MatchEntry> { it.category.ordinal }
+                    .thenBy { if (it.uploadTimeSec <= 0L) Long.MAX_VALUE else it.uploadTimeSec }
                     .thenBy { it.name.lowercase(Locale.ROOT) }
                     .thenBy { it.size },
             )

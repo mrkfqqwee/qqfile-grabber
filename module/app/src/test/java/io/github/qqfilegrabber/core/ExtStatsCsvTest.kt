@@ -96,4 +96,32 @@ class ExtStatsCsvTest {
         val csv = ExtStatsCsv.build(list, nfkc = true)
         assertTrue(csv.contains("pdf,2,400,200,100,300,66.7%"))
     }
+
+    @Test
+    fun v1728_realExtNamedNoExt_notMergedWithNoExt() {
+        val list = listOf(
+            m("a", "a.无后缀", 100),
+            m("b", "README", 300),
+            m("c", "b.无后缀", 50),
+        )
+        val rows = ExtStatsCsv.rows(list)
+        assertEquals(2, rows.size)
+        val real = rows.first { !it.noExt }
+        assertEquals("无后缀", real.ext)
+        assertEquals(2, real.count)
+        assertEquals(150L, real.totalBytes)
+        assertEquals(75L, real.avgBytes)
+        assertEquals(50L, real.minBytes)
+        assertEquals(100L, real.maxBytes)
+        assertEquals("66.7%", real.percent)
+        val none = rows.first { it.noExt }
+        assertEquals("无后缀", none.ext)
+        assertEquals(1, none.count)
+        assertEquals(300L, none.totalBytes)
+        assertEquals("33.3%", none.percent)
+        val lines = ExtStatsCsv.build(list).removePrefix("\uFEFF").trimEnd('\n').split('\n')
+        assertEquals(3, lines.size)
+        assertEquals("无后缀,2,150,75,50,100,66.7%", lines[1])
+        assertEquals("无后缀,1,300,300,300,300,33.3%", lines[2])
+    }
 }

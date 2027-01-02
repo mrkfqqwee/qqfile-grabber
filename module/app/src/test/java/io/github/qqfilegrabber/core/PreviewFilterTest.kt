@@ -771,4 +771,56 @@ class PreviewFilterTest {
         assertEquals(all, hit("lowercount:"))
         assertEquals(all, hit("lowercount:abc"))
     }
+
+    @Test
+    fun v1729_underscoreHyphenQuestionBracketCounts() {
+        val items = listOf(
+            m("a", "a_b-c?.pdf"), // 下划线 1 / 连字符 1 / 问号 1 / 括号 0
+            m("b", "《报告》_第_2版.PDF"), // 下划线 2 / 连字符 0 / 问号 0 / 括号 2（《》）
+            m("c", "第１－２？题【重点】.pdf"), // 下划线 0 / 连字符 1（－）/ 问号 1（？）/ 括号 2（【】）
+            m("d", "（备份）_a—b??.pdf"), // 下划线 1 / 连字符 1（—）/ 问号 2 / 括号 2（（））
+        )
+        val hit = { q: String -> PreviewFilter.filter(items, q).map { it.fileId }.toSet() }
+        val all = setOf("a", "b", "c", "d")
+
+        assertEquals(setOf("a", "d"), hit("underscorecount:1"))
+        assertEquals(setOf("b"), hit("underscorecount:>=2"))
+        assertEquals(setOf("c"), hit("underscorecount:0"))
+        assertEquals(setOf("b"), hit("下划线个数:2"))
+        assertEquals(setOf("b"), hit("下划线数:2"))
+        assertEquals(setOf("c"), hit("-underscorecount:>=1"))
+        assertEquals(all, hit("underscorecount:2|9")) // 数字字段不按 | 拆，非法值整体忽略
+        assertEquals(setOf("b"), hit("underscore_count:2"))
+        assertEquals(setOf("b"), hit("文件名下划线数:2"))
+        assertEquals(all, hit("underscorecount:"))
+        assertEquals(all, hit("underscorecount:abc"))
+
+        assertEquals(setOf("a", "c", "d"), hit("hyphencount:1"))
+        assertEquals(setOf("b"), hit("hyphencount:0"))
+        assertEquals(setOf("a", "c", "d"), hit("dashcount:>=1"))
+        assertEquals(setOf("a", "c", "d"), hit("连字符个数:1"))
+        assertEquals(setOf("a", "c", "d"), hit("横线个数:1"))
+        assertEquals(setOf("b"), hit("-hyphencount:>=1"))
+        assertEquals(all, hit("hyphencount:"))
+        assertEquals(all, hit("hyphencount:abc"))
+
+        assertEquals(setOf("a", "c"), hit("questioncount:1"))
+        assertEquals(setOf("d"), hit("questioncount:2"))
+        assertEquals(setOf("b"), hit("questioncount:0"))
+        assertEquals(setOf("d"), hit("问号个数:>=2"))
+        assertEquals(setOf("a", "c"), hit("问号数:1"))
+        assertEquals(setOf("b"), hit("-questioncount:>=1"))
+        assertEquals(setOf("a", "c", "d"), hit("questioncount:>=1"))
+        assertEquals(all, hit("questioncount:"))
+        assertEquals(all, hit("questioncount:abc"))
+
+        assertEquals(setOf("b", "c", "d"), hit("bracketcount:2"))
+        assertEquals(setOf("a"), hit("bracketcount:0"))
+        assertEquals(setOf("b", "c", "d"), hit("括号个数:2"))
+        assertEquals(setOf("b", "c", "d"), hit("括号字符个数:>=2"))
+        assertEquals(setOf("a"), hit("-bracketcount:>=1"))
+        assertEquals(setOf("b"), hit("bracketcount:2 questioncount:0"))
+        assertEquals(all, hit("bracketcount:"))
+        assertEquals(all, hit("bracketcount:abc"))
+    }
 }

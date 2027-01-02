@@ -25,6 +25,7 @@ object UploaderMonthCsv {
     )
 
     private class Acc(
+        val rawUploader: String,
         val uploader: String,
         val month: String,
         var count: Int = 0,
@@ -36,15 +37,24 @@ object UploaderMonthCsv {
         val map = HashMap<Pair<String, String>, Acc>()
         val uploaderTotals = HashMap<String, Int>()
         for (m in matches) {
-            val uploader = m.uploader.trim().ifEmpty { UNKNOWN_UPLOADER }
+            // v1.7.28 修复：按真实上传者（空白为空串）分组，真实名字「未知上传者」不再和空上传者合并
+            val rawUploader = m.uploader.trim()
             val month = Formats.monthOf(m.uploadTimeSec)
-            val a = map.getOrPut(uploader to month) { Acc(uploader, month) }
+            val a = map.getOrPut(rawUploader to month) {
+                Acc(rawUploader, rawUploader.ifEmpty { UNKNOWN_UPLOADER }, month)
+            }
             a.count++
             a.totalBytes += m.size.coerceAtLeast(0L)
-            uploaderTotals[uploader] = (uploaderTotals[uploader] ?: 0) + 1
+            uploaderTotals[rawUploader] = (uploaderTotals[rawUploader] ?: 0) + 1
         }
-        return map.values.map { a ->
-            val total = uploaderTotals[a.uploader] ?: a.count
+        return map.values.sortedWith(
+            compareByDescending<Acc> { uploaderTotals[it.rawUploader] ?: it.count }
+                .thenBy { if (it.rawUploader.isEmpty()) "\uFFFF" else it.rawUploader.lowercase(Locale.ROOT) }
+                .thenBy { if (it.rawUploader.isEmpty()) "\uFFFF" else it.rawUploader }
+                .thenBy { it.month == UNKNOWN_MONTH }
+                .thenByDescending { if (it.month == UNKNOWN_MONTH) "" else it.month },
+        ).map { a ->
+            val total = uploaderTotals[a.rawUploader] ?: a.count
             val pct = if (total > 0) a.count * 100.0 / total else 0.0
             Row(
                 uploader = a.uploader,
@@ -54,13 +64,7 @@ object UploaderMonthCsv {
                 percent = String.format(Locale.US, "%.1f%%", pct),
                 unknownMonth = a.month == UNKNOWN_MONTH,
             )
-        }.sortedWith(
-            compareByDescending<Row> { uploaderTotals[it.uploader] ?: it.count }
-                .thenBy { if (it.uploader == UNKNOWN_UPLOADER) "\uFFFF" else it.uploader.lowercase(Locale.ROOT) }
-                .thenBy { if (it.uploader == UNKNOWN_UPLOADER) "\uFFFF" else it.uploader }
-                .thenBy { it.unknownMonth }
-                .thenByDescending { if (it.unknownMonth) "" else it.month },
-        )
+        }
     }
 
     fun build(matches: List<MatchEntry>): String {

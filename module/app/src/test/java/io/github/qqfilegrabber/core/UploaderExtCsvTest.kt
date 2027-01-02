@@ -144,4 +144,33 @@ class UploaderExtCsvTest {
         assertEquals(300L, none.totalBytes)
         assertEquals("50.0%", none.percent)
     }
+
+    @Test
+    fun v1728_literalUnknownUploader_notMergedWithBlank() {
+        val list = listOf(
+            m("1", "", "a.pdf", 10),
+            m("2", "  ", "b.pdf", 20),
+            m("3", "未知上传者", "c.pdf", 300),
+            m("4", " 未知上传者 ", "d.txt", 400),
+            m("5", "阿明", "e.pdf", 50),
+        )
+        val rows = UploaderExtCsv.rows(list)
+        // 空上传者 1 行（pdf 2 个）；真实「未知上传者」pdf/txt 各 1 行；阿明 1 行
+        assertEquals(4, rows.size)
+        val literalPdf = rows.first { it.uploader == "未知上传者" && it.ext == "pdf" }
+        assertEquals(1, literalPdf.count)
+        assertEquals(300L, literalPdf.totalBytes)
+        assertEquals("50.0%", literalPdf.percent)
+        val literalTxt = rows.first { it.uploader == "未知上传者" && it.ext == "txt" }
+        assertEquals(1, literalTxt.count)
+        assertEquals(400L, literalTxt.totalBytes)
+        assertEquals("50.0%", literalTxt.percent)
+        val blank = rows.first { it.uploader == "未知上传者" && it.count == 2 }
+        assertEquals("pdf", blank.ext)
+        assertEquals(30L, blank.totalBytes)
+        assertEquals("100.0%", blank.percent)
+        val aMing = rows.first { it.uploader == "阿明" }
+        assertEquals("pdf", aMing.ext)
+        assertEquals("100.0%", aMing.percent)
+    }
 }

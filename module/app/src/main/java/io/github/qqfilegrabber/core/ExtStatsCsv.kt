@@ -20,6 +20,7 @@ object ExtStatsCsv {
         val minBytes: Long,
         val maxBytes: Long,
         val percent: String,
+        val noExt: Boolean = false,
     )
 
     /**
@@ -32,8 +33,9 @@ object ExtStatsCsv {
         val map = HashMap<String, Acc>()
         for (m in matches) {
             val name = if (nfkc) Normalizer.normalize(m.name, Normalizer.Form.NFKC) else m.name
-            val ext = FileClassifier.extensionOf(name).lowercase(Locale.ROOT).ifEmpty { ScanStats.NO_EXT_LABEL }
-            val a = map.getOrPut(ext) { Acc() }
+            // v1.7.28 修复：按真实扩展名（无后缀为空串）分组，真实扩展名「无后缀」不再和无后缀文件合并
+            val rawExt = FileClassifier.extensionOf(name).lowercase(Locale.ROOT)
+            val a = map.getOrPut(rawExt) { Acc() }
             val sz = m.size.coerceAtLeast(0L)
             a.count++
             a.total += sz
@@ -41,17 +43,22 @@ object ExtStatsCsv {
             if (sz > a.max) a.max = sz
         }
         val totalCount = matches.size
-        return map.entries.map { (ext, a) ->
+        return map.entries.map { (rawExt, a) ->
             Row(
-                ext = ext,
+                ext = rawExt.ifEmpty { ScanStats.NO_EXT_LABEL },
                 count = a.count,
                 totalBytes = a.total,
                 avgBytes = a.total / a.count,
                 minBytes = if (a.min == Long.MAX_VALUE) 0L else a.min,
                 maxBytes = if (a.max == Long.MIN_VALUE) 0L else a.max,
                 percent = String.format(Locale.US, "%.1f%%", a.count * 100.0 / totalCount),
+                noExt = rawExt.isEmpty(),
             )
-        }.sortedWith(compareByDescending<Row> { it.count }.thenBy { it.ext })
+        }.sortedWith(
+            compareByDescending<Row> { it.count }
+                .thenBy { it.ext }
+                .thenBy { it.noExt },
+        )
     }
 
     fun build(matches: List<MatchEntry>, nfkc: Boolean = false): String {

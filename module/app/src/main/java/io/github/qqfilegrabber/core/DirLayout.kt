@@ -26,6 +26,7 @@ package io.github.qqfilegrabber.core
  * - [TYPE_SIZE] 按类型 + 大小档两级目录（v1.7.24；<类型>/<小于1MB|1-10MB|10-100MB|100MB以上>）
  * - [SIZE_TYPE] 按大小档 + 类型两级目录（v1.7.25；<大小档>/<类型>）
  * - [MONTH_SIZE] 按年月 + 大小档两级目录（v1.7.27；<yyyy-MM>/<小于1MB|1-10MB|10-100MB|100MB以上>，上传时间缺失用「未知时间」）
+ * - [WEEKDAY_TYPE] 按上传星期 + 类型两级目录（v1.7.29；<周一~周日|未知时间>/<类型>）
  * - [FLAT] 不分目录，全部直接放在群目录下
  * - [TEMPLATE] 自定义目录模板（v1.3.4；见 Formats.relativeDirTemplate，支持 {群名} {分类} {扩展名} {上传者} {年月} {日期} {大小档} 等占位符）
  */
@@ -63,7 +64,9 @@ enum class DirLayout(val key: String, val label: String) {
     // ---- v1.7.25 新增 ----
     SIZE_TYPE("size_type", "按大小档+类型"),
     // ---- v1.7.27 新增 ----
-    MONTH_SIZE("month_size", "按年月+大小档");
+    MONTH_SIZE("month_size", "按年月+大小档"),
+    // ---- v1.7.29 新增 ----
+    WEEKDAY_TYPE("weekday_type", "按上传星期+类型");
 
     companion object {
         val KEYS: List<String> = values().map { it.key }

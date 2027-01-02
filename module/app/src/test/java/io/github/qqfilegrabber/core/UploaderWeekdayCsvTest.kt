@@ -128,4 +128,35 @@ class UploaderWeekdayCsvTest {
         assertEquals("\"张三,老师\",周二,1,20,50.0%", lines[1])
         assertEquals("\"张三,老师\",未知时间,1,5,50.0%", lines[2])
     }
+
+    @Test
+    fun v1728_literalUnknownUploader_notMergedWithBlank_andSortsNormally() {
+        val mon = ts(2027, 1, 4, 9)
+        val list = listOf(
+            m("e1", "", mon, 1),
+            m("e2", "  ", mon, 2),
+            m("l1", "未知上传者", mon, 30),
+            m("l2", " 未知上传者 ", 0, 40),
+            m("a1", "阿明", mon, 50),
+            m("a2", "阿明", mon, 60),
+        )
+        val rows = UploaderWeekdayCsv.rows(list)
+        assertEquals(4, rows.size)
+        // 合计都为 2 个：真实「未知上传者」(未 U+672A) 在「阿明」(阿 U+963F) 前，空上传者仍排最后
+        assertEquals(
+            listOf("未知上传者", "未知上传者", "阿明", "未知上传者"),
+            rows.map { it.uploader },
+        )
+        assertEquals(listOf("周一", "未知时间", "周一", "周一"), rows.map { it.weekday })
+        // 真实「未知上传者」内占比按自己的 2 个算，不和空上传者合并
+        assertEquals("50.0%", rows[0].percent)
+        assertEquals(30L, rows[0].totalBytes)
+        assertEquals("50.0%", rows[1].percent)
+        assertEquals(40L, rows[1].totalBytes)
+        assertEquals("100.0%", rows[2].percent)
+        assertEquals(110L, rows[2].totalBytes)
+        assertEquals("100.0%", rows[3].percent)
+        assertEquals(3L, rows[3].totalBytes)
+        assertEquals(2, rows[3].count)
+    }
 }

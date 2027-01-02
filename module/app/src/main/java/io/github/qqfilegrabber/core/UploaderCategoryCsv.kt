@@ -29,24 +29,27 @@ object UploaderCategoryCsv {
         if (matches.isEmpty()) return emptyList()
         val map = HashMap<String, Acc>()
         for (m in matches) {
-            val uploader = m.uploader.trim().ifEmpty { UNKNOWN_UPLOADER }
-            val a = map.getOrPut(uploader) { Acc() }
+            // v1.7.28 修复：按真实上传者（空白为空串）分组，真实名字「未知上传者」不再和空上传者合并
+            val raw = m.uploader.trim()
+            val a = map.getOrPut(raw) { Acc() }
             a.total++
             a.totalBytes += m.size.coerceAtLeast(0L)
             a.counts[m.category] = (a.counts[m.category] ?: 0) + 1
         }
         val totalCount = matches.size
-        return map.entries.map { (uploader, a) ->
+        return map.entries.map { (raw, a) ->
             Row(
-                uploader = uploader,
+                uploader = raw.ifEmpty { UNKNOWN_UPLOADER },
                 counts = a.counts.toMap(),
                 total = a.total,
                 totalBytes = a.totalBytes,
                 percent = String.format(Locale.US, "%.1f%%", a.total * 100.0 / totalCount),
-            )
+            ) to raw
         }.sortedWith(
-            compareByDescending<Row> { it.total }.thenBy { it.uploader },
-        )
+            compareByDescending<Pair<Row, String>> { it.first.total }
+                .thenBy { it.first.uploader }
+                .thenBy { it.second },
+        ).map { it.first }
     }
 
     fun build(matches: List<MatchEntry>): String {

@@ -206,6 +206,9 @@ object Formats {
             // v1.7.27：按年月 + 大小档两级目录（<yyyy-MM>/<大小档>；上传时间缺失用「未知时间」）
             DirLayout.MONTH_SIZE ->
                 "$group/${monthOf(uploadTimeSec)}/${sizeBucket(sizeBytes)}"
+            // v1.7.29：按上传星期 + 类型两级目录（<周一~周日|未知时间>/<类型>）
+            DirLayout.WEEKDAY_TYPE ->
+                "$group/${weekdayOf(uploadTimeSec)}/${pathSegment(category.label, "其他")}"
             DirLayout.FLAT -> group
             DirLayout.TEMPLATE -> relativeDirTemplate(
                 groupName, groupCode, category, uploader, uploadTimeSec, effName, sizeBytes, dirTemplate,

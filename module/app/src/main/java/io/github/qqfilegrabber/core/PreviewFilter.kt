@@ -41,6 +41,11 @@ import java.util.Locale
  *   `fullwidthcount:1` / `全角个数:` / `全角字符数:` 按文件名全角字符个数（全角 ASCII U+FF01..FF5E、全角空格 U+3000、全角符号 U+FFE0..FFE6；中文汉字不算）；
  *   `uppercount:>=2` / `大写个数:` / `大写字母数:` 按英文字母大写个数（A-Z 与全角 Ａ-Ｚ）；`lowercount:>=1` / `小写个数:` / `小写字母数:` 按英文字母小写个数（a-z 与全角 ａ-ｚ）；
  *   四个字段都支持比较符、区间与 `-` 排除（均按文件名去首尾空白后、逐码点统计，含扩展名）；
+ *   v1.7.29：`underscorecount:>=2` / `下划线个数:` / `下划线数:` 按文件名下划线个数（`_` 与全角 `＿`）；
+ *   `hyphencount:1` / `dashcount:` / `连字符个数:` / `横线个数:` 按文件名连字符/横线个数（`-`、全角 `－`、`—`、`–`、`−`、`‐`~`―` 等）；
+ *   `questioncount:>=1` / `问号个数:` / `问号数:` 按文件名问号个数（`?` 与全角 `？`）；
+ *   `bracketcount:2` / `括号个数:` / `括号字符个数:` 按文件名括号字符个数（`()（）[]［］{}｛｝【】《》〈〉「」『』`，成对括号算 2 个）；
+ *   四个字段都支持比较符、区间、`|` 或条件和 `-` 排除（均按文件名去首尾空白后、逐码点统计，含扩展名）；
  *   `time:7d` / `日期:` / `时间:` / `上传时间:` 按上传时间筛：`7d` / `24h` = 最近 N 天/小时，`unknown` = 时间未知，
  *     `>2026-01-01` / `>=` / `<` / `<=` / `=2026-01-01`（整天）或区间 `2026-01-01..2026-12-31`（含起止当天）；
  *   `re:^第\\d+课` / `正则:` 文件名正则（忽略大小写；语法不对按忽略这个词处理，不会把列表清空）。
@@ -58,6 +63,7 @@ object PreviewFilter {
         BASE_LEN, EXT_LEN, UPLOADER_LEN, FOLDER_NAME_LEN,
         DIGIT_COUNT, LETTER_COUNT, CJK_COUNT, SPACE_COUNT,
         PUNCT_COUNT, FULLWIDTH_COUNT, UPPER_COUNT, LOWER_COUNT,
+        UNDERSCORE_COUNT, HYPHEN_COUNT, QUESTION_COUNT, BRACKET_COUNT,
     }
 
     private data class NumCmp(
@@ -349,6 +355,11 @@ object PreviewFilter {
             "fullwidthcount", "fullwidth_count", "fullwidths", "全角个数", "全角数量", "全角字符个数", "全角字符数", "文件名全角数" -> Field.FULLWIDTH_COUNT
             "uppercount", "upper_count", "uppercasecount", "uppercase_count", "uppercase", "upper", "大写个数", "大写数量", "大写字母个数", "大写字母数", "文件名字母大写数" -> Field.UPPER_COUNT
             "lowercount", "lower_count", "lowercasecount", "lowercase_count", "lowercase", "lower", "小写个数", "小写数量", "小写字母个数", "小写字母数", "文件名小写字母数" -> Field.LOWER_COUNT
+            // v1.7.29
+            "underscorecount", "underscore_count", "underscores", "下划线个数", "下划线数量", "下划线数", "文件名下划线数" -> Field.UNDERSCORE_COUNT
+            "hyphencount", "hyphen_count", "hyphens", "dashcount", "dash_count", "dashes", "连字符个数", "连字符数", "横线个数", "横线数", "文件名连字符数" -> Field.HYPHEN_COUNT
+            "questioncount", "question_count", "questions", "qmarkcount", "qmark_count", "问号个数", "问号数量", "问号数", "文件名问号数" -> Field.QUESTION_COUNT
+            "bracketcount", "bracket_count", "brackets", "parencount", "paren_count", "括号个数", "括号数量", "括号数", "括号字符个数", "文件名括号数" -> Field.BRACKET_COUNT
             else -> Field.ANY
         }
         if (field == Field.ANY) {
@@ -381,7 +392,8 @@ object PreviewFilter {
             Field.DOWNLOADS, Field.NAME_LEN, Field.FOLDER_DEPTH, Field.PATH_LEN,
             Field.BASE_LEN, Field.EXT_LEN, Field.UPLOADER_LEN, Field.FOLDER_NAME_LEN,
             Field.DIGIT_COUNT, Field.LETTER_COUNT, Field.CJK_COUNT, Field.SPACE_COUNT,
-            Field.PUNCT_COUNT, Field.FULLWIDTH_COUNT, Field.UPPER_COUNT, Field.LOWER_COUNT ->
+            Field.PUNCT_COUNT, Field.FULLWIDTH_COUNT, Field.UPPER_COUNT, Field.LOWER_COUNT,
+            Field.UNDERSCORE_COUNT, Field.HYPHEN_COUNT, Field.QUESTION_COUNT, Field.BRACKET_COUNT ->
                 parseNumCmp(value, isSize = false)?.let { Term(Rule.Number(field, it)) }
             Field.HOUR, Field.YEAR, Field.MONTH, Field.DAY, Field.QUARTER ->
                 parseBoundedNumCmp(value, field)?.let { Term(Rule.Number(field, it)) }
@@ -465,6 +477,12 @@ object PreviewFilter {
                 Field.LOWER_COUNT -> countCodePoints(m.name.trim()) {
                     it in 0x61..0x7A || it in 0xFF41..0xFF5A
                 }
+                Field.UNDERSCORE_COUNT -> countCodePoints(m.name.trim()) { it == 0x5F || it == 0xFF3F }
+                Field.HYPHEN_COUNT -> countCodePoints(m.name.trim()) {
+                    it == 0x2D || it in 0x2010..0x2015 || it == 0x2212 || it == 0xFE63 || it == 0xFF0D
+                }
+                Field.QUESTION_COUNT -> countCodePoints(m.name.trim()) { it == 0x3F || it == 0xFF1F }
+                Field.BRACKET_COUNT -> countCodePoints(m.name.trim()) { isBracketCodePoint(it) }
                 Field.HOUR -> if (m.uploadTimeSec > 0L) ScanConfig.beijingHour(m.uploadTimeSec).toLong() else null
                 Field.YEAR -> if (m.uploadTimeSec > 0L) ScanConfig.beijingYear(m.uploadTimeSec).toLong() else null
                 Field.MONTH -> if (m.uploadTimeSec > 0L) ScanConfig.beijingMonth(m.uploadTimeSec).toLong() else null
@@ -545,6 +563,13 @@ object PreviewFilter {
             Field.TYPE -> rule.alts.any { it == m.category.key }
             else -> false
         }
+    }
+
+    private fun isBracketCodePoint(cp: Int): Boolean = when (cp) {
+        0x28, 0x29, 0x5B, 0x5D, 0x7B, 0x7D,
+        0xFF08, 0xFF09, 0xFF3B, 0xFF3D, 0xFF5B, 0xFF5D,
+        0x3010, 0x3011, 0x300A, 0x300B, 0x3008, 0x3009, 0x300C, 0x300D, 0x300E, 0x300F -> true
+        else -> false
     }
 
     private inline fun countCodePoints(s: String, pred: (Int) -> Boolean): Long {

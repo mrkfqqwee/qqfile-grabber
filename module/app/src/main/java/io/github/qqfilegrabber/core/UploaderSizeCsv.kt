@@ -24,7 +24,7 @@ object UploaderSizeCsv {
         val percent: String,
     )
 
-    private class Acc(val uploader: String) {
+    private class Acc(val rawUploader: String, val uploader: String) {
         var total: Int = 0
         var totalBytes: Long = 0L
         val counts: MutableMap<String, Int> = HashMap()
@@ -34,8 +34,9 @@ object UploaderSizeCsv {
         if (matches.isEmpty()) return emptyList()
         val map = HashMap<String, Acc>()
         for (m in matches) {
-            val uploader = m.uploader.trim().ifEmpty { UNKNOWN_UPLOADER }
-            val a = map.getOrPut(uploader) { Acc(uploader) }
+            // v1.7.28 修复：按真实上传者（空白为空串）分组，真实名字「未知上传者」不再和空上传者合并
+            val raw = m.uploader.trim()
+            val a = map.getOrPut(raw) { Acc(raw, raw.ifEmpty { UNKNOWN_UPLOADER }) }
             val sz = m.size.coerceAtLeast(0L)
             val bucket = Formats.sizeBucket(sz)
             a.total++
@@ -43,7 +44,11 @@ object UploaderSizeCsv {
             a.counts[bucket] = (a.counts[bucket] ?: 0) + 1
         }
         val totalCount = matches.size
-        return map.values.map { a ->
+        return map.values.sortedWith(
+            compareByDescending<Acc> { it.total }
+                .thenBy { if (it.rawUploader.isEmpty()) "\uFFFF" else it.rawUploader.lowercase(Locale.ROOT) }
+                .thenBy { if (it.rawUploader.isEmpty()) "\uFFFF" else it.rawUploader },
+        ).map { a ->
             Row(
                 uploader = a.uploader,
                 counts = BUCKETS.associateWith { a.counts[it] ?: 0 },
@@ -51,11 +56,7 @@ object UploaderSizeCsv {
                 totalBytes = a.totalBytes,
                 percent = String.format(Locale.US, "%.1f%%", a.total * 100.0 / totalCount),
             )
-        }.sortedWith(
-            compareByDescending<Row> { it.total }
-                .thenBy { if (it.uploader == UNKNOWN_UPLOADER) "\uFFFF" else it.uploader.lowercase(Locale.ROOT) }
-                .thenBy { if (it.uploader == UNKNOWN_UPLOADER) "\uFFFF" else it.uploader },
-        )
+        }
     }
 
     fun build(matches: List<MatchEntry>): String {

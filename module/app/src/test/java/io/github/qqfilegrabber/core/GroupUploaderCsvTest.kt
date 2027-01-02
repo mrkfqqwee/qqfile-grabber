@@ -139,4 +139,24 @@ class GroupUploaderCsvTest {
         val g10 = rows.first { it.groupCode == 10L }
         assertEquals(GroupUploaderCsv.UNKNOWN_GROUP, g10.groupName)
     }
+
+    @Test
+    fun v1728_literalUnknownUploader_notMergedWithBlank() {
+        val list = listOf(
+            m("a", "a.pdf", 1L, "学习群", "", 10),
+            m("b", "b.pdf", 1L, "学习群", "  ", 20),
+            m("c", "c.pdf", 1L, "学习群", "未知上传者", 30),
+            m("d", "d.pdf", 1L, "学习群", " 未知上传者 ", 40),
+        )
+        val rows = GroupUploaderCsv.rows(list)
+        assertEquals(2, rows.size)
+        val unknownRows = rows.filter { it.uploader == GroupUploaderCsv.UNKNOWN_UPLOADER }
+        assertEquals(2, unknownRows.size)
+        val blank = unknownRows.first { it.totalBytes == 30L }
+        assertEquals(2, blank.count)
+        assertEquals("50.0%", blank.percent)
+        val literal = unknownRows.first { it.totalBytes == 70L }
+        assertEquals(2, literal.count)
+        assertEquals("50.0%", literal.percent)
+    }
 }

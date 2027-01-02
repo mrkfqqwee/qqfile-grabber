@@ -25,7 +25,7 @@ object GroupCategoryCsv {
 
     private class Acc(
         val groupCode: Long,
-        var groupName: String,
+        val groupName: String,
         var total: Int = 0,
         var totalBytes: Long = 0L,
     ) {
@@ -34,15 +34,18 @@ object GroupCategoryCsv {
 
     fun rows(matches: List<MatchEntry>): List<Row> {
         if (matches.isEmpty()) return emptyList()
+        // v1.7.28 修复：先按群号预汇总第一个非空群名，避免真实群名就叫「未知群名」时被当成空名占位符覆盖
+        val groupNames = HashMap<Long, String>()
+        for (m in matches) {
+            val n = m.groupName.trim()
+            if (n.isNotEmpty() && groupNames[m.groupCode].isNullOrEmpty()) {
+                groupNames[m.groupCode] = n
+            }
+        }
         val map = HashMap<Long, Acc>()
         for (m in matches) {
             val a = map.getOrPut(m.groupCode) {
-                Acc(m.groupCode, m.groupName.trim().ifEmpty { UNKNOWN_GROUP })
-            }
-            // 同一群号如果先遇到空群名、后面有非空群名，用非空的展示
-            if (a.groupName == UNKNOWN_GROUP) {
-                val n = m.groupName.trim()
-                if (n.isNotEmpty()) a.groupName = n
+                Acc(m.groupCode, groupNames[m.groupCode] ?: UNKNOWN_GROUP)
             }
             a.total++
             a.totalBytes += m.size.coerceAtLeast(0L)

@@ -28,13 +28,18 @@ object ScanStats {
         val counts = HashMap<String, Int>()
         for (m in matches) {
             val name = if (nfkc) Normalizer.normalize(m.name, Normalizer.Form.NFKC) else m.name
-            val ext = FileClassifier.extensionOf(name).lowercase(Locale.ROOT).ifEmpty { NO_EXT_LABEL }
-            counts[ext] = (counts[ext] ?: 0) + 1
+            // v1.7.28 修复：按真实扩展名（无后缀为空串）分组，真实扩展名「无后缀」不再和无后缀文件合并
+            val rawExt = FileClassifier.extensionOf(name).lowercase(Locale.ROOT)
+            counts[rawExt] = (counts[rawExt] ?: 0) + 1
         }
         return counts.entries
-            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .sortedWith(
+                compareByDescending<Map.Entry<String, Int>> { it.value }
+                    .thenBy { it.key.ifEmpty { NO_EXT_LABEL } }
+                    .thenBy { it.key.isEmpty() },
+            )
             .take(limit)
-            .map { it.key to it.value }
+            .map { (it.key.ifEmpty { NO_EXT_LABEL }) to it.value }
     }
 
     /**
@@ -45,13 +50,18 @@ object ScanStats {
         if (matches.isEmpty() || limit <= 0) return emptyList()
         val counts = HashMap<String, Int>()
         for (m in matches) {
-            val u = m.uploader.trim().ifEmpty { UNKNOWN_UPLOADER_LABEL }
-            counts[u] = (counts[u] ?: 0) + 1
+            // v1.7.28 修复：按真实上传者（空白为空串）分组，真实名字「未知上传者」不再和空上传者合并
+            val raw = m.uploader.trim()
+            counts[raw] = (counts[raw] ?: 0) + 1
         }
         return counts.entries
-            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .sortedWith(
+                compareByDescending<Map.Entry<String, Int>> { it.value }
+                    .thenBy { it.key.ifEmpty { UNKNOWN_UPLOADER_LABEL } }
+                    .thenBy { it.key.isEmpty() },
+            )
             .take(limit)
-            .map { it.key to it.value }
+            .map { (it.key.ifEmpty { UNKNOWN_UPLOADER_LABEL }) to it.value }
     }
 
     /**

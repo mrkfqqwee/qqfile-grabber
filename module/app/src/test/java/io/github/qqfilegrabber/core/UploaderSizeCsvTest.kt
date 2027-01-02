@@ -85,12 +85,21 @@ class UploaderSizeCsvTest {
         )
         val rows = UploaderSizeCsv.rows(list)
         assertEquals(listOf("alice", "Zed", "张三", "未知上传者"), rows.map { it.uploader })
-        // 空上传者与字面「未知上传者」合并
-        val merged = UploaderSizeCsv.rows(listOf(m("e", "", 1), m("lit", "未知上传者", 2)))
-        assertEquals(1, merged.size)
-        assertEquals("未知上传者", merged[0].uploader)
-        assertEquals(2, merged[0].total)
-        assertEquals(3L, merged[0].totalBytes)
+        // v1.7.28 修复：空上传者与字面「未知上传者」分开成两行，不再合并成一行 2 个
+        val split = UploaderSizeCsv.rows(listOf(m("e", "", 1), m("lit", "未知上传者", 2)))
+        assertEquals(2, split.size)
+        val literal = split.first { it.totalBytes == 2L }
+        assertEquals("未知上传者", literal.uploader)
+        assertEquals(1, literal.total)
+        assertEquals("50.0%", literal.percent)
+        val blank = split.first { it.totalBytes == 1L }
+        assertEquals("未知上传者", blank.uploader)
+        assertEquals(1, blank.total)
+        assertEquals("50.0%", blank.percent)
+        // 同为 1 个时字面「未知上传者」(未 U+672A) 按普通名字排在「阿明」(阿 U+963F) 前，空上传者仍排最后
+        val tie = UploaderSizeCsv.rows(listOf(m("b", "", 1), m("l", "未知上传者", 2), m("a", "阿明", 3)))
+        assertEquals(listOf("未知上传者", "阿明", "未知上传者"), tie.map { it.uploader })
+        assertEquals(listOf(2L, 3L, 1L), tie.map { it.totalBytes })
     }
 
     @Test

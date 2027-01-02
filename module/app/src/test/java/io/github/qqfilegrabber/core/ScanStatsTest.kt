@@ -84,6 +84,26 @@ class ScanStatsTest {
         assertEquals(listOf("未知上传者" to 1), ScanStats.topUploaders(listOf(up("a.pdf", ""))))
     }
 
+    @Test
+    fun v1728_topExtensionsAndUploaders_keepRealSentinelNamesSeparate() {
+        // 真实扩展名 .无后缀 与无后缀 README 分开计数：真实后缀 2 个排前，README 与 pdf 各 1 个，
+        // 同数量时显示名「无后缀」按真实扩展名在前、空后缀在后，结果确定
+        val exts = ScanStats.topExtensions(
+            listOf(m("a.无后缀"), m("README"), m("b.无后缀"), m("c.pdf")),
+        )
+        assertEquals(listOf("无后缀" to 2, "pdf" to 1, "无后缀" to 1), exts)
+
+        // 真实上传者「未知上传者」与空上传者分开计数：各 2 个，不能合并成 4 个
+        val ups = ScanStats.topUploaders(
+            listOf(
+                up("1.pdf", ""), up("2.pdf", "   "),
+                up("3.pdf", "未知上传者"), up("4.pdf", " 未知上传者 "),
+                up("5.pdf", "阿明"),
+            ),
+        )
+        assertEquals(listOf("未知上传者" to 2, "未知上传者" to 2, "阿明" to 1), ups)
+    }
+
     // ---------- v1.3.2：预览只看未下载 ----------
 
     @Test

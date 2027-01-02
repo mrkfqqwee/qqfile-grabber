@@ -26,6 +26,7 @@ object UploaderWeekdayCsv {
     )
 
     private class Acc(
+        val rawUploader: String,
         val uploader: String,
         val weekday: String,
         val weekdayOrder: Int,
@@ -38,16 +39,24 @@ object UploaderWeekdayCsv {
         val map = HashMap<Pair<String, Int>, Acc>()
         val uploaderTotals = HashMap<String, Int>()
         for (m in matches) {
-            val uploader = m.uploader.trim().ifEmpty { UNKNOWN_UPLOADER }
+            // v1.7.28 修复：按真实上传者（空白为空串）分组，真实名字「未知上传者」不再和空上传者合并
+            val rawUploader = m.uploader.trim()
             val key = if (m.uploadTimeSec <= 0L) 8 else ScanConfig.beijingWeekday(m.uploadTimeSec).coerceIn(1, 7)
             val label = if (key == 8) UNKNOWN_WEEKDAY else LABELS[key - 1]
-            val a = map.getOrPut(uploader to key) { Acc(uploader, label, key) }
+            val a = map.getOrPut(rawUploader to key) {
+                Acc(rawUploader, rawUploader.ifEmpty { UNKNOWN_UPLOADER }, label, key)
+            }
             a.count++
             a.totalBytes += m.size.coerceAtLeast(0L)
-            uploaderTotals[uploader] = (uploaderTotals[uploader] ?: 0) + 1
+            uploaderTotals[rawUploader] = (uploaderTotals[rawUploader] ?: 0) + 1
         }
-        return map.values.map { a ->
-            val total = uploaderTotals[a.uploader] ?: a.count
+        return map.values.sortedWith(
+            compareByDescending<Acc> { uploaderTotals[it.rawUploader] ?: it.count }
+                .thenBy { if (it.rawUploader.isEmpty()) "\uFFFF" else it.rawUploader.lowercase(Locale.ROOT) }
+                .thenBy { if (it.rawUploader.isEmpty()) "\uFFFF" else it.rawUploader }
+                .thenBy { it.weekdayOrder },
+        ).map { a ->
+            val total = uploaderTotals[a.rawUploader] ?: a.count
             val pct = if (total > 0) a.count * 100.0 / total else 0.0
             Row(
                 uploader = a.uploader,
@@ -57,12 +66,7 @@ object UploaderWeekdayCsv {
                 percent = String.format(Locale.US, "%.1f%%", pct),
                 weekdayOrder = a.weekdayOrder,
             )
-        }.sortedWith(
-            compareByDescending<Row> { uploaderTotals[it.uploader] ?: it.count }
-                .thenBy { if (it.uploader == UNKNOWN_UPLOADER) "\uFFFF" else it.uploader.lowercase(Locale.ROOT) }
-                .thenBy { if (it.uploader == UNKNOWN_UPLOADER) "\uFFFF" else it.uploader }
-                .thenBy { it.weekdayOrder },
-        )
+        }
     }
 
     fun build(matches: List<MatchEntry>): String {

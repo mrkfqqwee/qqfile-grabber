@@ -103,4 +103,17 @@ class GroupCategoryCsvTest {
         // 末尾换行
         assertTrue(csv.endsWith("\n"))
     }
+
+    @Test
+    fun v1728_literalUnknownGroupName_notTreatedAsPlaceholder() {
+        val list = listOf(
+            m("a", "a.pdf", 7L, "未知群名", 10),
+            m("b", "b.pdf", 7L, "新群名", 20),
+            m("c", "c.txt", 8L, "  ", 30),
+        )
+        val rows = GroupCategoryCsv.rows(list)
+        // 与 GroupUploaderCsv/GroupYearCsv 统一：先预汇总第一个非空群名，真实群名「未知群名」不再被后续名字覆盖
+        assertEquals("未知群名", rows.first { it.groupCode == 7L }.groupName)
+        assertEquals(GroupCategoryCsv.UNKNOWN_GROUP, rows.first { it.groupCode == 8L }.groupName)
+    }
 }

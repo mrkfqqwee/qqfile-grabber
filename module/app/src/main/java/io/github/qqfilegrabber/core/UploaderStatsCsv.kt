@@ -26,8 +26,9 @@ object UploaderStatsCsv {
         class Acc(var count: Int = 0, var total: Long = 0L, var min: Long = Long.MAX_VALUE, var max: Long = Long.MIN_VALUE)
         val map = HashMap<String, Acc>()
         for (m in matches) {
-            val name = m.uploader.trim().ifEmpty { ScanStats.UNKNOWN_UPLOADER_LABEL }
-            val a = map.getOrPut(name) { Acc() }
+            // v1.7.28 修复：按真实上传者（空白为空串）分组，真实名字「未知上传者」不再和空上传者合并
+            val raw = m.uploader.trim()
+            val a = map.getOrPut(raw) { Acc() }
             val sz = m.size.coerceAtLeast(0L)
             a.count++
             a.total += sz
@@ -35,17 +36,21 @@ object UploaderStatsCsv {
             if (sz > a.max) a.max = sz
         }
         val totalCount = matches.size
-        return map.entries.map { (uploader, a) ->
+        return map.entries.map { (raw, a) ->
             Row(
-                uploader = uploader,
+                uploader = raw.ifEmpty { ScanStats.UNKNOWN_UPLOADER_LABEL },
                 count = a.count,
                 totalBytes = a.total,
                 avgBytes = a.total / a.count,
                 minBytes = if (a.min == Long.MAX_VALUE) 0L else a.min,
                 maxBytes = if (a.max == Long.MIN_VALUE) 0L else a.max,
                 percent = String.format(Locale.US, "%.1f%%", a.count * 100.0 / totalCount),
-            )
-        }.sortedWith(compareByDescending<Row> { it.count }.thenBy { it.uploader })
+            ) to raw
+        }.sortedWith(
+            compareByDescending<Pair<Row, String>> { it.first.count }
+                .thenBy { it.first.uploader }
+                .thenBy { it.second },
+        ).map { it.first }
     }
 
     fun build(matches: List<MatchEntry>): String {

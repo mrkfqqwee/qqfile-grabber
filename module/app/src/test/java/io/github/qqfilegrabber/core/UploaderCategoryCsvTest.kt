@@ -60,4 +60,31 @@ class UploaderCategoryCsvTest {
         assertEquals("\"李,四\",1,0,0,0,0,0,0,1,10,100.0%", lines[1])
         assertEquals("\uFEFF" + UploaderCategoryCsv.HEADER + "\n", UploaderCategoryCsv.build(emptyList()))
     }
+
+    @Test
+    fun v1728_literalUnknownUploader_notMergedWithBlank() {
+        val list = listOf(
+            m("a.pdf", FileCategory.DOC, 10, ""),
+            m("b.pdf", FileCategory.DOC, 20, "   "),
+            m("c.mp4", FileCategory.VIDEO, 30, "未知上传者"),
+            m("d.png", FileCategory.IMAGE, 40, " 未知上传者 "),
+            m("e.zip", FileCategory.ARCHIVE, 50, "张三"),
+        )
+        val rows = UploaderCategoryCsv.rows(list)
+        assertEquals(3, rows.size)
+        val unknownRows = rows.filter { it.uploader == UploaderCategoryCsv.UNKNOWN_UPLOADER }
+        assertEquals(2, unknownRows.size)
+        val literal = unknownRows.first { it.totalBytes == 70L }
+        assertEquals(2, literal.total)
+        assertEquals(1, literal.counts[FileCategory.VIDEO])
+        assertEquals(1, literal.counts[FileCategory.IMAGE])
+        assertEquals("40.0%", literal.percent)
+        val blank = unknownRows.first { it.totalBytes == 30L }
+        assertEquals(2, blank.total)
+        assertEquals(2, blank.counts[FileCategory.DOC])
+        assertEquals("40.0%", blank.percent)
+        val zhang = rows.first { it.uploader == "张三" }
+        assertEquals(1, zhang.total)
+        assertEquals("20.0%", zhang.percent)
+    }
 }

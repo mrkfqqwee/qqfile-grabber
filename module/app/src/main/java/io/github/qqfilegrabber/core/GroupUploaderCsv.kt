@@ -27,6 +27,7 @@ object GroupUploaderCsv {
     private class Acc(
         val groupCode: Long,
         val groupName: String,
+        val rawUploader: String,
         val uploader: String,
         var count: Int = 0,
         var totalBytes: Long = 0L,
@@ -47,10 +48,11 @@ object GroupUploaderCsv {
         val groupTotals = HashMap<Long, Int>()
         for (m in matches) {
             val code = m.groupCode
-            val uploader = m.uploader.trim().ifEmpty { UNKNOWN_UPLOADER }
-            val key = code to uploader
+            // v1.7.28 修复：按真实上传者（空白为空串）分组，真实名字「未知上传者」不再和空上传者合并
+            val rawUploader = m.uploader.trim()
+            val key = code to rawUploader
             val a = map.getOrPut(key) {
-                Acc(code, groupNames[code] ?: UNKNOWN_GROUP, uploader)
+                Acc(code, groupNames[code] ?: UNKNOWN_GROUP, rawUploader, rawUploader.ifEmpty { UNKNOWN_UPLOADER })
             }
             a.count++
             a.totalBytes += m.size.coerceAtLeast(0L)
@@ -66,12 +68,13 @@ object GroupUploaderCsv {
                 count = a.count,
                 totalBytes = a.totalBytes,
                 percent = String.format(Locale.US, "%.1f%%", pct),
-            )
+            ) to a.rawUploader
         }.sortedWith(
-            compareBy<Row> { it.groupCode }
-                .thenByDescending { it.count }
-                .thenBy { it.uploader },
-        )
+            compareBy<Pair<Row, String>> { it.first.groupCode }
+                .thenByDescending { it.first.count }
+                .thenBy { it.first.uploader }
+                .thenBy { it.second },
+        ).map { it.first }
     }
 
     fun build(matches: List<MatchEntry>): String {

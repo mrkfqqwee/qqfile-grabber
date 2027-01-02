@@ -25,6 +25,7 @@ object UploaderExtCsv {
     )
 
     private class Acc(
+        val rawUploader: String,
         val uploader: String,
         val rawExt: String,
         val ext: String,
@@ -38,20 +39,36 @@ object UploaderExtCsv {
         val map = HashMap<Pair<String, String>, Acc>()
         val uploaderTotals = HashMap<String, Int>()
         for (m in matches) {
-            val uploader = m.uploader.trim().ifEmpty { UNKNOWN_UPLOADER }
+            // v1.7.28 修复：按真实上传者（空白为空串）分组，真实名字「未知上传者」不再和空上传者合并
+            val rawUploader = m.uploader.trim()
             val name = if (nfkc) Normalizer.normalize(m.name, Normalizer.Form.NFKC) else m.name
             // v1.7.26 修复：按真实扩展名（无后缀为空串）分组，真实扩展名「无后缀」不再和无后缀文件合并
             val rawExt = FileClassifier.extensionOf(name).lowercase(Locale.ROOT)
-            val key = uploader to rawExt
+            val key = rawUploader to rawExt
             val a = map.getOrPut(key) {
-                Acc(uploader, rawExt, rawExt.ifEmpty { NO_EXT }, rawExt.isEmpty())
+                Acc(
+                    rawUploader,
+                    rawUploader.ifEmpty { UNKNOWN_UPLOADER },
+                    rawExt,
+                    rawExt.ifEmpty { NO_EXT },
+                    rawExt.isEmpty(),
+                )
             }
             a.count++
             a.totalBytes += m.size.coerceAtLeast(0L)
-            uploaderTotals[uploader] = (uploaderTotals[uploader] ?: 0) + 1
+            uploaderTotals[rawUploader] = (uploaderTotals[rawUploader] ?: 0) + 1
         }
-        return map.values.map { a ->
-            val total = uploaderTotals[a.uploader] ?: a.count
+        return map.values.sortedWith(
+            compareByDescending<Acc> { uploaderTotals[it.rawUploader] ?: it.count }
+                .thenBy { if (it.rawUploader.isEmpty()) "\uFFFF" else it.rawUploader.lowercase(Locale.ROOT) }
+                // v1.7.20 修复：大小写不同、合计文件数相同的上传者（如 Alice / alice）原来并列没有最终裁决，
+                // 行序取决于 HashMap 遍历顺序；补原始上传者名（未知上传者仍排最后）保证每次导出一致。
+                .thenBy { if (it.rawUploader.isEmpty()) "\uFFFF" else it.rawUploader }
+                .thenByDescending { it.count }
+                .thenBy { it.noExt }
+                .thenBy { it.ext },
+        ).map { a ->
+            val total = uploaderTotals[a.rawUploader] ?: a.count
             val pct = if (total > 0) a.count * 100.0 / total else 0.0
             Row(
                 uploader = a.uploader,
@@ -61,16 +78,7 @@ object UploaderExtCsv {
                 percent = String.format(Locale.US, "%.1f%%", pct),
                 noExt = a.noExt,
             )
-        }.sortedWith(
-            compareByDescending<Row> { uploaderTotals[it.uploader] ?: it.count }
-                .thenBy { if (it.uploader == UNKNOWN_UPLOADER) "\uFFFF" else it.uploader.lowercase(Locale.ROOT) }
-                // v1.7.20 修复：大小写不同、合计文件数相同的上传者（如 Alice / alice）原来并列没有最终裁决，
-                // 行序取决于 HashMap 遍历顺序；补原始上传者名（未知上传者仍排最后）保证每次导出一致。
-                .thenBy { if (it.uploader == UNKNOWN_UPLOADER) "\uFFFF" else it.uploader }
-                .thenByDescending { it.count }
-                .thenBy { it.noExt }
-                .thenBy { it.ext },
-        )
+        }
     }
 
     fun build(matches: List<MatchEntry>, nfkc: Boolean = false): String {

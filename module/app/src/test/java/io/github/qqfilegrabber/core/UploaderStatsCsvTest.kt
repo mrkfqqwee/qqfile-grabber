@@ -55,4 +55,30 @@ class UploaderStatsCsvTest {
         assertEquals("\"李,四\",2,30,15,10,20,100.0%", lines[1])
         assertEquals(2, lines.size)
     }
+
+    @Test
+    fun v1728_literalUnknownUploader_notMergedWithBlank() {
+        val list = listOf(
+            m("1", "a.pdf", 100, ""),
+            m("2", "b.pdf", 50, "   "),
+            m("3", "c.pdf", 200, "未知上传者"),
+            m("4", "d.pdf", 300, " 未知上传者 "),
+            m("5", "e.pdf", 10, "张三"),
+        )
+        val rows = UploaderStatsCsv.rows(list)
+        assertEquals(3, rows.size)
+        val unknownRows = rows.filter { it.uploader == ScanStats.UNKNOWN_UPLOADER_LABEL }
+        assertEquals(2, unknownRows.size)
+        val literal = unknownRows.first { it.totalBytes == 500L }
+        assertEquals(2, literal.count)
+        assertEquals(250L, literal.avgBytes)
+        assertEquals("40.0%", literal.percent)
+        val blank = unknownRows.first { it.totalBytes == 150L }
+        assertEquals(2, blank.count)
+        assertEquals(75L, blank.avgBytes)
+        assertEquals("40.0%", blank.percent)
+        val zhang = rows.first { it.uploader == "张三" }
+        assertEquals(1, zhang.count)
+        assertEquals("20.0%", zhang.percent)
+    }
 }
