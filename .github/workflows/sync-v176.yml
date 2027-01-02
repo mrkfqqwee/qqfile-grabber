@@ -1,0 +1,52 @@
+name: sync-v176
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-v176.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download release files
+        run: |
+          set -e
+          curl -fsSL --retry 3 --max-time 180 -o qfg176.apk 'https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/bbeaf824b66f497eaa716591868a068e.apk?lk3s=8e244e95&rcl=02179886714641626050340cd5158006ab30000000000feca769a&rrcfp=cb23d0ed&x-expires=1799472830&x-signature=jwDWNuiZPc393GV1G3LI06toxtA%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg176-src.zip 'https://p26-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/628f08f6d194497ca1bb9bd1e38cb2ff.zip?lk3s=8e244e95&rcl=02179886714641626050340cd5158006ab30000000000feca769a&rrcfp=cb23d0ed&x-expires=1799472830&x-signature=n6NW0sw%2FdY8yfDwxgUQF%2FGRWgC8%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg176-manual.md 'https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/4b90e08c1ba64287adb5f897064d51b0.md?lk3s=8e244e95&rcl=02179886714641626050340cd5158006ab30000000000feca769a&rrcfp=cb23d0ed&x-expires=1799472830&x-signature=gjl3rn51fVVlXe%2BeF7LyR61kk58%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg176-record.md 'https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/c296cb9786ff4161a208a42cc8512252.md?lk3s=8e244e95&rcl=02179886714641626050340cd5158006ab30000000000feca769a&rrcfp=cb23d0ed&x-expires=1799472830&x-signature=y8huZo6tj1Ti%2F5Z7LPGhIWOSx6g%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg176-readme.md 'https://p26-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/b2466ecaadf24f328d3c33e5484783d0.md?lk3s=8e244e95&rcl=02179886714641626050340cd5158006ab30000000000feca769a&rrcfp=cb23d0ed&x-expires=1799472830&x-signature=KOK8VOp2MUXQJQMAOIX1Bp28N3s%3D'
+          sha256sum -c <<'SUMS'
+          0398895cd0dc66d53b0022a422124dfdca6db03a345535519a55f5940d450488  qfg176.apk
+          98be387a0ac02fde8c7554e5eb185120613820869da54b68c3d6af8361fdc257  qfg176-src.zip
+          ec2270c666d3dfeef8b078391bfb53f13c5b286a92a06680a23959415a3ffb37  qfg176-readme.md
+          d1d94d1f5e635f22bb3627a266e2f812e816ddd037122faa51aa5b56fdc35df2  qfg176-manual.md
+          c18259472d15d2b06be5f012a8df2e2179bb9db7f0f4c6062e9ddde6a22b8f21  qfg176-record.md
+          SUMS
+      - name: Update repo files
+        run: |
+          set -e
+          rm -rf /tmp/qfg_src && mkdir -p /tmp/qfg_src
+          unzip -q qfg176-src.zip -d /tmp/qfg_src
+          rm -rf module
+          cp -r '/tmp/qfg_src/QQ群文件抓取器-v1.7.6/module' module
+          rm -rf module/local.properties module/keystore.properties module/keystore
+          mv qfg176.apk 'QQ群文件抓取器-v1.7.6.apk'
+          mv qfg176-src.zip 'QQ群文件抓取器-v1.7.6-source.zip'
+          mv qfg176-manual.md '使用说明.md'
+          mv qfg176-record.md '验证记录.md'
+          mv qfg176-readme.md README.md
+          rm -f .github/workflows/sync-v176.yml .github/workflows/sync176.yml
+      - name: Commit and push
+        run: |
+          set -e
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'Sync v1.7.6 (APK, source zip, docs, module)'
+          git push origin main
