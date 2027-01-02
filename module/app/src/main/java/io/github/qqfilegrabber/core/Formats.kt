@@ -11,6 +11,15 @@ object Formats {
     private val TEMPLATE_TOKEN = Regex("\\{(群名|群号|分类|类型|扩展名|上传者|年月|日期|月日|年|月|日|时|时分|季度|周|大小|大小档|星期|下载次数|MD5前8|md5前8)\\}")
 
     /**
+     * v1.7.36 修复：极端大的秒级时间戳（> Long.MAX_VALUE / 1000）乘 1000 会溢出 Long，
+     * Date 会退回到 1970 附近；超出可表示范围返回 null，统一由调用方回退「未知时间」。
+     */
+    private fun safeDateOfSeconds(sec: Long): Date? {
+        if (sec <= 0L || sec > Long.MAX_VALUE / 1000L) return null
+        return Date(sec * 1000L)
+    }
+
+    /**
      * v1.4.9 修复：按长度截断时不要从中间劈开 emoji 等代理对（UTF-16 两个 char），
      * 否则会留下半个字符（落盘/MediaStore 显示成问号或乱码）。
      */
@@ -41,9 +50,9 @@ object Formats {
     }
 
     fun time(sec: Long): String {
-        if (sec <= 0) return "-"
+        val d = safeDateOfSeconds(sec) ?: return "-"
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
-        return fmt.format(Date(sec * 1000L))
+        return fmt.format(d)
     }
 
     /**
@@ -482,9 +491,9 @@ object Formats {
 
     /** 上传时间（秒）→ yyyy-MM；<=0 或无法格式化返回「未知时间」。 */
     fun monthOf(uploadTimeSec: Long): String {
-        if (uploadTimeSec <= 0L) return "未知时间"
+        val d = safeDateOfSeconds(uploadTimeSec) ?: return "未知时间"
         return runCatching {
-            SimpleDateFormat("yyyy-MM", Locale.US).format(Date(uploadTimeSec * 1000L))
+            SimpleDateFormat("yyyy-MM", Locale.US).format(d)
         }.getOrDefault("未知时间")
     }
 
@@ -495,9 +504,9 @@ object Formats {
      * <=0 或无法格式化返回「未知时间」。
      */
     fun weekOf(uploadTimeSec: Long): String {
-        if (uploadTimeSec <= 0L) return "未知时间"
+        val d = safeDateOfSeconds(uploadTimeSec) ?: return "未知时间"
         return runCatching {
-            SimpleDateFormat("YYYY-'W'ww", Locale.US).format(Date(uploadTimeSec * 1000L))
+            SimpleDateFormat("YYYY-'W'ww", Locale.US).format(d)
         }.getOrDefault("未知时间")
     }
 
@@ -516,9 +525,9 @@ object Formats {
 
     /** 上传时间（秒）→ yyyy-MM-dd；<=0 或无法格式化返回「未知时间」。 */
     fun dateOf(uploadTimeSec: Long): String {
-        if (uploadTimeSec <= 0L) return "未知时间"
+        val d = safeDateOfSeconds(uploadTimeSec) ?: return "未知时间"
         return runCatching {
-            SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(uploadTimeSec * 1000L))
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).format(d)
         }.getOrDefault("未知时间")
     }
 
@@ -532,7 +541,8 @@ object Formats {
     fun hourMinuteOf(uploadTimeSec: Long): String {
         if (uploadTimeSec <= 0L) return "未知时间"
         return runCatching {
-            val sec = ((uploadTimeSec + 8L * 3600L) % 86400L + 86400L) % 86400L
+            // v1.7.36：用 floorMod 分段取日内秒，避免 +8h 溢出导致时间戳极大时算出错误时分
+            val sec = (Math.floorMod(uploadTimeSec, 86400L) + 8L * 3600L) % 86400L
             String.format(Locale.US, "%02d-%02d", sec / 3600L, (sec % 3600L) / 60L)
         }.getOrDefault("未知时间")
     }

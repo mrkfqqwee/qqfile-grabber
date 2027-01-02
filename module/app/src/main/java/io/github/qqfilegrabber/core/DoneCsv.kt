@@ -53,7 +53,8 @@ object DoneCsv {
     }
 
     private fun timeText(sec: Long): String {
-        if (sec <= 0L) return "未知时间"
+        // v1.7.36：秒级时间戳超出 Long/1000 时乘 1000 会溢出，按未知时间处理
+        if (sec <= 0L || sec > Long.MAX_VALUE / 1000L) return "未知时间"
         return runCatching {
             SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(sec * 1000L))
         }.getOrDefault("未知时间")

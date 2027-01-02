@@ -1079,33 +1079,49 @@ data class ScanConfig(
             return t.split('/', '\\').count { it.isNotBlank() }
         }
 
+        private const val BEIJING_SHIFT_SEC = 8L * 3600L
+
+        /**
+         * v1.7.36 修复：极端大的上传时间戳（接近 Long.MAX_VALUE）会让 (sec + 8h) 或再 ×1000 溢出 Long，
+         * 之前的年份 / 月份 / 日 / 季度会静默算成 1970 附近的错误日期；超出毫秒可表示范围的直接当无效（null）。
+         */
+        private fun beijingDateOrNull(uploadTimeSec: Long): Date? {
+            if (uploadTimeSec <= 0L) return null
+            if (uploadTimeSec > Long.MAX_VALUE / 1000L - BEIJING_SHIFT_SEC) return null
+            return Date((uploadTimeSec + BEIJING_SHIFT_SEC) * 1000L)
+        }
+
         /**
          * 上传时间（秒）→ 北京时间星期几（v1.4.9）：周一=1，周二=2 … 周日=7。
          * 中国不实行夏令时，固定 UTC+8；<=0 时没有意义（调用方先判 <=0 放行）。
+         * v1.7.36：改用 floorDiv/floorMod 分段算，避免 uploadTimeSec 接近 Long.MAX_VALUE 时 +8h 溢出。
          */
         fun beijingWeekday(uploadTimeSec: Long): Int {
-            val day = Math.floorDiv(uploadTimeSec + 8L * 3600L, 86400L)
-            val r = (day + 3L) % 7L // 1970-01-01（day=0）是周四，故 +3 后 0 对应周一
-            return ((if (r < 0L) r + 7L else r).toInt()) + 1
+            val baseDay = Math.floorDiv(uploadTimeSec, 86400L)
+            val rem = Math.floorMod(uploadTimeSec, 86400L)
+            val day = baseDay + if (rem >= 86400L - BEIJING_SHIFT_SEC) 1L else 0L
+            val r = Math.floorMod(day + 3L, 7L) // 1970-01-01（day=0）是周四，故 +3 后 0 对应周一
+            return r.toInt() + 1
         }
 
         /**
          * 上传时间（秒）→ 北京时间小时 0~23（v1.7.1）：固定 UTC+8；<=0 时间未知返回 0。
          * 供上传时段过滤与按小时统计共用，保证两处口径一致。
+         * v1.7.36：用 floorMod 分段取日内秒，避免 +8h 溢出。
          */
         fun beijingHour(uploadTimeSec: Long): Int {
             if (uploadTimeSec <= 0L) return 0
-            val daySec = ((uploadTimeSec + 8L * 3600L) % 86400L + 86400L) % 86400L
+            val daySec = (Math.floorMod(uploadTimeSec, 86400L) + BEIJING_SHIFT_SEC) % 86400L
             return (daySec / 3600L).toInt()
         }
 
         /** v1.7.23：上传时间（秒）→ 北京时间日（1~31）；<=0 或失败返回 0。供预览搜索 day: 用。 */
         fun beijingDay(uploadTimeSec: Long): Int {
-            if (uploadTimeSec <= 0L) return 0
+            val d = beijingDateOrNull(uploadTimeSec) ?: return 0
             return runCatching {
                 val fmt = SimpleDateFormat("dd", Locale.US)
                 fmt.timeZone = TimeZone.getTimeZone("UTC")
-                fmt.format(Date((uploadTimeSec + 8L * 3600L) * 1000L)).toInt()
+                fmt.format(d).toInt()
             }.getOrDefault(0)
         }
 
@@ -1169,11 +1185,11 @@ data class ScanConfig(
          * 上传时间（秒）→ 北京时间年份（v1.5.0）：固定 UTC+8；<=0 返回 0。
          */
         fun beijingYear(uploadTimeSec: Long): Int {
-            if (uploadTimeSec <= 0L) return 0
+            val d = beijingDateOrNull(uploadTimeSec) ?: return 0
             return runCatching {
                 val fmt = SimpleDateFormat("yyyy", Locale.US)
                 fmt.timeZone = TimeZone.getTimeZone("UTC")
-                fmt.format(Date((uploadTimeSec + 8L * 3600L) * 1000L)).toInt()
+                fmt.format(d).toInt()
             }.getOrDefault(0)
         }
 
@@ -1215,11 +1231,11 @@ data class ScanConfig(
          * 上传时间（秒）→ 北京时间月份（v1.6.0）：1~12，固定 UTC+8；<=0 返回 0。
          */
         fun beijingMonth(uploadTimeSec: Long): Int {
-            if (uploadTimeSec <= 0L) return 0
+            val d = beijingDateOrNull(uploadTimeSec) ?: return 0
             return runCatching {
                 val fmt = SimpleDateFormat("MM", Locale.US)
                 fmt.timeZone = TimeZone.getTimeZone("UTC")
-                fmt.format(Date((uploadTimeSec + 8L * 3600L) * 1000L)).toInt()
+                fmt.format(d).toInt()
             }.getOrDefault(0)
         }
 
