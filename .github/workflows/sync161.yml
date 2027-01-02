@@ -1,0 +1,50 @@
+name: sync161
+on:
+  push:
+    paths:
+      - '.github/workflows/sync161.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download release files
+        run: |
+          set -e
+          curl -fsSL -o qfg161.apk 'https://p26-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/0830c007639a48bfa4c6f5bb6b72f114.apk?lk3s=8e244e95&rcl=021798858993825fdbddc0100230157ff230000000000499deb59&rrcfp=cb23d0ed&x-expires=1799465543&x-signature=iyb1Matdli8eyGe2ZBPys7ySUDE%3D'
+          curl -fsSL -o qfg161-src.zip 'https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/70811b5ec2db439db2b7e58c88b4ea1a.zip?lk3s=8e244e95&rcl=021798858993825fdbddc0100230157ff230000000000499deb59&rrcfp=cb23d0ed&x-expires=1799465543&x-signature=qHEDk1%2Bc%2BZ0k3c7n3BdOzb6m814%3D'
+          curl -fsSL -o qfg161-readme.md 'https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/155366b2c58146a6b8bac653e309bb8b.md?lk3s=8e244e95&rcl=021798858993825fdbddc0100230157ff230000000000499deb59&rrcfp=cb23d0ed&x-expires=1799465543&x-signature=PSSNfzkAo57Y7v30PhzGCSprNN0%3D'
+          curl -fsSL -o qfg161-manual.md 'https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/44866c2a229446f1aec5d15cb76e7c63.md?lk3s=8e244e95&rcl=021798858993825fdbddc0100230157ff230000000000499deb59&rrcfp=cb23d0ed&x-expires=1799465543&x-signature=MkLHXq7yl7qlIvrwvF%2B1VaYsgXs%3D'
+          curl -fsSL -o qfg161-record.md 'https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/5e220bc208e2443ba30c9f3d2ce885e7.md?lk3s=8e244e95&rcl=021798858993825fdbddc0100230157ff230000000000499deb59&rrcfp=cb23d0ed&x-expires=1799465543&x-signature=dr3nw6xHUOUF7mBYYQSce8wKMPI%3D'
+          sha256sum -c <<'SUMS'
+          603b9881e370905864593af6958c88b02c7b61a41bd76f41a9c519d81d8e2d89  qfg161.apk
+          cef547009f7ad7e3c0b1fa65be2fb770e896115c6ca83c20a566ac34b265405f  qfg161-src.zip
+          6cf25275427b827c7392a8abeff64537013076465ade070cd4c59ba1aa27028a  qfg161-readme.md
+          73b2622528a22445df8114d34f48b6021d5e864cb7782a6fc5990185b6f549bf  qfg161-manual.md
+          f67b027243a4834abc72c97df1d1c647c25767808a3cd0997580abb70aed8ece  qfg161-record.md
+          SUMS
+      - name: Update repo files
+        run: |
+          set -e
+          rm -rf /tmp/qfg_src && mkdir -p /tmp/qfg_src
+          unzip -q qfg161-src.zip -d /tmp/qfg_src
+          rm -rf module
+          cp -r '/tmp/qfg_src/QQ群文件抓取器-v1.6.1/module' module
+          rm -rf module/local.properties module/keystore.properties module/keystore
+          mv qfg161.apk 'QQ群文件抓取器-v1.6.1.apk'
+          mv qfg161-src.zip 'QQ群文件抓取器-v1.6.1-source.zip'
+          mv qfg161-manual.md '使用说明.md'
+          mv qfg161-record.md '验证记录.md'
+          mv qfg161-readme.md README.md
+          rm -f .github/workflows/sync161.yml
+      - name: Commit and push
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'Sync v1.6.1 (APK, source zip, docs, module)'
+          git push origin main
