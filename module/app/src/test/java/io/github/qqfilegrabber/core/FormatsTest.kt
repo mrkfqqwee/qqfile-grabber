@@ -634,4 +634,19 @@ class FormatsTest {
             ),
         )
     }
+
+    // ---------- v1.7.2 修复：保存文件名模板 {基名}/{扩展名} 跟随 NFKC ----------
+
+    @Test
+    fun v172_fileNameFromTemplate_nfkcFullwidthDot() {
+        val name = "报告．ＰＤＦ"
+        // 关闭 NFKC 保持旧行为：全角点认不出扩展名
+        assertEquals(name, Formats.fileNameFromTemplate("{基名}", name))
+        // 开启 NFKC：{基名}/{扩展名} 按归一化后的名字提取；{原名} 仍保留原始文件名
+        assertEquals("报告.pdf", Formats.fileNameFromTemplate("{基名}.{扩展名}", name, nfkc = true))
+        assertEquals("报告_pdf_bak", Formats.fileNameFromTemplate("{基名}_{扩展名}_bak", name, nfkc = true))
+        assertEquals("报告.pdf", Formats.fileNameFromTemplate("{基名}", name, nfkc = true))
+        assertEquals("pdf", Formats.fileNameFromTemplate("{扩展名}", name, nfkc = true))
+        assertEquals(name, Formats.fileNameFromTemplate("{原名}", name, nfkc = true))
+    }
 }

@@ -267,6 +267,8 @@ object Formats {
      * {大小档}（同目录结构的 小于1MB / 1-10MB / 10-100MB / 100MB以上）。
      * v1.5.0 新增 {星期}（北京时间 周一~周日；缺失 = 未知时间）、{下载次数}（不传按 0）、
      * {MD5前8}（前 8 位小写；没有 MD5 = 无MD5）。
+     * v1.7.2 修复：新增 [nfkc] 开关（和扫描的「全角转半角（NFKC）」保持一致）；开启时
+     * {基名}/{扩展名} 按 NFKC 归一化后的名字提取，全角点「报告．ＰＤＦ」也能正确认出基名「报告」和扩展名「pdf」。
      * 模板为空 / 替换后为空 → 原样返回 [originalName]；非法字符与长度由调用方随后交给 [fileName] 清洗。
      */
     fun fileNameFromTemplate(
@@ -281,11 +283,13 @@ object Formats {
         sizeBytes: Long = 0L,
         downloadTimes: Int = 0,
         md5: String = "",
+        nfkc: Boolean = false,
     ): String {
         val tpl = template.trim().replace('｛', '{').replace('｝', '}')
         if (tpl.isEmpty()) return originalName
-        val ext = FileClassifier.extensionOf(originalName)
-        val base = if (ext.isNotEmpty()) originalName.dropLast(ext.length + 1) else originalName
+        val effName = if (nfkc) Normalizer.normalize(originalName, Normalizer.Form.NFKC) else originalName
+        val ext = FileClassifier.extensionOf(effName)
+        val base = if (ext.isNotEmpty()) effName.dropLast(ext.length + 1) else effName
         val values = mapOf(
             "原名" to originalName,
             "基名" to base,

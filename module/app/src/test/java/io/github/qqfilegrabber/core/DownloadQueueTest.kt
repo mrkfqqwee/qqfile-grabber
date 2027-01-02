@@ -640,4 +640,38 @@ class DownloadQueueTest {
         assertEquals("保存失败", snap.failures[0].message)
         assertEquals(listOf(DownloadFailure("1", "a.pdf", "保存失败")), snap.allFailures)
     }
+
+    // ---------- v1.7.2 修复：失败清单导出用全量错误行，不再被最近 30 条截断 ----------
+
+    @Test
+    fun v172_allErrorLines_keepsAllFailures_andAppendsExtraNotices() {
+        val failures = (0 until 35).map { DownloadFailure("f$it", "f$it.pdf", "HTTP 500") }
+        val recentErrors = failures.takeLast(30).map { "${it.name}: ${it.message}" }
+        val snap = DownloadSnapshot(
+            total = 35,
+            failed = 35,
+            errors = recentErrors,
+            failures = failures.takeLast(30),
+            allFailures = failures,
+        )
+
+        val all = snap.allErrorLines()
+        assertEquals(35, all.size)
+        assertEquals("f0.pdf: HTTP 500", all.first())
+        assertEquals("f34.pdf: HTTP 500", all.last())
+        // 直接拼失败清单时条数和行数都对，不能只导出最近 30 条
+        val csv = FailureCsv.build(all)
+        assertTrue(csv.contains("失败条数,35"))
+        assertTrue(csv.contains("f0.pdf,HTTP 500"))
+
+        // 自动重试被条件守卫中止时 errors 末尾会追加提示，全量行里也要保留
+        val withNotice = snap.copy(errors = recentErrors + "自动重试中止：需要 Wi-Fi")
+        val all2 = withNotice.allErrorLines()
+        assertEquals(36, all2.size)
+        assertEquals("自动重试中止：需要 Wi-Fi", all2.last())
+
+        // 没有全量失败明细（旧快照 / 只有 errors）时退回 errors
+        assertEquals(listOf("x.pdf: 超时"), DownloadSnapshot(errors = listOf("x.pdf: 超时")).allErrorLines())
+        assertTrue(DownloadSnapshot().allErrorLines().isEmpty())
+    }
 }

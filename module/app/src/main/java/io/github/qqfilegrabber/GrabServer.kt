@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.7.1"
+    const val VERSION = "1.7.2"
 
     private val started = AtomicBoolean(false)
 
@@ -612,6 +612,8 @@ object GrabServer {
         dj.put("bytesDone", d.bytesDone)
         dj.put("current", JSONArray(d.current))
         dj.put("errors", JSONArray(d.errors))
+        // v1.7.2：全量失败明细（不受最近 30 条限制，导出失败清单用；errors 继续只给界面展示最近 30 条）
+        dj.put("allErrors", JSONArray(d.allErrors))
         dj.put("saveRoot", d.saveRoot)
         dj.put("mode", d.mode)
         j.put("download", dj)

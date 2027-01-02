@@ -80,6 +80,8 @@ object GrabController {
         val bytesDone: Long = 0,
         val current: List<String> = emptyList(),
         val errors: List<String> = emptyList(),
+        // v1.7.2：全量失败错误行（不受最近 30 条限制，导出失败清单用）
+        val allErrors: List<String> = emptyList(),
         val saveRoot: String = "",
         val mode: String = "",
     )
@@ -521,13 +523,15 @@ object GrabController {
             bytesDone = snapshot.bytesDone,
             current = emptyList(),
             errors = snapshot.errors,
+            // v1.7.2：失败项超过 30 个时，导出失败清单也要拿到全量明细
+            allErrors = snapshot.allErrorLines(),
         )
         state = if (cancelled) "cancelled" else "done"
 
         // 写下载清单 CSV（UTF-8 BOM）：每个群写到自己群目录下的一份
         // v1.7.1：清单用全量失败明细，失败项超过 30 个时更早的失败也能写上「失败」和错误原因
         writeDownloadManifest(rawSink, tasks, snapshot.allFailures, cancelled, cfg, "清单", "下载清单已写入")
-        autoExportFailuresIfNeeded(rawSink, snapshot.errors, snapshot.failed, cancelled, cfg)
+        autoExportFailuresIfNeeded(rawSink, snapshot.allErrorLines(), snapshot.failed, cancelled, cfg)
         autoExportSummaryIfNeeded(rawSink, cancelled, cfg, effective)
         autoExportHtmlIfNeeded(rawSink, cancelled, cfg, effective)
         autoCleanPartsIfNeeded(rawSink, cfg)
@@ -536,7 +540,7 @@ object GrabController {
 
     /**
      * 跑下载队列（v1.2.0 带「失败自动重试 N 轮」）：第一轮下全部任务；之后每轮只用
-     * [JobPlanner.retryPending] 挑出上一轮还没下成的（和队列同一个 sink 的 exists 为 false），最多补 cfg.autoRetry 轮（0~3）。
+     * [JobPlanner.retryFailedInRound] 按上一轮全量失败明细挑出失败任务，最多补 cfg.autoRetry 轮（0~3）。
      * 进度跨轮累加：done / skipped / bytesDone 是累计值，failed 是最后一轮剩下的失败数，errors 是最后一轮的。
      */
     private fun runDownloads(
@@ -579,6 +583,7 @@ object GrabController {
                         bytesDone = base.bytesDone + s.bytesDone,
                         current = s.current,
                         errors = s.errors,
+                        allErrors = s.allErrorLines(),
                     )
                 },
                 verifyMd5 = cfg.verifyMd5,
@@ -586,9 +591,9 @@ object GrabController {
             // v1.3.3：用 mergeRound 合并，保留最后一轮的 failures（之前手动 new DownloadSnapshot 漏了它）
             last = DownloadQueue.mergeRound(base, snap)
             if (cancelFlag.get() || snap.failed <= 0 || round >= maxRounds) break
-            // v1.2.1：用队列同一个 sink 的 exists 判定（强制重新下载时 sink 是 ForceRedownloadSink，exists 恒 false）——
-            // 之前用 rawSink.exists，强制重新下载时上一轮失败但旧文件还在的任务会被当成「已下好」跳过，根本不重试
-            val retry = JobPlanner.retryPending(pending) { sink.exists(it) }
+            // v1.7.2 修复：按本轮全量失败明细挑要补下的任务；不能用 sink.exists——强制重新下载时
+            // ForceRedownloadSink.exists 恒 false，会把本轮已经下载成功的任务也全部重下一遍
+            val retry = JobPlanner.retryFailedInRound(pending, snap.allFailures.ifEmpty { snap.failures })
             if (retry.isEmpty()) break
             round++
             pending = retry
@@ -1081,7 +1086,7 @@ object GrabController {
             // v1.4.9 新增 {分类} {年月} {大小档}；v1.5.0 新增 {星期} {下载次数} {MD5前8}），序号按下载计划顺序从 1 开始
             val templated = if (cfg.fileNameTemplate.isBlank()) m.name else Formats.fileNameFromTemplate(
                 cfg.fileNameTemplate, m.name, gName, gCode, m.uploader, m.uploadTimeSec, out.size + 1,
-                m.category, m.size, m.downloadTimes, m.md5,
+                m.category, m.size, m.downloadTimes, m.md5, nfkc = cfg.nfkc,
             )
             // v1.3.2：保存文件名前缀（支持 {群名} 占位）；非法字符/长度统一交给 fileName 清洗
             val rawName = Formats.prefixedFileName(cfg.filePrefix, gName, templated)
@@ -1196,11 +1201,13 @@ object GrabController {
                 bytesDone = snapshot.bytesDone,
                 current = emptyList(),
                 errors = snapshot.errors,
+                // v1.7.2：重试失败项导出同样拿全量错误行
+                allErrors = snapshot.allErrorLines(),
             )
             state = if (cancelled) "cancelled" else "done"
             // v1.1.1：重试也写一份清单（清单_重试_时间.csv），把失败/已取消/已完成的最新状态记下来
             writeDownloadManifest(rawSink, tasks, snapshot.allFailures, cancelled, cfg, "清单_重试", "重试清单已写入")
-            autoExportFailuresIfNeeded(rawSink, snapshot.errors, snapshot.failed, cancelled, cfg)
+            autoExportFailuresIfNeeded(rawSink, snapshot.allErrorLines(), snapshot.failed, cancelled, cfg)
             val summaryList = SummaryCsv.retryMatches(lastGrabMatches, tasks)
             autoExportSummaryIfNeeded(rawSink, cancelled, cfg, summaryList)
             autoExportHtmlIfNeeded(rawSink, cancelled, cfg, summaryList)

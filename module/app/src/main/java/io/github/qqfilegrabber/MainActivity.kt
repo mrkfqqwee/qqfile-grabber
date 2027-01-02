@@ -4710,10 +4710,12 @@ class MainActivity : Activity() {
             }
         }
         val errs = d.optJSONArray("errors")
+        // v1.7.2 修复：导出失败清单优先用 allErrors（全量），errors 只是最近 30 条（给界面展示）
+        val allErrs = d.optJSONArray("allErrors") ?: errs
         // v1.3.0：记住最近一次下载的失败明细（导出失败清单用）
         if (dState != "idle") {
             val errList = ArrayList<String>()
-            if (errs != null) for (i in 0 until errs.length()) errList.add(errs.optString(i))
+            if (allErrs != null) for (i in 0 until allErrs.length()) errList.add(allErrs.optString(i))
             lastDlErrors = errList
         }
         if (errs != null && errs.length() > 0 && dState != "idle") {

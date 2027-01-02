@@ -85,7 +85,19 @@ data class DownloadSnapshot(
      * 否则失败超过 30 个时，更早的失败会在清单里被误写成「已完成」、也会被重试漏掉。
      */
     val allFailures: List<DownloadFailure> = emptyList(),
-)
+) {
+    /**
+     * v1.7.2：导出失败清单用的全量错误行——优先用全量失败明细 [allFailures]（不受最近 30 条上限影响），
+     * 并保留 [errors] 里不是失败明细的附加提示（如「自动重试中止：...」）；没有失败明细时退回 [errors]。
+     */
+    fun allErrorLines(): List<String> {
+        val fails = if (allFailures.isNotEmpty()) allFailures else failures
+        val lines = fails.map { "${it.name}: ${it.message}" }
+        if (lines.isEmpty()) return errors
+        val extras = errors.filter { it !in lines }
+        return lines + extras
+    }
+}
 
 /**
  * 下载队列（纯逻辑）：

@@ -4,11 +4,16 @@ LSPosed 模块 + 独立 App：在 QQ 主进程里拉群文件列表，递归扫�
 包名 `io.github.qqfilegrabber` · 作用域 `com.tencent.mobileqq` · 最低 Android 10（API 29）
 
 ## 当前版本
-**v1.7.1**（versionCode 36）— 安装包：[QQ群文件抓取器-v1.7.1.apk](./QQ群文件抓取器-v1.7.1.apk)
+**v1.7.2**（versionCode 37）— 安装包：[QQ群文件抓取器-v1.7.2.apk](./QQ群文件抓取器-v1.7.2.apk)
 
-- 源码 ZIP：[QQ群文件抓取器-v1.7.1-source.zip](./QQ群文件抓取器-v1.7.1-source.zip)
-- 文档：[使用说明.md](./使用说明.md) · [验证记录.md](./验证记录.md)（已同步 v1.7.1）
-- 旧版 v1.0.8 / v1.0.9 / v1.1.0 / v1.1.1 / v1.2.0 / v1.2.1 / v1.3.0 / v1.3.1 / v1.3.2 / v1.3.3 / v1.3.5 / v1.4.0 / v1.4.1 / v1.4.2 / v1.4.3 / v1.4.4 / v1.4.5 / v1.4.6 / v1.4.7 / v1.4.8 / v1.4.9 / v1.5.0 / v1.5.1 / v1.6.0 / v1.6.1 / v1.7.0 的 APK、源码 ZIP 仍保留在仓库根目录（旧 raw 链接不变；v1.3.4 的 10 项功能已包含在 v1.3.5 中）
+- 源码 ZIP：[QQ群文件抓取器-v1.7.2-source.zip](./QQ群文件抓取器-v1.7.2-source.zip)
+- 文档：[使用说明.md](./使用说明.md) · [验证记录.md](./验证记录.md)（已同步 v1.7.2）
+- 旧版 v1.0.8 / v1.0.9 / v1.1.0 / v1.1.1 / v1.2.0 / v1.2.1 / v1.3.0 / v1.3.1 / v1.3.2 / v1.3.3 / v1.3.5 / v1.4.0 / v1.4.1 / v1.4.2 / v1.4.3 / v1.4.4 / v1.4.5 / v1.4.6 / v1.4.7 / v1.4.8 / v1.4.9 / v1.5.0 / v1.5.1 / v1.6.0 / v1.6.1 / v1.7.0 / v1.7.1 的 APK、源码 ZIP 仍保留在仓库根目录（旧 raw 链接不变；v1.3.4 的 10 项功能已包含在 v1.3.5 中）
+- v1.7.2 修复 3 处 bug（详见验证记录「零之三十五」）：
+  - 勾「强制重新下载」+「失败自动重试 N 轮」时不再把已成功任务再下一遍：新增 `JobPlanner.retryFailedInRound(tasks, failures)`，`GrabController.runDownloads` 按本轮全量失败明细 `allFailures` 挑失败任务（不再用强制重下时恒 false 的 `ForceRedownloadSink.exists`），`done` / `bytesDone` 不再翻倍
+  - 失败超过 30 个时失败清单（手动导出 + 自动导出）导出全量：`DownloadSnapshot.allErrorLines()`（全量失败行 + 保留 `errors` 里自动重试中止等附加提示）、`DlState.allErrors`、`GrabServer.status` 新增 `download.allErrors`、界面轮询优先用 `allErrors`（旧协议回退 `errors`）；界面展示仍只用最近 30 条 `errors`
+  - NFKC 开启时保存文件名模板的 `{基名}` / `{扩展名}` 也认全角点：`Formats.fileNameFromTemplate(..., nfkc = cfg.nfkc)` 按 NFKC 归一化后的名字提取基名/扩展名，`{原名}` 仍保留原始文件名
+  - JVM 单测 449 → 452 全过（62 个测试类：`JobPlanningTest` 28 → 29、`DownloadQueueTest` 25 → 26、`FormatsTest` 32 → 33），本地与独立低内存重建通过；真机没跑过
 - v1.7.1 修复 5 处 bug + 新增 10 项延伸功能（详见验证记录「零之三十四」）：
   - 修复：`DownloadQueue` finalize 返回 false 时回滚本次尝试字节；`DownloadSnapshot.allFailures` 保留全量失败，`GrabController` 的 `lastFailedIds` / `writeDownloadManifest` 不再被最近 30 条截断（`failures` / `errors` 仍保留最近 30 条用于界面展示）；`parseWeekdayMask` 去掉区间符号两侧空白（`1 - 5` / `周一 至 周五` 能识别）；`Formats.relativeDir` 新增 `nfkc` 参数，开 NFKC 时按扩展名目录和自定义模板的 `{扩展名}` 也能认出全角点（「报告．ＰＤＦ」归 `pdf`）；`PreviewSort.UPLOADER_ASC` 上传者先 trim 再比较
   - 排除上传时段：卡片 3 上传时段下方新输入框（北京时间 0~23，可只填一边，「从」大于「到」表示跨夜如 22 到 6），命中即排除，未知时间不过滤
@@ -215,9 +220,9 @@ LSPosed 模块 + 独立 App：在 QQ 主进程里拉群文件列表，递归扫�
 
 ## 源码结构
 `module/` 为完整 Gradle 工程（Kotlin 2.2 / AGP 8.7 / compileSdk 35）：
-- `app/src/main/java/io/github/qqfilegrabber/core/`：纯逻辑（筛选/通配符/NFKC 归一化/热门与失效过滤/最多下载次数/最近 N 小时/文件名长度/排除空白后缀/同名去重/只抓新增、扫描与目录剪枝/深度与限时、批量群扫、下载队列、清单、草稿、常用词/常用后缀/常用排除词/常用上传者/常用路径词、常用排除后缀/常用排除上传者/常用排除路径、纯文件名列表（NameList）、常用群组、群列表过滤、快捷档位与日期档、筛选口令、名称匹配方式、扫描对比、MD5 校验、合并总清单、排序/去重/预算与每群体积预算/重试、目录结构（含按上传周）、文件名模板、自然排序、HTML 离线报告（HtmlReport）、星标群、批量群号、筛选预设、抓取记录、抓取记录 CSV、失败清单 CSV、日志导出、台账判定、空间检查、下载条件守卫、.part 清理、扩展名/上传者统计、重复统计（duplicateStats）、已下载统计（doneCounts）、按名字长度排序、重复文件清单 CSV（DuplicateCsv）、扩展名统计 CSV（ExtStatsCsv）、常用剪枝词/常用文件名模板收藏、上传者统计 CSV（UploaderStatsCsv）、上传月份统计 CSV（MonthStatsCsv）、按群统计 CSV（GroupStatsCsv）、命中预览关键词筛选（PreviewFilter）、常用文件名前缀/常用目录模板收藏（FilePrefixFavorites / DirTemplateFavorites）、只读台账判定（recordedPresentReadOnly）、限速算术/共享限速账本、预览排序（PreviewSort）、未下载清单 CSV（UndoneCsv）、按文件夹统计 CSV（FolderStatsCsv）、上传者×分类交叉统计 CSV（UploaderCategoryCsv）、文件夹 Top（topFolders）、模板 `{星期}/{下载次数}/{MD5前8}` 与「按类型+上传者」目录、预览条数（PreviewLimit）、按类型统计 CSV（CategoryStatsCsv）、热门文件 Top（topDownloads）、v1.6.0：排除路径正则 / 上传者正则 / 上传月份 / 只抓时间未知 / 按年月+类型目录 / 自动导出合并总清单、v1.5.1 修复：下载队列异常兜底 / GroupStatsCsv 部分出错判定 / FolderStatsCsv 按群号归组 / UndoneCsv.buildRows / 多群文件夹 Top 群号回退；v1.6.1 修复：naturalCompare 前导零不覆盖后续字符 / SummaryCsv.retryMatches 重试自动总清单 / GrabController.lastGrabMatches、v1.7.0：排除上传年份/月份/星期 / 排除文件名含英文字母 / 按上传者+年月目录 / 预览按上传者与下载最多排序 / 只看已下载 / 按大小档统计 CSV（SizeStatsCsv）/ 自动导出 HTML 报告、v1.7.1：排除上传时段 / 排除上传日期区间 / 排除文件名长度范围 / 按上传星期目录（DirLayout.WEEKDAY）/ 预览旧到新与冷门优先排序 / 按星期（WeekdayStatsCsv）、时段（HourStatsCsv）、年份（YearStatsCsv）统计 CSV / 最大文件 Top 50（LargestFilesCsv）/ DownloadSnapshot.allFailures 全量失败与 finalize false 回滚 / 星期解析去空白与扩展名 NFKC 目录模板 / 上传者排序 trim）
+- `app/src/main/java/io/github/qqfilegrabber/core/`：纯逻辑（筛选/通配符/NFKC 归一化/热门与失效过滤/最多下载次数/最近 N 小时/文件名长度/排除空白后缀/同名去重/只抓新增、扫描与目录剪枝/深度与限时、批量群扫、下载队列、清单、草稿、常用词/常用后缀/常用排除词/常用上传者/常用路径词、常用排除后缀/常用排除上传者/常用排除路径、纯文件名列表（NameList）、常用群组、群列表过滤、快捷档位与日期档、筛选口令、名称匹配方式、扫描对比、MD5 校验、合并总清单、排序/去重/预算与每群体积预算/重试、目录结构（含按上传周）、文件名模板、自然排序、HTML 离线报告（HtmlReport）、星标群、批量群号、筛选预设、抓取记录、抓取记录 CSV、失败清单 CSV、日志导出、台账判定、空间检查、下载条件守卫、.part 清理、扩展名/上传者统计、重复统计（duplicateStats）、已下载统计（doneCounts）、按名字长度排序、重复文件清单 CSV（DuplicateCsv）、扩展名统计 CSV（ExtStatsCsv）、常用剪枝词/常用文件名模板收藏、上传者统计 CSV（UploaderStatsCsv）、上传月份统计 CSV（MonthStatsCsv）、按群统计 CSV（GroupStatsCsv）、命中预览关键词筛选（PreviewFilter）、常用文件名前缀/常用目录模板收藏（FilePrefixFavorites / DirTemplateFavorites）、只读台账判定（recordedPresentReadOnly）、限速算术/共享限速账本、预览排序（PreviewSort）、未下载清单 CSV（UndoneCsv）、按文件夹统计 CSV（FolderStatsCsv）、上传者×分类交叉统计 CSV（UploaderCategoryCsv）、文件夹 Top（topFolders）、模板 `{星期}/{下载次数}/{MD5前8}` 与「按类型+上传者」目录、预览条数（PreviewLimit）、按类型统计 CSV（CategoryStatsCsv）、热门文件 Top（topDownloads）、v1.6.0：排除路径正则 / 上传者正则 / 上传月份 / 只抓时间未知 / 按年月+类型目录 / 自动导出合并总清单、v1.5.1 修复：下载队列异常兜底 / GroupStatsCsv 部分出错判定 / FolderStatsCsv 按群号归组 / UndoneCsv.buildRows / 多群文件夹 Top 群号回退；v1.6.1 修复：naturalCompare 前导零不覆盖后续字符 / SummaryCsv.retryMatches 重试自动总清单 / GrabController.lastGrabMatches、v1.7.0：排除上传年份/月份/星期 / 排除文件名含英文字母 / 按上传者+年月目录 / 预览按上传者与下载最多排序 / 只看已下载 / 按大小档统计 CSV（SizeStatsCsv）/ 自动导出 HTML 报告、v1.7.1：排除上传时段 / 排除上传日期区间 / 排除文件名长度范围 / 按上传星期目录（DirLayout.WEEKDAY）/ 预览旧到新与冷门优先排序 / 按星期（WeekdayStatsCsv）、时段（HourStatsCsv）、年份（YearStatsCsv）统计 CSV / 最大文件 Top 50（LargestFilesCsv）/ DownloadSnapshot.allFailures 全量失败与 finalize false 回滚 / 星期解析去空白与扩展名 NFKC 目录模板 / 上传者排序 trim、v1.7.2：自动重试按失败明细挑任务（retryFailedInRound）/ 失败清单全量错误行（allErrorLines、status.allErrors）/ 文件名模板 NFKC（fileNameFromTemplate nfkc））
 - `app/src/main/java/io/github/qqfilegrabber/`：LSPosed 入口、0x6d8 列表 / 0x6d6_2 下载（含限速）、本机 127.0.0.1 控制服务、界面
-- `app/src/test/`：449 个 JVM 单元测试（62 个测试类）
+- `app/src/test/`：452 个 JVM 单元测试（62 个测试类）
 
 本地构建：在 `module/local.properties` 写入 `sdk.dir=<你的 Android SDK 路径>`，然后
 

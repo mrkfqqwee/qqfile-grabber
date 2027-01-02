@@ -556,4 +556,27 @@ class JobPlanningTest {
         // 同名去重本来就会 trim：全部同名 → 只留 a
         assertEquals(listOf("a"), JobPlanner.dedupe(list, DedupeKeep.FIRST.key, byNameOnly = true).map { it.fileId })
     }
+
+    // ---------- v1.7.2 修复：自动重试只挑本轮失败任务 ----------
+
+    @Test
+    fun v172_retryFailedInRound_onlyFailedTasks_inOriginalOrder() {
+        val tasks = listOf(task(m("a", 10)), task(m("b", 10)), task(m("c", 10)))
+        // 本轮 a 成功，b/c 失败：只补 b、c，且保持原任务顺序（不能把成功的 a 再下一遍）
+        val failures = listOf(
+            DownloadFailure("c", "c.pdf", "HTTP 500"),
+            DownloadFailure("b", "b.pdf", "超时"),
+        )
+        assertEquals(listOf("b", "c"), JobPlanner.retryFailedInRound(tasks, failures).map { it.match.fileId })
+        // 没有失败项 → 不需要重试（即使强制重新下载时 sink.exists 恒 false）
+        assertTrue(JobPlanner.retryFailedInRound(tasks, emptyList()).isEmpty())
+        // 失败 fileId 不在任务列表里也不会误加任务
+        assertEquals(
+            listOf("a"),
+            JobPlanner.retryFailedInRound(
+                tasks,
+                listOf(DownloadFailure("bogus", "x", "e"), DownloadFailure("a", "a.pdf", "e")),
+            ).map { it.match.fileId },
+        )
+    }
 }

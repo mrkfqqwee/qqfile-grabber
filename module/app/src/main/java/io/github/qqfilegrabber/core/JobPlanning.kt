@@ -354,4 +354,16 @@ object JobPlanner {
         isDone: (DownloadTask) -> Boolean,
     ): List<DownloadTask> =
         tasks.filter { it.match.fileId in failedIds || !isDone(it) }
+
+    /**
+     * v1.7.2 修复：自动重试轮次只按本轮全量失败明细 [failures] 挑任务。
+     * 之前用 sink.exists 判断：开「强制重新下载」时 sink 是 ForceRedownloadSink，exists 恒 false，
+     * 会把本轮已经下载成功的任务也当成没下成，再下一遍（done / bytesDone 翻倍）。
+     * 保持原任务顺序；失败明细为空返回空列表。
+     */
+    fun retryFailedInRound(tasks: List<DownloadTask>, failures: List<DownloadFailure>): List<DownloadTask> {
+        if (failures.isEmpty()) return emptyList()
+        val failedIds = failures.mapTo(HashSet()) { it.fileId }
+        return tasks.filter { it.match.fileId in failedIds }
+    }
 }
