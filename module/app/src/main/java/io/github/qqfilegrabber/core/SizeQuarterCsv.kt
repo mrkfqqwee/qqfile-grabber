@@ -4,7 +4,7 @@ import java.util.Locale
 
 /**
  * 大小档 × 上传季度交叉统计 CSV（v1.7.33）：
- * 四个大小档按上传季度（Q1~Q4，和 [Formats.quarterOf] 同口径，缺失归「未知时间」）
+ * 四个大小档按北京时间上传季度（Q1~Q4，v1.7.34 起和 [Formats.beijingQuarterOf] / 上传季度统计同口径，缺失归「未知时间」）
  * 统计文件数、总大小、大小档内占比；负数大小按 0 算（归「小于1MB」）。
  * 排序：大小档合计文件数降序 → 大小档固定顺序 → Q1~Q4 / 未知时间。
  * 带 UTF-8 BOM。
@@ -39,7 +39,7 @@ object SizeQuarterCsv {
         for (m in matches) {
             val size = m.size.coerceAtLeast(0L)
             val bucket = Formats.sizeBucket(size)
-            val q = Formats.quarterOf(m.uploadTimeSec)
+            val q = Formats.beijingQuarterOf(m.uploadTimeSec)
             val order = LABELS.indexOf(q).let { if (it >= 0) it + 1 else 5 }
             val label = if (order == 5) UNKNOWN_QUARTER else q
             val a = map.getOrPut(bucket to order) { Acc(bucket, label, order) }

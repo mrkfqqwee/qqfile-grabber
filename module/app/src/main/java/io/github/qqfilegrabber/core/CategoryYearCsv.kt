@@ -4,7 +4,7 @@ import java.util.Locale
 
 /**
  * 文件类型 × 年份交叉统计 CSV（v1.7.29）：
- * 每个文件大类（文档/图片/视频/音频/压缩包/安装包/其他）在各上传年份（yyyy，和 [Formats.yearOf] 同口径，
+ * 每个文件大类（文档/图片/视频/音频/压缩包/安装包/其他）在各上传年份（yyyy，v1.7.34 起按北京时间，和 [Formats.beijingYearOf] / 上传年份统计同口径，
  * 上传时间缺失归「未知时间」）有多少文件、总大小，以及占该类型文件数的比例（类型内占比）。
  * 排序：类型合计文件数降序，同数量按类型枚举顺序（文档→图片→视频→音频→压缩包→安装包→其他）；
  * 同一类型内已知年份从新到旧，未知时间排最后。
@@ -36,7 +36,7 @@ object CategoryYearCsv {
         val categoryTotals = HashMap<FileCategory, Int>()
         for (m in matches) {
             val cat = m.category
-            val year = Formats.yearOf(m.uploadTimeSec)
+            val year = Formats.beijingYearOf(m.uploadTimeSec)
             val a = map.getOrPut(cat to year) { Acc(cat, year) }
             a.count++
             a.totalBytes += m.size.coerceAtLeast(0L)

@@ -4,7 +4,7 @@ import java.util.Locale
 
 /**
  * 文件类型 × 上传季度交叉统计 CSV（v1.7.33）：
- * 每个文件大类按上传季度（Q1~Q4，和 [Formats.quarterOf] 同口径，上传时间缺失归「未知时间」）
+ * 每个文件大类按北京时间上传季度（Q1~Q4，v1.7.34 起和 [Formats.beijingQuarterOf] / 上传季度统计同口径，上传时间缺失归「未知时间」）
  * 统计文件数、总大小、类型内占比；负数大小按 0 算。
  * 排序：类型合计文件数降序 → 类型枚举顺序 → Q1~Q4 / 未知时间。
  * 带 UTF-8 BOM。
@@ -37,7 +37,7 @@ object CategoryQuarterCsv {
         val categoryTotals = HashMap<FileCategory, Int>()
         for (m in matches) {
             val category = m.category
-            val q = Formats.quarterOf(m.uploadTimeSec)
+            val q = Formats.beijingQuarterOf(m.uploadTimeSec)
             val order = LABELS.indexOf(q).let { if (it >= 0) it + 1 else 5 }
             val label = if (order == 5) UNKNOWN_QUARTER else q
             val a = map.getOrPut(category to order) { Acc(category, label, order) }

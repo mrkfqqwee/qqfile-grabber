@@ -938,4 +938,26 @@ class PreviewFilterTest {
         assertEquals(setOf("l1"), hit("anylettercount:>=4"))
     }
 
+    @Test
+    fun v1734_leadingZeroGroupingAndTrailingDotIgnored() {
+        val items = listOf(
+            rich("c", "一页.pdf", size = 1000L * 1024, downloads = 1000),
+            rich("d", "两页.pdf", size = 15_000L * 1024, downloads = 12),
+            rich("e", "三页.pdf", size = 1_264_128L, downloads = 3),
+        )
+        val hit = { q: String -> PreviewFilter.filter(items, q).map { it.fileId }.toSet() }
+        val all = setOf("c", "d", "e")
+        // v1.7.34 修复：首组带前导零的千分位不是标准分组，不能当成 1000 / 123 / 500KB 命中
+        assertEquals(all, hit("dl:01,000"))
+        assertEquals(all, hit("dl:0,123"))
+        assertEquals(all, hit("size:00,500kb"))
+        assertEquals(all, hit("size:000,500kb"))
+        // 末尾带点的千分位也按非法忽略
+        assertEquals(all, hit("dl:1,000."))
+        assertEquals(all, hit("size:1,000.kb"))
+        // 标准千分位仍照常
+        assertEquals(setOf("c"), hit("dl:1,000"))
+        assertEquals(setOf("e"), hit("size:1,234.5kb"))
+    }
+
 }

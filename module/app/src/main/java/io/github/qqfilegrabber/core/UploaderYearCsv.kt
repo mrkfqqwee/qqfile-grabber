@@ -4,7 +4,7 @@ import java.util.Locale
 
 /**
  * 上传者 × 年份交叉统计 CSV（v1.7.29）：
- * 每位上传者在各上传年份（yyyy，和 [Formats.yearOf] 同口径，上传时间缺失归「未知时间」）有多少文件、总大小，
+ * 每位上传者在各上传年份（yyyy，v1.7.34 起按北京时间，和 [Formats.beijingYearOf] / 上传年份统计同口径，上传时间缺失归「未知时间」）有多少文件、总大小，
  * 以及占该上传者文件数的比例（上传者内占比）。空上传者归「未知上传者」；按真实上传者分组，
  * 真实名字就叫「未知上传者」的不会和空上传者合并。
  * 排序：上传者合计文件数降序，同数量按上传者忽略大小写升序（再按原始名，空上传者最后）；
@@ -40,7 +40,7 @@ object UploaderYearCsv {
         for (m in matches) {
             // 按真实上传者（空白为空串）分组，真实名字「未知上传者」不和空上传者合并
             val rawUploader = m.uploader.trim()
-            val year = Formats.yearOf(m.uploadTimeSec)
+            val year = Formats.beijingYearOf(m.uploadTimeSec)
             val a = map.getOrPut(rawUploader to year) {
                 Acc(rawUploader, rawUploader.ifEmpty { UNKNOWN_UPLOADER }, year)
             }

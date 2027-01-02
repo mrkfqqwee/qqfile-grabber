@@ -5,10 +5,10 @@ import java.util.Locale
 
 /**
  * 扩展名 × 上传季度交叉统计 CSV（v1.7.33）：
- * 每种扩展名（小写；无后缀归「无后缀」，NFKC 开关跟随上次扫描）按上传季度
- * （Q1~Q4，和 [Formats.quarterOf] 同口径，缺失归「未知时间」）统计文件数、总大小、扩展名内占比。
+ * 每种扩展名（小写；无后缀归「无后缀」，NFKC 开关跟随上次扫描）按北京时间上传季度
+ * （Q1~Q4，v1.7.34 起和 [Formats.beijingQuarterOf] / 上传季度统计同口径，缺失归「未知时间」）统计文件数、总大小、扩展名内占比。
  * 按真实扩展名分组，真实扩展名「无后缀」与空后缀分开；负数大小按 0 算。
- * 排序：扩展名合计文件数降序 → 扩展名升序 → Q1~Q4 / 未知时间。
+ * 排序：扩展名合计文件数降序 → 同数量真实扩展名在前（含真实叫「无后缀」的扩展名）、空后缀最后，再按扩展名升序 → Q1~Q4 / 未知时间。
  * 带 UTF-8 BOM。
  */
 object ExtQuarterCsv {
@@ -45,7 +45,7 @@ object ExtQuarterCsv {
             val rawExt = FileClassifier.extensionOf(name).lowercase(Locale.ROOT)
             val noExt = rawExt.isEmpty()
             val ext = rawExt.ifEmpty { NO_EXT }
-            val q = Formats.quarterOf(m.uploadTimeSec)
+            val q = Formats.beijingQuarterOf(m.uploadTimeSec)
             val order = LABELS.indexOf(q).let { if (it >= 0) it + 1 else 5 }
             val label = if (order == 5) UNKNOWN_QUARTER else q
             val a = map.getOrPut(rawExt to order) { Acc(ext, noExt, label, order) }

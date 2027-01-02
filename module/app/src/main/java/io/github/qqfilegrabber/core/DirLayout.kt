@@ -28,6 +28,7 @@ package io.github.qqfilegrabber.core
  * - [MONTH_SIZE] 按年月 + 大小档两级目录（v1.7.27；<yyyy-MM>/<小于1MB|1-10MB|10-100MB|100MB以上>，上传时间缺失用「未知时间」）
  * - [WEEKDAY_TYPE] 按上传星期 + 类型两级目录（v1.7.29；<周一~周日|未知时间>/<类型>）
  * - [UPLOADER_WEEKDAY] 按上传者 + 上传星期两级目录（v1.7.31；<上传者|未知上传者>/<周一~周日|未知时间>）
+ * - [SIZE_WEEKDAY] 按大小档 + 上传星期两级目录（v1.7.33；<小于1MB|1-10MB|10-100MB|100MB以上>/<周一~周日|未知时间>，负数大小按 0 算）
  * - [FLAT] 不分目录，全部直接放在群目录下
  * - [TEMPLATE] 自定义目录模板（v1.3.4；见 Formats.relativeDirTemplate，支持 {群名} {分类} {扩展名} {上传者} {年月} {日期} {大小档} 等占位符）
  */

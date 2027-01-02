@@ -6,7 +6,7 @@ import java.util.Locale
 /**
  * 扩展名 × 年份交叉统计 CSV（v1.7.31）：
  * 每种扩展名（小写；无后缀归「无后缀」，NFKC 开关和上次扫描保持一致）在各上传年份
- * （yyyy，和 [Formats.yearOf] 同口径，上传时间缺失归「未知时间」）有多少文件、总大小，
+ * （yyyy，v1.7.34 起按北京时间，和 [Formats.beijingYearOf] / 上传年份统计同口径，上传时间缺失归「未知时间」）有多少文件、总大小，
  * 以及占该扩展名文件数的比例（扩展名内占比）。负数大小按 0 算；
  * 按真实扩展名分组，真实扩展名恰好叫「无后缀」的不会和无后缀文件合并。
  * 排序：扩展名合计文件数降序，同数量带扩展名在前、无后缀最后，再按扩展名升序；
@@ -45,7 +45,7 @@ object ExtYearCsv {
             val rawExt = FileClassifier.extensionOf(name).lowercase(Locale.ROOT)
             val noExt = rawExt.isEmpty()
             val ext = rawExt.ifEmpty { NO_EXT }
-            val year = Formats.yearOf(m.uploadTimeSec)
+            val year = Formats.beijingYearOf(m.uploadTimeSec)
             val a = map.getOrPut(rawExt to year) { Acc(ext, noExt, year) }
             a.count++
             a.totalBytes += m.size.coerceAtLeast(0L)

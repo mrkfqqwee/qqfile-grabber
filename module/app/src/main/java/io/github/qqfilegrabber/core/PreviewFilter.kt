@@ -52,6 +52,7 @@ import java.util.Locale
  *   `symbolcount:>=1` / `符号个数:` / `特殊符号个数:` / `特殊符号数量:` 按文件名 Unicode 符号字符个数（数学符号 +、货币符号 $/￥、修饰符号、其他符号 ★/😀 等；标点、字母、数字不算）；
  *   四个字段都支持比较符、区间和 `-` 排除（按文件名去首尾空白后、逐码点统计，含扩展名；数字字段不按 `|` 拆）；
  *   v1.7.32 修复：数字字段的千分位逗号只接受标准分组（如 `1,234`、`12,345,678`），`1,2` / `1,5` 这类非法写法整体按忽略处理，不再删掉逗号拼成 12 / 15。
+ *   v1.7.34 修复：千分位首组带前导零的 `0,123` / `01,234` / `00,500` 和末尾带点的 `1,000.` 也按非法忽略。
  *   v1.7.33：`anylettercount:` / `任意字母个数:` 按 Unicode 字母个数（Character.isLetter，含中文/扩展区字母）；
  *   `alnumcount:` / `字母数字个数:` 按 Unicode 字母或数字个数；`markcount:` / `组合记号个数:` 按 Unicode 组合记号（Mn/Mc/Me，如重音、变音符、emoji 组合记号）；
  *   `controlcount:` / `控制字符个数:` 按 Unicode 控制/格式字符（Cc/Cf，如零宽连接符、BOM、换行）；均支持比较符、区间、`-` 排除。
@@ -183,6 +184,7 @@ object PreviewFilter {
      * v1.7.32 修复：数字里的逗号只按标准千分位（`1,234` / `12,345,678` / `1,000.5`）接受；
      * `1,2` / `12,34` / 全半角混用等非法写法返回 null，让整个条件按非法忽略，
      * 不再把 `coloncount:1,2` / `commacount:1,2` / `size:1,5mb` 静默拼成 12 / 15MB。
+     * v1.7.34 修复：首组带前导零的 `0,123` / `01,234` / `00,500` 以及 `1,000.` 也不再当合法千分位。
      */
     private fun normalizeThousandsNumber(raw: String): String? {
         val s = raw.trim()
@@ -194,11 +196,13 @@ object PreviewFilter {
         if (dot >= 0 && s.indexOf('.', dot + 1) >= 0) return null
         val intPart = if (dot >= 0) s.substring(0, dot) else s
         val fracPart = if (dot >= 0) s.substring(dot + 1) else ""
+        if (dot >= 0 && fracPart.isEmpty()) return null
         if (fracPart.any { it !in '0'..'9' }) return null
         val parts = intPart.split(sep)
         if (parts.size < 2) return null
         val head = parts[0]
         if (head.isEmpty() || head.length > 3 || head.any { it !in '0'..'9' }) return null
+        if (head[0] !in '1'..'9') return null
         if (parts.drop(1).any { it.length != 3 || it.any { c -> c !in '0'..'9' } }) return null
         val grouped = parts.joinToString("")
         return if (dot >= 0) "$grouped.$fracPart" else grouped

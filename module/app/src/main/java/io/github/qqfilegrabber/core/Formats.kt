@@ -426,6 +426,16 @@ object Formats {
         return if (d == "未知时间") d else d.take(4)
     }
 
+    /**
+     * v1.7.34：上传时间 → 北京时间（UTC+8）4 位年份；缺失/失败返回「未知时间」。
+     * 供按年交叉统计 CSV 和 [ScanConfig.beijingYear] / 上传年份统计同口径，避免手机时区不是东八区时跨年归错年。
+     */
+    fun beijingYearOf(uploadTimeSec: Long): String {
+        if (uploadTimeSec <= 0L) return "未知时间"
+        val y = ScanConfig.beijingYear(uploadTimeSec)
+        return if (y > 0) y.toString() else "未知时间"
+    }
+
     /** v1.7.3：上传时间 → 两位月份（01~12）；缺失/失败返回「未知时间」。 */
     fun monthNumOf(uploadTimeSec: Long): String {
         val d = dateOf(uploadTimeSec)
@@ -439,6 +449,17 @@ object Formats {
         val month = m.substring(5, 7).toIntOrNull() ?: return "未知时间"
         if (month !in 1..12) return "未知时间"
         return "Q${(month - 1) / 3 + 1}"
+    }
+
+    /**
+     * v1.7.34：上传时间 → 北京时间（UTC+8）季度 Q1~Q4；缺失/失败返回「未知时间」。
+     * 供按季度交叉统计 CSV 和 [ScanConfig.beijingQuarter] / 上传季度统计 / 预览 `quarter:` 同口径，
+     * 避免手机时区不是东八区时跨季度凌晨归错季度。
+     */
+    fun beijingQuarterOf(uploadTimeSec: Long): String {
+        if (uploadTimeSec <= 0L) return "未知时间"
+        val q = ScanConfig.beijingQuarter(uploadTimeSec)
+        return if (q in 1..4) "Q$q" else "未知时间"
     }
 
     /** v1.7.3：上传时间 → 两位日期（01~31）；缺失/失败返回「未知时间」。 */

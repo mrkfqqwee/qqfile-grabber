@@ -4,7 +4,7 @@ import java.util.Locale
 
 /**
  * 群聊 × 年份交叉统计 CSV（v1.7.27）：
- * 每个群里各上传年份（yyyy，和 [Formats.yearOf] 同一口径，上传时间缺失归「未知时间」）有多少文件、总大小，
+ * 每个群里各上传年份（yyyy，v1.7.34 起按北京时间，和 [Formats.beijingYearOf] / 上传年份统计同一口径，上传时间缺失归「未知时间」）有多少文件、总大小，
  * 以及占该群文件数的比例（群内占比）。空群名归「未知群名」；同一群号只要出现过非空群名，该群号所有年份行都用这个群名。
  * 排序：群号升序；同群内已知年份从新到旧，未知时间排最后。
  * 带 UTF-8 BOM，Excel 直接打开不乱码。
@@ -46,7 +46,7 @@ object GroupYearCsv {
         val groupTotals = HashMap<Long, Int>()
         for (m in matches) {
             val code = m.groupCode
-            val year = Formats.yearOf(m.uploadTimeSec)
+            val year = Formats.beijingYearOf(m.uploadTimeSec)
             val key = code to year
             val a = map.getOrPut(key) { Acc(code, groupNames[code] ?: UNKNOWN_GROUP, year) }
             a.count++
