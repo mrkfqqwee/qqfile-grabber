@@ -1,0 +1,49 @@
+name: upload1713
+on:
+  push:
+    paths:
+      - '.github/workflows/upload1713.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download v1.7.13 files
+        run: |
+          set -e
+          curl -fsSL --retry 3 --max-time 180 -o qfg1713.apk 'https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/1237aac60e96440c87ba13e346028fb6.apk?lk3s=8e244e95&rcl=021798875056350fdbddc0700030602330000000030001a208ab3&rrcfp=cb23d0ed&x-expires=1799480586&x-signature=t7BBfJpxHOz1vrNN7AiZWVm8rVY%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg1713-src.zip 'https://p26-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/40c4cddaaefa4c28a8bc47fdd8d0cb02.zip?lk3s=8e244e95&rcl=021798875056350fdbddc0700030602330000000030001a208ab3&rrcfp=cb23d0ed&x-expires=1799480586&x-signature=5ArhZbVMuzIT4W8EfyUmYsZkd6g%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg1713-manual.md 'https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/e3a13b4206fc4d7a80d07d14cc7eb5e4.md?lk3s=8e244e95&rcl=021798875056350fdbddc0700030602330000000030001a208ab3&rrcfp=cb23d0ed&x-expires=1799480586&x-signature=pJrw7QPM96Yj%2BdyNGlgKB5fgY4U%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg1713-record.md 'https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/ed8680e5ecf743d6bc4f1e54ae30a6c8.md?lk3s=8e244e95&rcl=021798875056350fdbddc0700030602330000000030001a208ab3&rrcfp=cb23d0ed&x-expires=1799480586&x-signature=1bNpba50h7oQJpsvYdSHjXXqUyk%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg1713-readme.md 'https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/0df11c148976409083fc198e3d77133c.md?lk3s=8e244e95&rcl=021798875056350fdbddc0700030602330000000030001a208ab3&rrcfp=cb23d0ed&x-expires=1799480586&x-signature=2UYVBemsUOkoj1w8zJqGp3LTg%2Fo%3D'
+          sha256sum -c <<'SUMS'
+          3e1616acee2a8f52077ec6377278ad3c356a8fb92c0e3a31d17b8732395b7e91  qfg1713.apk
+          4fbf4e15513a009ab5eb768a60ddb4f3cc692c1532059bc27724cf6249ebe09f  qfg1713-src.zip
+          a696d5ec131bdef6dc009ae2d5deef4d58b9b9779c22767c07102d59df25bae3  qfg1713-manual.md
+          aafa4228eb80506839c9fa7bdb6fa5461fe276d1da35dbd9b71ee7bce8b10a78  qfg1713-record.md
+          e5a31bd8c629934273e0cfb5ef613a1a0a0110b42985f0f6a27ced76721a668c  qfg1713-readme.md
+          SUMS
+      - name: Update repo files
+        run: |
+          set -e
+          rm -rf /tmp/qfg_src && mkdir -p /tmp/qfg_src
+          unzip -q qfg1713-src.zip -d /tmp/qfg_src
+          rm -rf module
+          cp -r '/tmp/qfg_src/QQ群文件抓取器-v1.7.13/module' module
+          rm -rf module/local.properties module/keystore.properties module/keystore
+          mv qfg1713.apk 'QQ群文件抓取器-v1.7.13.apk'
+          mv qfg1713-src.zip 'QQ群文件抓取器-v1.7.13-source.zip'
+          mv qfg1713-manual.md '使用说明.md'
+          mv qfg1713-record.md '验证记录.md'
+          mv qfg1713-readme.md README.md
+          rm -f .github/workflows/upload1713.yml
+      - name: Commit and push
+        run: |
+          set -e
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'Sync v1.7.13 (APK, source zip, docs, module)'
+          git push origin main
