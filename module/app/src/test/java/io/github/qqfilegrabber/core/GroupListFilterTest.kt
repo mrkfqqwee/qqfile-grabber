@@ -385,4 +385,14 @@ class GroupListFilterTest {
         )
         assertEquals(listOf(1L, 2L), codes(GroupListFilter.filter(custom, "foo:bar")))
     }
+
+    @Test
+    fun v1717_loneHyphenTokenIgnored() {
+        // 只写一个减号：忽略，等价空搜索（不能当字面量「-」把群全筛掉）
+        assertEquals(listOf(1001L, 1002L, 1003L, 1004L), codes(GroupListFilter.filter(items, "-")))
+        // 末尾多打一个减号不影响前面的正向词
+        assertEquals(listOf(1002L), codes(GroupListFilter.filter(items, "学习 -")))
+        // 和排除词、字段前缀一起：多余减号忽略，其余规则照常
+        assertEquals(listOf(1001L, 1002L, 1004L), codes(GroupListFilter.filter(items, "name:群 -code:1003 -")))
+    }
 }

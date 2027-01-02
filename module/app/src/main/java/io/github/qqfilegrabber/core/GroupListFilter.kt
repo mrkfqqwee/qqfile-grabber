@@ -16,6 +16,7 @@ data class GroupFilterItem(
  * v1.7.3 新增「只看未勾选」与排序方式（默认顺序 / 按群名 / 按群号）；
  * v1.7.16 新增搜索字段前缀：`code:123` / `群号:123` 只搜群号，`name:学习` / `群名:学习` 只搜群名（显示名或原群名），
  * 同样支持全角冒号、`-` 排除（如 `-code:1002`）和空格分隔多词全部命中；不认识的 xxx:yyy 仍按原词全字段匹配。
+ * v1.7.17 修复：单独一个 `-` 词（如 `学习 -` 末尾多打的减号）忽略，不再当成搜索字面量 `-` 把列表清空。
  * 纯逻辑：按搜索词（群显示名 / 原群名 / 群号包含，忽略大小写）和开关过滤，保持原顺序（除非显式 sort）。
  */
 object GroupListFilter {
@@ -60,7 +61,9 @@ object GroupListFilter {
         // v1.7.8：搜索词支持「-排除词」（空格 / 制表符 / 换行 / 全角空格分隔，如「学习 -家长 -2024」）。
         // v1.7.9 修复：没写 -排除词 时也按空格拆词、正向词全部命中（和搜索框提示一致）；
         // 含 - 的正向词必须全部命中，排除词任意命中即剔除；只写排除词时正向词为空视为全部命中。
-        val rawTokens = q.split(' ', '\t', '\n', '\r', '\u3000').filter { it.isNotEmpty() }
+        // v1.7.17 修复：单独一个「-」忽略（和预览搜索一致），不能当成要搜索字面量减号；
+        // 之前「学习 -」会要求群名里含「-」，几乎所有群都被筛掉。
+        val rawTokens = q.split(' ', '\t', '\n', '\r', '\u3000').filter { it.isNotEmpty() && it != "-" }
         val negatives = rawTokens.filter { it.startsWith("-") && it.length > 1 }
             .mapNotNull { parseSearchTerm(it.substring(1)) }
         val positives = rawTokens.filter { !(it.startsWith("-") && it.length > 1) }

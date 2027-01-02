@@ -12,7 +12,8 @@ import java.util.Locale
  *   `path:资料` / `文件夹:` / `目录:` 只搜所在文件夹路径；`up:张三` / `上传者:` 只搜上传者；
  *   `group:学习` / `群:` / `群名:` / `群聊:` 只搜群名或群号；
  *   v1.7.16：`type:文档` / `类型:` / `分类:` 按大类筛（支持中英文/别名，如 文档 doc 图片 image 视频 video 音频 audio 压缩包 archive 安装包 apk 其他 other）；
- *   `size:>=10mb` / `大小:` 按文件大小比较（支持 > >= < <= =、区间 `1mb-10mb` / `1mb..10mb` / `1mb~10mb`，单位 B/KB/MB/GB/TB 不区分大小写，无单位按字节）；
+ *   `size:>=10mb` / `大小:` 按文件大小比较（支持 > >= < <= =、区间 `1mb-10mb` / `1mb..10mb` / `1mb~10mb`，单位 B/KB/MB/GB/TB 不区分大小写，无单位按字节；
+ *   v1.7.17 修复：区间只在右边写单位时左边沿用同一单位，如 `10-20mb` = 10MB~20MB，不再把左边 10 当 10 字节）；
  *   `dl:>=100` / `下载:` / `下载次数:` 按下载次数比较（同样支持比较符和区间，如 `dl:10-100`、`dl:<5`、`dl:0`）；
  *   `time:7d` / `日期:` / `时间:` / `上传时间:` 按上传时间筛：`7d` / `24h` = 最近 N 天/小时，`unknown` = 时间未知，
  *     `>2026-01-01` / `>=` / `<` / `<=` / `=2026-01-01`（整天）或区间 `2026-01-01..2026-12-31`（含起止当天）；
@@ -131,6 +132,23 @@ object PreviewFilter {
         return s.toLongOrNull()
     }
 
+    // v1.7.17：识别大小单位区间「10-20mb」的右侧单位，并把左侧纯数字（10）也按同一单位解析。
+    private val SIZE_PLAIN_NUMBER = Regex("^\\d+(?:\\.\\d+)?$")
+    private val SIZE_WITH_UNIT = Regex(
+        "^\\d+(?:\\.\\d+)?(b|byte|bytes|字节|k|kb|kib|千字节|m|mb|mib|兆|g|gb|gib|吉|t|tb|tib|太)$",
+    )
+
+    private fun normalizedSizeText(raw: String): String =
+        raw.trim().lowercase(Locale.ROOT).replace(" ", "").replace(",", "").replace("，", "")
+
+    private fun sizeUnitOf(raw: String): String? =
+        SIZE_WITH_UNIT.matchEntire(normalizedSizeText(raw))?.groupValues?.get(1)
+
+    private fun plainSizeNumber(raw: String): String? {
+        val s = normalizedSizeText(raw)
+        return if (SIZE_PLAIN_NUMBER.matches(s)) s else null
+    }
+
     private fun parseNumCmp(raw: String, isSize: Boolean): NumCmp? {
         val s = raw.trim().lowercase(Locale.ROOT)
         if (s.isEmpty()) return null
@@ -147,8 +165,20 @@ object PreviewFilter {
             if (sep != null) {
                 val parts = s.split(sep)
                 if (parts.size != 2) return null
-                val a = parseVal(parts[0]) ?: return null
-                val b = parseVal(parts[1]) ?: return null
+                val leftRaw = parts[0].trim()
+                val rightRaw = parts[1].trim()
+                val b = parseVal(rightRaw) ?: return null
+                val a = if (isSize) {
+                    val rightUnit = sizeUnitOf(rightRaw)
+                    val leftNum = plainSizeNumber(leftRaw)
+                    if (rightUnit != null && leftNum != null) {
+                        parseSizeBytes(leftNum + rightUnit) ?: return null
+                    } else {
+                        parseVal(leftRaw) ?: return null
+                    }
+                } else {
+                    parseVal(leftRaw) ?: return null
+                }
                 if (a > b) return null
                 return NumCmp(min = a, max = b)
             }

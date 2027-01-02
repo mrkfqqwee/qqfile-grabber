@@ -118,4 +118,25 @@ class GroupUploaderCsvTest {
         assertEquals("1001,\"学习,群\"\"一\"\"\",\"张,三\"\"\",2,30,100.0%", row)
         assertTrue(csv.endsWith("\n"))
     }
+
+    @Test
+    fun v1717_rows_sameGroupCodeSharesNonEmptyGroupNameAcrossUploaders() {
+        val list = listOf(
+            m("a", "a.pdf", 9L, "  ", "张三", 10),
+            m("b", "b.pdf", 9L, " 学习群 ", "李四", 20),
+            m("c", "c.pdf", 9L, "", "张三", 30),
+            m("d", "d.txt", 10L, "  ", "王五", 5),
+        )
+        val rows = GroupUploaderCsv.rows(list)
+        val g9 = rows.filter { it.groupCode == 9L }
+        assertEquals(2, g9.size)
+        assertEquals(listOf("张三", "李四"), g9.map { it.uploader })
+        // 同一群号下 uploader 张三的记录群名都为空，也要用李四记录里的「学习群」，不能显示未知群名
+        assertEquals(listOf("学习群", "学习群"), g9.map { it.groupName })
+        assertEquals("66.7%", g9[0].percent)
+        assertEquals("33.3%", g9[1].percent)
+        // 整个群号都没有非空群名才归「未知群名」
+        val g10 = rows.first { it.groupCode == 10L }
+        assertEquals(GroupUploaderCsv.UNKNOWN_GROUP, g10.groupName)
+    }
 }

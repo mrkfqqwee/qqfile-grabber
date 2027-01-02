@@ -313,4 +313,22 @@ class PreviewFilterTest {
         assertEquals(listOf("c"), PreviewFilter.filter(wf, "ext:p?f name:*答案*").map { it.fileId })
         assertEquals(listOf("c", "d"), PreviewFilter.filter(wf, "*答案*").map { it.fileId })
     }
+
+    @Test
+    fun v1717_sizeRange_rightUnitAppliesToBareLeftBound() {
+        val files = listOf(
+            rich("small", "a.txt", size = 10L),
+            rich("1m", "b.pdf", size = 1L * 1024 * 1024),
+            rich("10m", "c.pdf", size = 10L * 1024 * 1024),
+            rich("15m", "d.pdf", size = 15L * 1024 * 1024),
+            rich("20m", "e.pdf", size = 20L * 1024 * 1024),
+            rich("21m", "f.pdf", size = 21L * 1024 * 1024),
+        )
+        // 区间只在右侧写单位：左侧纯数字沿用右侧单位，10-20mb = 10MB~20MB（不能把 10 当 10 字节）
+        assertEquals(listOf("10m", "15m", "20m"), PreviewFilter.filter(files, "size:10-20mb").map { it.fileId })
+        assertEquals(listOf("10m", "15m", "20m"), PreviewFilter.filter(files, "大小:10..20MB").map { it.fileId })
+        assertEquals(listOf("10m", "15m"), PreviewFilter.filter(files, "size:10~19mb").map { it.fileId })
+        // 左侧自带单位时仍按各自单位解析
+        assertEquals(listOf("small", "1m"), PreviewFilter.filter(files, "size:1b-2mb").map { it.fileId })
+    }
 }

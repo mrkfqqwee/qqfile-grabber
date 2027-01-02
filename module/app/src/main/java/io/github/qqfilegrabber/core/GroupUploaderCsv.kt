@@ -5,7 +5,8 @@ import java.util.Locale
 /**
  * 群聊 × 上传者交叉统计 CSV（v1.7.16）：
  * 每个群里每位上传者各有多少文件、总大小，以及占该群文件数的比例（群内占比）。
- * 空群名归「未知群名」（同群号先空后非空时用非空群名）；空上传者归「未知上传者」。
+ * 空群名归「未知群名」（v1.7.17 修复：同一群号只要出现过非空群名，该群号的所有上传者行都用这个群名，
+ * 不再只在单个上传者自己的记录里回填）；空上传者归「未知上传者」。
  * 排序：群号升序；同群内文件数从多到少，同数量按上传者名字升序。
  * 带 UTF-8 BOM，Excel 直接打开不乱码。
  */
@@ -25,7 +26,7 @@ object GroupUploaderCsv {
 
     private class Acc(
         val groupCode: Long,
-        var groupName: String,
+        val groupName: String,
         val uploader: String,
         var count: Int = 0,
         var totalBytes: Long = 0L,
@@ -33,6 +34,15 @@ object GroupUploaderCsv {
 
     fun rows(matches: List<MatchEntry>): List<Row> {
         if (matches.isEmpty()) return emptyList()
+        // v1.7.17 修复：先按群号汇总一个非空群名（同一群号下不同上传者共用），
+        // 避免 uploader A 只有空群名、uploader B 有群名时 A 的行显示「未知群名」。
+        val groupNames = HashMap<Long, String>()
+        for (m in matches) {
+            val n = m.groupName.trim()
+            if (n.isNotEmpty() && groupNames[m.groupCode].isNullOrEmpty()) {
+                groupNames[m.groupCode] = n
+            }
+        }
         val map = HashMap<Pair<Long, String>, Acc>()
         val groupTotals = HashMap<Long, Int>()
         for (m in matches) {
@@ -40,12 +50,7 @@ object GroupUploaderCsv {
             val uploader = m.uploader.trim().ifEmpty { UNKNOWN_UPLOADER }
             val key = code to uploader
             val a = map.getOrPut(key) {
-                val gn = m.groupName.trim().ifEmpty { UNKNOWN_GROUP }
-                Acc(code, gn, uploader)
-            }
-            if (a.groupName == UNKNOWN_GROUP) {
-                val n = m.groupName.trim()
-                if (n.isNotEmpty()) a.groupName = n
+                Acc(code, groupNames[code] ?: UNKNOWN_GROUP, uploader)
             }
             a.count++
             a.totalBytes += m.size.coerceAtLeast(0L)
