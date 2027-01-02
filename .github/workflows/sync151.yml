@@ -42,3 +42,4 @@ jobs:
           git status --short
           git commit -m "release: v1.5.1 bugfix artifacts + module source"
           git push origin main
+# retry trigger 2
