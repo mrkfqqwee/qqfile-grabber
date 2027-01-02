@@ -159,6 +159,9 @@ data class FilterDraft(
     val requireUploader: Boolean = false,
     val minBaseNameLen: String = "",
     val maxBaseNameLen: String = "",
+    // ---- v1.7.21 新增 ----
+    val nameContainsGroupCode: Boolean = false,
+    val excludeNameContainsGroupCode: Boolean = false,
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -303,6 +306,9 @@ data class FilterDraft(
         append("requireUploader=").append(requireUploader).append('\n')
         append("minBaseNameLen=").append(sanitize(minBaseNameLen)).append('\n')
         append("maxBaseNameLen=").append(sanitize(maxBaseNameLen)).append('\n')
+        // v1.7.21
+        append("nameContainsGroupCode=").append(nameContainsGroupCode).append('\n')
+        append("excludeNameContainsGroupCode=").append(excludeNameContainsGroupCode).append('\n')
     }
 
     companion object {
@@ -450,6 +456,8 @@ data class FilterDraft(
                     "requireUploader" -> d.copy(requireUploader = v.toBoolean())
                     "minBaseNameLen" -> d.copy(minBaseNameLen = v)
                     "maxBaseNameLen" -> d.copy(maxBaseNameLen = v)
+                    "nameContainsGroupCode" -> d.copy(nameContainsGroupCode = v.toBoolean())
+                    "excludeNameContainsGroupCode" -> d.copy(excludeNameContainsGroupCode = v.toBoolean())
                     else -> d
                 }
             }

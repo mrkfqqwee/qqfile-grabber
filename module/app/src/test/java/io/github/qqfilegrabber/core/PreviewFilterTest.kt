@@ -411,4 +411,73 @@ class PreviewFilterTest {
         assertSame(files, PreviewFilter.filter(files, "id:"))
     }
 
+
+    // ---------- v1.7.21：hour / weekday / year / month / folder 五个新字段 ----------
+
+    @Test
+    fun v1721_hourWeekdayYearMonthFolderFields() {
+        fun ts(y: Int, mo: Int, d: Int, h: Int, mi: Int = 0): Long =
+            java.time.LocalDateTime.of(y, mo, d, h, mi).toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        fun f(id: String, folder: String, t: Long) = m(id, "$id.pdf", folder).copy(uploadTimeSec = t)
+        val sat = ts(2024, 6, 15, 10, 30)   // 周六
+        val late = ts(2024, 6, 15, 23, 30)  // 周六深夜
+        val mon = ts(2024, 6, 17, 9, 0)     // 周一
+        val dec = ts(2023, 12, 31, 23, 59)  // 周日
+        val early = ts(2024, 1, 1, 5, 0)    // 周一凌晨
+        val files = listOf(
+            f("sat", "/资料/英语/阅读", sat),
+            f("late", "/资料/英语", late),
+            f("mon", "/资料", mon),
+            f("dec", "", dec),
+            f("early", "", early),
+            f("unk", "/资料/英语/阅读", 0L), // 上传时间未知
+        )
+        fun hit(q: String) = PreviewFilter.filter(files, q).map { it.fileId }.toSet()
+
+        // hour: 北京时间上传小时 0~23；未知时间不命中
+        assertEquals(setOf("sat", "mon"), hit("hour:8-18"))
+        assertEquals(setOf("sat", "mon"), hit("上传小时:8-18"))
+        assertEquals(setOf("late", "dec"), hit("hour:>=22"))
+        assertEquals(setOf("sat", "late", "mon", "dec", "unk"), hit("-hour:0-6"))
+        assertEquals(setOf("sat", "late", "mon", "dec", "early", "unk"), hit("hour:25")) // 越界忽略
+        assertEquals(setOf("sat", "late", "mon", "dec", "early", "unk"), hit("hour:abc")) // 非法忽略
+
+        // weekday: 支持周一~周日、1~7、区间、工作日/周末
+        assertEquals(setOf("sat", "late", "dec"), hit("weekday:周末"))
+        assertEquals(setOf("sat", "late", "dec"), hit("星期:双休日"))
+        assertEquals(setOf("mon", "early"), hit("weekday:周一-周五"))
+        assertEquals(setOf("mon", "early"), hit("weekday:工作日"))
+        assertEquals(setOf("mon", "early"), hit("weekday:上班日"))
+        assertEquals(setOf("sat", "late"), hit("weekday:周六"))
+        assertEquals(setOf("mon", "early"), hit("weekday:1-5"))
+        assertEquals(setOf("mon", "early", "unk"), hit("-weekday:周末"))
+        assertEquals(setOf("sat", "late", "mon", "dec", "early"), hit("weekday:1-7")) // 未知时间不命中
+
+        // year: 北京时间年份 1970~2100；未知时间不命中
+        assertEquals(setOf("sat", "late", "mon", "early"), hit("year:2024"))
+        assertEquals(setOf("sat", "late", "mon", "early"), hit("上传年份:2024"))
+        assertEquals(setOf("sat", "late", "mon", "dec", "early"), hit("year:2023-2024"))
+        assertEquals(emptySet<String>(), hit("year:>=2025"))
+        assertEquals(setOf("sat", "late", "mon", "early", "unk"), hit("-year:2023"))
+        assertEquals(setOf("sat", "late", "mon", "dec", "early", "unk"), hit("year:1800")) // 越界忽略
+
+        // month: 北京时间月份 1~12；未知时间不命中
+        assertEquals(setOf("sat", "late", "mon"), hit("month:6"))
+        assertEquals(setOf("sat", "late", "mon"), hit("上传月份:6-8"))
+        assertEquals(setOf("dec"), hit("month:12"))
+        assertEquals(setOf("early"), hit("month:<6"))
+        assertEquals(setOf("dec", "early", "unk"), hit("-month:6"))
+        assertEquals(setOf("sat", "late", "mon", "dec", "early", "unk"), hit("month:13")) // 越界忽略
+
+        // folder: 只匹配直接目录名（folderPath 最后一级），根目录/空值不命中
+        assertEquals(setOf("sat", "unk"), hit("folder:阅读"))
+        assertEquals(setOf("late"), hit("folder:英语"))
+        assertEquals(setOf("late"), hit("目录名:英语"))
+        assertEquals(setOf("mon"), hit("folder:资料")) // 祖先目录名不算，只有直接目录名
+        assertEquals(setOf("sat", "late", "unk"), hit("folder:阅读|英语"))
+        assertEquals(setOf("late", "mon", "dec", "early"), hit("-folder:阅读"))
+        assertEquals(setOf("sat", "late", "mon", "unk"), hit("folder:*")) // 根目录的两个文件不命中
+        assertEquals(files.size, PreviewFilter.filter(files, "folder:").size) // 空值按忽略
+        assertEquals(files.size, PreviewFilter.filter(files, "  ").size)
+    }
 }

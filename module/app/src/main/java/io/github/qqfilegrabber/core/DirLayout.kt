@@ -49,7 +49,9 @@ enum class DirLayout(val key: String, val label: String) {
     // ---- v1.7.18 新增 ----
     SIZE_EXT("size_ext", "按大小档+扩展名"),
     // ---- v1.7.19 新增 ----
-    YEAR_EXT("year_ext", "按年份+扩展名");
+    YEAR_EXT("year_ext", "按年份+扩展名"),
+    // ---- v1.7.21 新增 ----
+    YEAR_MONTH_EXT("year_month_ext", "按年份+月份+扩展名");
 
     companion object {
         val KEYS: List<String> = values().map { it.key }

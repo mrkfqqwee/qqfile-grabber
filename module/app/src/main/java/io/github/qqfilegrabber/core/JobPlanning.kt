@@ -35,7 +35,9 @@ enum class SortMode(val key: String, val label: String) {
     // ---- v1.7.18 新增 ----
     UPLOADER_TIME_DESC("uploader_time_desc", "按上传者→新到旧"),
     // ---- v1.7.19 新增 ----
-    EXT_TIME_DESC("ext_time_desc", "按扩展名→新到旧");
+    EXT_TIME_DESC("ext_time_desc", "按扩展名→新到旧"),
+    // ---- v1.7.21 新增 ----
+    EXT_TIME_ASC("ext_time_asc", "按扩展名→旧到新");
 
     companion object {
         val KEYS: List<String> = values().map { it.key }
@@ -168,6 +170,14 @@ object JobPlanner {
         SortMode.EXT_TIME_DESC -> matches.sortedWith(
             compareBy<MatchEntry> { FileClassifier.extensionOf(it.name).lowercase(Locale.ROOT).ifEmpty { "\uFFFF" } }
                 .thenByDescending { if (it.uploadTimeSec <= 0L) Long.MIN_VALUE else it.uploadTimeSec }
+                .thenBy { it.name.lowercase(Locale.ROOT) }
+                .thenBy { it.size },
+        )
+        // v1.7.21 按扩展名→旧到新：扩展名忽略大小写升序（无后缀最后）；同扩展名内上传时间升序（未知时间最后）；
+        // 同时间按文件名忽略大小写，再按大小
+        SortMode.EXT_TIME_ASC -> matches.sortedWith(
+            compareBy<MatchEntry> { FileClassifier.extensionOf(it.name).lowercase(Locale.ROOT).ifEmpty { "\uFFFF" } }
+                .thenBy { if (it.uploadTimeSec <= 0L) Long.MAX_VALUE else it.uploadTimeSec }
                 .thenBy { it.name.lowercase(Locale.ROOT) }
                 .thenBy { it.size },
         )

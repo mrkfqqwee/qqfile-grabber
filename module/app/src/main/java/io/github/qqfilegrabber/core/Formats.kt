@@ -186,6 +186,11 @@ object Formats {
                 val ext = FileClassifier.extensionOf(effName).lowercase(Locale.ROOT).ifEmpty { "无后缀" }
                 "$group/${yearOf(uploadTimeSec)}/${pathSegment(ext, "无后缀")}"
             }
+            // v1.7.21：按年份 + 月份 + 扩展名三级目录（<yyyy>/<yyyy-MM>/<扩展名小写或 无后缀>；时间缺失用「未知时间」）
+            DirLayout.YEAR_MONTH_EXT -> {
+                val ext = FileClassifier.extensionOf(effName).lowercase(Locale.ROOT).ifEmpty { "无后缀" }
+                "$group/${yearOf(uploadTimeSec)}/${monthOf(uploadTimeSec)}/${pathSegment(ext, "无后缀")}"
+            }
             DirLayout.FLAT -> group
             DirLayout.TEMPLATE -> relativeDirTemplate(
                 groupName, groupCode, category, uploader, uploadTimeSec, effName, sizeBytes, dirTemplate,

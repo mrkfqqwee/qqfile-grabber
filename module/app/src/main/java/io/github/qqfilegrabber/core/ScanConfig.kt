@@ -113,6 +113,8 @@ import java.util.TimeZone
  * @param requireUploader 只抓带上传者名字的文件（v1.7.19）：上传者为空/纯空白时跳过
  * @param minBaseNameLen 文件名主体（去掉扩展名后）最短长度（v1.7.19，按码点；0 = 不限）
  * @param maxBaseNameLen 文件名主体（去掉扩展名后）最长长度（v1.7.19，按码点；0 = 不限）
+ * @param nameContainsGroupCode 只抓文件名（含扩展名）包含所在群号的文件（v1.7.21）；群号 <= 0 时不命中
+ * @param excludeNameContainsGroupCode 排除文件名（含扩展名）包含所在群号的文件（v1.7.21）；群号 <= 0 时不排除
  */
 data class ScanConfig(
     val groupCode: Long = 0,
@@ -309,6 +311,11 @@ data class ScanConfig(
     val minBaseNameLen: Int = 0,
     /** 文件名主体（去掉扩展名后）最长长度（按码点，0 = 不限）。 */
     val maxBaseNameLen: Int = 0,
+    // ---- v1.7.21 新增 ----
+    /** 只抓文件名（含扩展名）包含所在群号数字的文件；群号 <= 0 时不命中。 */
+    val nameContainsGroupCode: Boolean = false,
+    /** 排除文件名（含扩展名）包含所在群号数字的文件；群号 <= 0 时不排除。 */
+    val excludeNameContainsGroupCode: Boolean = false,
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
@@ -765,6 +772,14 @@ data class ScanConfig(
             if (nameContainsGroup && !hitGroup) return false
             if (excludeNameContainsGroup && hitGroup) return false
         }
+        // 6g) v1.7.21：文件名包含群号（只抓 / 排除）。群号 <= 0 不参与匹配：
+        // 只抓模式下不命中；排除模式下不排除。多群扫描按各自群号判断（GroupBatch 已逐群 copy groupCode）。
+        if (nameContainsGroupCode || excludeNameContainsGroupCode) {
+            val gc = if (groupCode > 0L) groupCode.toString() else ""
+            val hitCode = gc.isNotEmpty() && lower.contains(gc)
+            if (nameContainsGroupCode && !hitCode) return false
+            if (excludeNameContainsGroupCode && hitCode) return false
+        }
 
         if (minSizeBytes > 0 && entry.size < minSizeBytes) return false
         if (maxSizeBytes > 0 && entry.size > maxSizeBytes) return false
@@ -914,6 +929,15 @@ data class ScanConfig(
             for (tok in norm.split(' ', '\t', '\n', '\r', ',', '，', '、', ';', '；', '\u3000')) {
                 val t = tok.trim()
                 if (t.isEmpty()) continue
+                // v1.7.21：支持「工作日」（周一~周五）和「周末 / 双休日」（周六、周日）别名
+                if (t == "工作日" || t == "上班日") {
+                    for (d in 1..5) mask = mask or (1 shl (d - 1))
+                    continue
+                }
+                if (t == "周末" || t == "双休日" || t == "双休") {
+                    for (d in 6..7) mask = mask or (1 shl (d - 1))
+                    continue
+                }
                 val parts = t.split(Regex("[-~—–至到]"))
                 if (parts.size == 2) {
                     val a = weekdayOfToken(parts[0])

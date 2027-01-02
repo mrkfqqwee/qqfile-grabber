@@ -2075,4 +2075,40 @@ class ScanConfigTest {
         assertFalse(ScanConfig.hasUsableCustomExtInput(null))
     }
 
+    @Test
+    fun v1721_nameContainsGroupCode_onlyExcludeAndBlankGroupCode() {
+        val inc = ScanConfig(types = emptySet(), groupCode = 123456789L, nameContainsGroupCode = true)
+        assertTrue(inc.matches(entry("123456789_资料.pdf"), now))
+        assertTrue(ScanConfig(types = emptySet(), groupCode = 1001L, nameContainsGroupCode = true).matches(entry("2026_1001_名单.xlsx"), now))
+        assertFalse(inc.matches(entry("学习群_资料.pdf"), now))
+        // 群号 <= 0：只抓不命中、排除不排除
+        assertFalse(ScanConfig(types = emptySet(), groupCode = 0L, nameContainsGroupCode = true).matches(entry("1001.pdf"), now))
+        assertTrue(ScanConfig(types = emptySet(), groupCode = -1L, excludeNameContainsGroupCode = true).matches(entry("1001.pdf"), now))
+        // 排除模式
+        val exc = ScanConfig(types = emptySet(), groupCode = 1001L, excludeNameContainsGroupCode = true)
+        assertFalse(exc.matches(entry("1001_名单.pdf"), now))
+        assertTrue(exc.matches(entry("名单.pdf"), now))
+        // 两侧同时开：含群号的被排除，不含的过不了只抓 → 全部不命中
+        val both = ScanConfig(types = emptySet(), groupCode = 1001L, nameContainsGroupCode = true, excludeNameContainsGroupCode = true)
+        assertFalse(both.matches(entry("1001_名单.pdf"), now))
+        assertFalse(both.matches(entry("名单.pdf"), now))
+        // 完整文件名（含扩展名）里群号在扩展名部分也能命中，按纯数字子串匹配
+        assertTrue(inc.matches(entry("report.123456789"), now))
+        assertFalse(ScanConfig().nameContainsGroupCode)
+        assertFalse(ScanConfig().excludeNameContainsGroupCode)
+    }
+
+    @Test
+    fun v1721_parseWeekdayMask_workdayWeekendAliases() {
+        // 工作日 = 周一~周五（bit0..bit4）；周末 = 周六、周日（bit5、bit6）
+        assertEquals(0b0011111, ScanConfig.parseWeekdayMask("工作日"))
+        assertEquals(0b0011111, ScanConfig.parseWeekdayMask("上班日"))
+        assertEquals(0b1100000, ScanConfig.parseWeekdayMask("周末"))
+        assertEquals(0b1100000, ScanConfig.parseWeekdayMask("双休日"))
+        assertEquals(0b0111111, ScanConfig.parseWeekdayMask("工作日,周六"))
+        assertEquals(0b1111111, ScanConfig.parseWeekdayMask("工作日 周末"))
+        // 原有写法保持不变
+        assertEquals(0b0011111, ScanConfig.parseWeekdayMask("1-5"))
+        assertEquals(0, ScanConfig.parseWeekdayMask("不存在的星期"))
+    }
 }

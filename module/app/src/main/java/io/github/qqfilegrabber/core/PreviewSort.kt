@@ -38,6 +38,8 @@ object PreviewSort {
     const val UPLOADER_TIME_DESC = "uploader_time_desc"
     // v1.7.19
     const val EXT_TIME_DESC = "ext_time_desc"
+    // v1.7.21
+    const val EXT_TIME_ASC = "ext_time_asc"
 
     data class Option(val key: String, val label: String)
 
@@ -72,6 +74,8 @@ object PreviewSort {
         Option(UPLOADER_TIME_DESC, "按上传者→新到旧"),
         // v1.7.19
         Option(EXT_TIME_DESC, "按扩展名→新到旧"),
+        // v1.7.21
+        Option(EXT_TIME_ASC, "按扩展名→旧到新"),
     )
 
     fun fromKey(raw: String?): Option {
@@ -165,6 +169,17 @@ object PreviewSort {
                     FileClassifier.extensionOf(n).lowercase(Locale.ROOT).ifEmpty { "\uFFFF" }
                 }
                     .thenByDescending { if (it.uploadTimeSec <= 0L) Long.MIN_VALUE else it.uploadTimeSec }
+                    .thenBy { it.name.lowercase(Locale.ROOT) }
+                    .thenBy { it.size },
+            )
+            // v1.7.21：按扩展名→旧到新（扩展名小写升序、无后缀最后；同扩展名内上传时间升序、未知时间最后；
+            // 同时间按名字忽略大小写、再按大小；NFKC 开关对扩展名和 EXT_ASC 同口径）
+            EXT_TIME_ASC -> matches.sortedWith(
+                compareBy<MatchEntry> {
+                    val n = if (nfkc) Normalizer.normalize(it.name, Normalizer.Form.NFKC) else it.name
+                    FileClassifier.extensionOf(n).lowercase(Locale.ROOT).ifEmpty { "\uFFFF" }
+                }
+                    .thenBy { if (it.uploadTimeSec <= 0L) Long.MAX_VALUE else it.uploadTimeSec }
                     .thenBy { it.name.lowercase(Locale.ROOT) }
                     .thenBy { it.size },
             )

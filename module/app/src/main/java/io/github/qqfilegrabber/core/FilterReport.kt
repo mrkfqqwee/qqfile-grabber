@@ -99,6 +99,8 @@ object FilterReport {
         // v1.7.19：文件名包含群名（只抓 / 排除）
         addIf(conds, cfg.nameContainsGroup, "只抓文件名包含群名：是（文件名含扩展名，忽略大小写；群名为空时不命中）")
         addIf(conds, cfg.excludeNameContainsGroup, "排除文件名包含群名：是（文件名含扩展名，忽略大小写；群名为空时不排除）")
+        addIf(conds, cfg.nameContainsGroupCode, "只抓文件名包含群号：是（文件名含扩展名；群号 <= 0 时不命中）")
+        addIf(conds, cfg.excludeNameContainsGroupCode, "排除文件名包含群号：是（文件名含扩展名；群号 <= 0 时不排除）")
 
         addIf(conds, cfg.skipHidden, "排除隐藏文件：是（文件名以 . 开头的不要）")
         addIf(conds, cfg.skipEmpty, "跳过 0 字节空文件：是")

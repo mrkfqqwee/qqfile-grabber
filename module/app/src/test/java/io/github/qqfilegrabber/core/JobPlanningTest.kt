@@ -339,7 +339,7 @@ class JobPlanningTest {
         assertEquals(SortMode.TIME_ASC, SortMode.fromKey("time_asc"))
         assertEquals("按下载次数", SortMode.labelOf("downloads_desc"))
         assertEquals("旧到新", SortMode.labelOf("time_asc"))
-        assertEquals(22, SortMode.KEYS.size)
+        assertEquals(23, SortMode.KEYS.size)
         // v1.3.5：key 前后带空格也能认
         assertEquals(SortMode.TIME_ASC, SortMode.fromKey(" time_asc "))
     }
@@ -538,7 +538,7 @@ class JobPlanningTest {
         assertEquals("自然倒序", SortMode.labelOf("name_natural_desc"))
         assertTrue(SortMode.KEYS.contains("downloads_asc"))
         assertTrue(SortMode.KEYS.contains("name_natural_desc"))
-        assertEquals(22, SortMode.KEYS.size)
+        assertEquals(23, SortMode.KEYS.size)
     }
 
     // ---------- v1.4.9 bug 修复 ----------
@@ -734,10 +734,46 @@ class JobPlanningTest {
         assertEquals(SortMode.EXT_TIME_DESC, SortMode.fromKey(" ext_time_desc "))
         assertEquals("按扩展名→新到旧", SortMode.labelOf("ext_time_desc"))
         assertTrue(SortMode.KEYS.contains("ext_time_desc"))
-        assertEquals(22, SortMode.KEYS.size)
+        assertEquals(23, SortMode.KEYS.size)
         // 不改原列表；空列表安全
         assertEquals("zip_old", list.first().fileId)
         assertTrue(JobPlanner.sort(emptyList(), "ext_time_desc").isEmpty())
     }
 
+    // ---------- v1.7.21：按扩展名→旧到新 ----------
+
+    @Test
+    fun v1721_sortExtTimeAsc_extAscThenOldToNew_unknownAndNoExtLast() {
+        fun me(id: String, name: String, t: Long, size: Long = 100) = MatchEntry(
+            fileId = id, name = name, folderPath = "", category = FileClassifier.categoryOf(name),
+            size = size, busId = 102, uploadTimeSec = t,
+        )
+        val list = listOf(
+            me("zip_old", "pack.ZIP", 100),
+            me("apk_new", "app.apk", 300),
+            me("pdf_unknown", "note.pdf", 0),
+            me("pdf_300", "b.pdf", 300),
+            me("pdf_100_b", "b.pdf", 100),
+            me("pdf_100_A", "A.pdf", 100),
+            me("pdf_100_A_small", "A.pdf", 100, 50),
+            me("none_new", "README", 999),
+        )
+        // 扩展名忽略大小写升序（apk < pdf < zip，无后缀最后）；同扩展名内上传时间升序（旧到新，未知时间最后）；
+        // 同时间按文件名忽略大小写，同名的再按大小升序
+        assertEquals(
+            listOf(
+                "apk_new", "pdf_100_A_small", "pdf_100_A", "pdf_100_b", "pdf_300",
+                "pdf_unknown", "zip_old", "none_new",
+            ),
+            JobPlanner.sort(list, SortMode.EXT_TIME_ASC.key).map { it.fileId },
+        )
+        assertEquals(SortMode.EXT_TIME_ASC, SortMode.fromKey("ext_time_asc"))
+        assertEquals(SortMode.EXT_TIME_ASC, SortMode.fromKey(" ext_time_asc "))
+        assertEquals("按扩展名→旧到新", SortMode.labelOf("ext_time_asc"))
+        assertTrue(SortMode.KEYS.contains("ext_time_asc"))
+        assertEquals(23, SortMode.KEYS.size)
+        // 不改原列表；空列表安全
+        assertEquals("zip_old", list.first().fileId)
+        assertTrue(JobPlanner.sort(emptyList(), "ext_time_asc").isEmpty())
+    }
 }

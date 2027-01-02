@@ -297,6 +297,8 @@ class MainActivity : Activity() {
     // ---- v1.7.19 新增控件 ----
     private lateinit var cbNameContainsGroup: CheckBox
     private lateinit var cbExcludeNameContainsGroup: CheckBox
+    private lateinit var cbNameContainsGroupCode: CheckBox
+    private lateinit var cbExcludeNameContainsGroupCode: CheckBox
     private lateinit var cbRequireUploader: CheckBox
     private lateinit var etMinBaseNameLen: EditText
     private lateinit var etMaxBaseNameLen: EditText
@@ -996,6 +998,29 @@ class MainActivity : Activity() {
         cbExcludeNameContainsGroup.setOnCheckedChangeListener { _, checked ->
             if (applyingDraft) return@setOnCheckedChangeListener
             if (checked && cbNameContainsGroup.isChecked) cbNameContainsGroup.isChecked = false
+        }
+        // v1.7.21：只抓 / 排除「文件名包含群号」（互斥；群号 <= 0 时只抓不命中、排除不排除；多群扫描按各自群号判断）
+        cbNameContainsGroupCode = CheckBox(this).apply {
+            text = "只抓文件名包含群号的（文件名含扩展名；如群号 123456789 时只抓文件名里带「123456789」的文件；群号无效时不算命中；和下面「排除文件名包含群号」互斥）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbNameContainsGroupCode)
+        cbExcludeNameContainsGroupCode = CheckBox(this).apply {
+            text = "排除文件名包含群号的（文件名含扩展名；文件名里带当前群号数字就不要；群号无效时不排除；和上面「只抓文件名包含群号」互斥）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbExcludeNameContainsGroupCode)
+        cbNameContainsGroupCode.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbExcludeNameContainsGroupCode.isChecked) cbExcludeNameContainsGroupCode.isChecked = false
+        }
+        cbExcludeNameContainsGroupCode.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbNameContainsGroupCode.isChecked) cbNameContainsGroupCode.isChecked = false
         }
         // v1.4.0：常用上传者（和常用关键词一样的用法，作用于上面的上传者框）
         c3.addView(TextView(this).apply {
@@ -2164,11 +2189,17 @@ class MainActivity : Activity() {
         btnExportGroupExt.setOnClickListener { exportGroupExt() }
         val btnExportUploaderExt = button(rowTools23, "导出按上传者×扩展名交叉统计 CSV", primary = false)
         btnExportUploaderExt.setOnClickListener { exportUploaderExt() }
+        // v1.7.21：按群聊 × 大小档交叉统计 CSV / 按上传者 × 月份交叉统计 CSV
+        val rowTools24 = row(c4)
+        val btnExportGroupSize = button(rowTools24, "导出按群聊×大小档交叉统计 CSV", primary = false)
+        btnExportGroupSize.setOnClickListener { exportGroupSize() }
+        val btnExportUploaderMonth = button(rowTools24, "导出按上传者×月份交叉统计 CSV", primary = false)
+        btnExportUploaderMonth.setOnClickListener { exportUploaderMonth() }
 
         // ---- 5. 命中预览 ----
         val c5 = card(root, "5. 命中文件预览（条数可选 100/200/500/1000）")
         // v1.4.9：预览关键词筛选（文件名 / 文件夹 / 上传者 / 群名 / 群号，多词空格分隔需全部命中）
-        etPreviewQuery = edit(c5, "预览搜索：空格分隔多词全部命中，前面加 - 排除；字段前缀：name:文件名 base:基名 ext:后缀 path:文件夹 up:上传者 group:群聊 type:类型 md5:哈希 id:文件ID size:大小 dl:下载次数 len:文件名长度 depth:文件夹深度 time:时间 re:正则；v1.7.16 支持 | 或条件和 * ? 通配符（如 ext:pdf|docx name:*第?课* size:>=10mb dl:>=100 time:7d）；v1.7.18 新增 len:>=4 len:4-10 depth:0 depth:1-3；v1.7.19 新增 md5:abc123 id:文件ID base:讲义；空 = 全部", InputType.TYPE_CLASS_TEXT)
+        etPreviewQuery = edit(c5, "预览搜索：空格分隔多词全部命中，前面加 - 排除；字段前缀：name:文件名 base:基名 ext:后缀 path:文件夹 up:上传者 group:群聊 type:类型 md5:哈希 id:文件ID size:大小 dl:下载次数 len:文件名长度 depth:文件夹深度 time:时间 re:正则；v1.7.16 支持 | 或条件和 * ? 通配符（如 ext:pdf|docx name:*第?课* size:>=10mb dl:>=100 time:7d）；v1.7.18 新增 len:>=4 len:4-10 depth:0 depth:1-3；v1.7.19 新增 md5:abc123 id:文件ID base:讲义；v1.7.21 新增 hour:8-18 weekday:周一-周五/周末 year:2024-2026 month:6-8 folder:文件夹名；空 = 全部", InputType.TYPE_CLASS_TEXT)
         etPreviewQuery.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -2535,6 +2566,8 @@ class MainActivity : Activity() {
             // v1.7.19 新字段
             nameContainsGroup = cbNameContainsGroup.isChecked,
             excludeNameContainsGroup = cbExcludeNameContainsGroup.isChecked,
+            nameContainsGroupCode = cbNameContainsGroupCode.isChecked,
+            excludeNameContainsGroupCode = cbExcludeNameContainsGroupCode.isChecked,
             requireUploader = cbRequireUploader.isChecked,
             minBaseNameLen = etMinBaseNameLen.text.toString(),
             maxBaseNameLen = etMaxBaseNameLen.text.toString(),
@@ -2708,6 +2741,9 @@ class MainActivity : Activity() {
         // v1.7.19 新字段
         cbNameContainsGroup.isChecked = d.nameContainsGroup
         cbExcludeNameContainsGroup.isChecked = d.excludeNameContainsGroup
+        // v1.7.21 新字段
+        cbNameContainsGroupCode.isChecked = d.nameContainsGroupCode
+        cbExcludeNameContainsGroupCode.isChecked = d.excludeNameContainsGroupCode
         cbRequireUploader.isChecked = d.requireUploader
         etMinBaseNameLen.setText(d.minBaseNameLen)
         etMaxBaseNameLen.setText(d.maxBaseNameLen)
@@ -2728,6 +2764,7 @@ class MainActivity : Activity() {
         if (cbNameContainsUploader.isChecked && cbExcludeNameContainsUploader.isChecked) cbNameContainsUploader.isChecked = false
         // v1.7.19：文件名包含群名 只抓/排除互斥（排除优先）
         if (cbNameContainsGroup.isChecked && cbExcludeNameContainsGroup.isChecked) cbNameContainsGroup.isChecked = false
+        if (cbNameContainsGroupCode.isChecked && cbExcludeNameContainsGroupCode.isChecked) cbNameContainsGroupCode.isChecked = false
         if (cbNameHasLetter.isChecked && cbExcludeNameLetter.isChecked) cbNameHasLetter.isChecked = false
         if (cbNameEndsWithLetter.isChecked && cbExcludeNameLetter.isChecked) cbNameEndsWithLetter.isChecked = false
         if (cbNameEndsWithLetter.isChecked && cbExcludeNameEndsWithLetter.isChecked) cbNameEndsWithLetter.isChecked = false
@@ -4987,6 +5024,7 @@ class MainActivity : Activity() {
             cbSkipRootFiles.isChecked || cbOnlyRootFiles.isChecked || cbSkipUnknownTime.isChecked ||
             cbNameContainsUploader.isChecked || cbExcludeNameContainsUploader.isChecked ||
             cbNameContainsGroup.isChecked || cbExcludeNameContainsGroup.isChecked || cbRequireUploader.isChecked ||
+            cbNameContainsGroupCode.isChecked || cbExcludeNameContainsGroupCode.isChecked ||
             etPrune.text.isNotBlank() || maxResults > 0 || perGroupLimit > 0 ||
             etMaxTotalMb.text.toString().trim().toDoubleOrNull()?.let { it > 0.0 } == true ||
             perGroupMaxMb > 0.0 ||
@@ -5156,6 +5194,8 @@ class MainActivity : Activity() {
             put("requireUploader", cbRequireUploader.isChecked)
             put("nameContainsGroup", cbNameContainsGroup.isChecked)
             put("excludeNameContainsGroup", cbExcludeNameContainsGroup.isChecked)
+            put("nameContainsGroupCode", cbNameContainsGroupCode.isChecked)
+            put("excludeNameContainsGroupCode", cbExcludeNameContainsGroupCode.isChecked)
             put("minBaseNameLen", minBaseNameLen)
             put("maxBaseNameLen", maxBaseNameLen)
         }
@@ -5376,6 +5416,22 @@ class MainActivity : Activity() {
     private fun exportUploaderExt() {
         asyncCall(JSONObject().put("cmd", "exportUploaderExt"), 8000) { r ->
             if (r != null && r.optBoolean("ok")) toast("上传者×扩展名交叉统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.21：导出按群聊 × 大小档交叉统计 CSV（每个群里四档大小各有几个文件、总大小和文件数占比）。 */
+    private fun exportGroupSize() {
+        asyncCall(JSONObject().put("cmd", "exportGroupSize"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("群聊×大小档交叉统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.21：导出按上传者 × 月份交叉统计 CSV（每位上传者各上传月份的文件数/总大小/上传者内占比）。 */
+    private fun exportUploaderMonth() {
+        asyncCall(JSONObject().put("cmd", "exportUploaderMonth"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("上传者×月份交叉统计已导出：${r.optString("path")}")
             else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }

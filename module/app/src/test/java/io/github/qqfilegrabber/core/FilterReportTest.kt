@@ -375,4 +375,21 @@ class FilterReportTest {
         assertTrue(all.contains("自定义后缀全部命中：是"))
     }
 
+    @Test
+    fun v1721_groupCodeConditionLinesListed_andDefaultNotShown() {
+        val txt = FilterReport.build(
+            ScanConfig(
+                groupCode = 123456789L,
+                groupName = "学习群",
+                nameContainsGroupCode = true,
+                excludeNameContainsGroupCode = true,
+            ),
+            version = "1.7.21",
+        )
+        assertTrue(txt.contains("只抓文件名包含群号：是（文件名含扩展名；群号 <= 0 时不命中）"))
+        assertTrue(txt.contains("排除文件名包含群号：是（文件名含扩展名；群号 <= 0 时不排除）"))
+        assertTrue(txt.contains("v1.7.21"))
+        val plain = FilterReport.build(ScanConfig(), version = "1.7.21")
+        assertFalse(plain.contains("文件名包含群号"))
+    }
 }

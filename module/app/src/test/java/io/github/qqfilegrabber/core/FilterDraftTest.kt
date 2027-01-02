@@ -844,4 +844,24 @@ class FilterDraftTest {
         assertEquals("abc", bad.minBaseNameLen)
     }
 
+    @Test
+    fun v1721GroupCodeFields_roundTrip_andOldDraftDefaults() {
+        val d = FilterDraft(
+            nameContainsGroupCode = true,
+            excludeNameContainsGroupCode = false,
+        )
+        val back = FilterDraft.decode(d.encode())
+        assertEquals(d, back)
+        assertTrue(back.nameContainsGroupCode)
+        assertFalse(back.excludeNameContainsGroupCode)
+        // 老草稿没有这些 key → 默认关闭
+        val old = FilterDraft.decode("types=doc\nkeyword=讲义\n")
+        assertFalse(old.nameContainsGroupCode)
+        assertFalse(old.excludeNameContainsGroupCode)
+        assertEquals("讲义", old.keyword)
+        // 非法布尔按 false
+        val bad = FilterDraft.decode("nameContainsGroupCode=yes\nexcludeNameContainsGroupCode=1\n")
+        assertFalse(bad.nameContainsGroupCode)
+        assertFalse(bad.excludeNameContainsGroupCode)
+    }
 }

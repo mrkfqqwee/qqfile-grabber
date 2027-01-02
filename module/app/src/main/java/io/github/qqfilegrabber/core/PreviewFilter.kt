@@ -20,6 +20,10 @@ import java.util.Locale
  *   v1.7.19：`md5:abc123` / `哈希:` 只搜 MD5（包含匹配、忽略大小写，可只写前缀；空 MD5 不命中）；
  *   `id:123` / `fileid:` / `文件id:` 只搜文件 ID；`base:讲义` / `基名:` / `文件名主体:` 只搜去掉扩展名后的文件名主体；
  *   这三个字段同样支持 `|` 或条件、`*` / `?` 通配符和 `-` 排除；
+ *   v1.7.21：`hour:8-18` / `上传小时:` 按北京时间上传小时 0~23 比较/区间（未知时间不命中）；
+ *   `weekday:周一-周五` / `weekday:周末` / `星期:` 按上传星期（支持周一~周日、1~7、区间、工作日、周末）；
+ *   `year:2024-2026` / `年份:` 按北京时间上传年份比较/区间；`month:6-8` / `月份:` 按上传月份 1~12 比较/区间；
+ *   `folder:课件` / `文件夹名:` / `目录名:` 只搜所在文件夹的最后一级目录名（根目录没有目录名，不命中）；
  *   `time:7d` / `日期:` / `时间:` / `上传时间:` 按上传时间筛：`7d` / `24h` = 最近 N 天/小时，`unknown` = 时间未知，
  *     `>2026-01-01` / `>=` / `<` / `<=` / `=2026-01-01`（整天）或区间 `2026-01-01..2026-12-31`（含起止当天）；
  *   `re:^第\\d+课` / `正则:` 文件名正则（忽略大小写；语法不对按忽略这个词处理，不会把列表清空）。
@@ -30,7 +34,10 @@ import java.util.Locale
  * - 无法识别的 `xxx:yyy` 仍按普通词走全字段匹配。
  */
 object PreviewFilter {
-    private enum class Field { ANY, NAME, BASE, EXT, PATH, UPLOADER, GROUP, TYPE, SIZE, DOWNLOADS, NAME_LEN, FOLDER_DEPTH, TIME, REGEX, MD5, FILE_ID }
+    private enum class Field {
+        ANY, NAME, BASE, EXT, PATH, UPLOADER, GROUP, TYPE, SIZE, DOWNLOADS, NAME_LEN, FOLDER_DEPTH, TIME, REGEX, MD5, FILE_ID,
+        FOLDER_NAME, HOUR, WEEKDAY, YEAR, MONTH,
+    }
 
     private data class NumCmp(
         val min: Long? = null,
@@ -83,6 +90,7 @@ object PreviewFilter {
         data class Number(val field: Field, val cmp: NumCmp) : Rule()
         data class Time(val cond: TimeCond) : Rule()
         data class Pattern(val regex: Regex) : Rule()
+        data class Weekday(val mask: Int) : Rule()
     }
 
     private data class Term(val rule: Rule)
@@ -242,6 +250,20 @@ object PreviewFilter {
         }
     }
 
+    /** v1.7.21：小时（0~23）/ 年份（1970~2100）/ 月份（1~12）的数值比较，越界按非法忽略。 */
+    private fun parseBoundedNumCmp(raw: String, field: Field): NumCmp? {
+        val cmp = parseNumCmp(raw, isSize = false) ?: return null
+        val (lo, hi) = when (field) {
+            Field.HOUR -> 0L to 23L
+            Field.YEAR -> 1970L to 2100L
+            Field.MONTH -> 1L to 12L
+            else -> return cmp
+        }
+        if (cmp.min != null && (cmp.min < lo || cmp.min > hi || (cmp.minExclusive && cmp.min >= hi))) return null
+        if (cmp.max != null && (cmp.max < lo || cmp.max > hi || (cmp.maxExclusive && cmp.max <= lo))) return null
+        return cmp
+    }
+
     private fun parseTerm(raw: String): Term? {
         val idx = raw.indexOfAny(charArrayOf(':', '：'))
         if (idx <= 0) {
@@ -266,6 +288,11 @@ object PreviewFilter {
             "md5", "md5哈希", "哈希" -> Field.MD5
             "id", "fileid", "file_id", "文件id" -> Field.FILE_ID
             "base", "basename", "base_name", "基名", "文件名主体" -> Field.BASE
+            "folder", "foldername", "folder_name", "文件夹名", "目录名", "直接目录" -> Field.FOLDER_NAME
+            "hour", "uploadhour", "upload_hour", "上传小时", "小时" -> Field.HOUR
+            "weekday", "week", "星期", "上传星期", "周" -> Field.WEEKDAY
+            "year", "uploadyear", "upload_year", "年份", "上传年份" -> Field.YEAR
+            "month", "uploadmonth", "upload_month", "月份", "上传月份" -> Field.MONTH
             else -> Field.ANY
         }
         if (field == Field.ANY) {
@@ -290,13 +317,19 @@ object PreviewFilter {
                 val alts = typeAlts(value)
                 if (alts.isEmpty()) null else Term(Rule.Text(Field.TYPE, alts))
             }
-            Field.NAME, Field.BASE, Field.PATH, Field.UPLOADER, Field.GROUP, Field.MD5, Field.FILE_ID -> {
+            Field.NAME, Field.BASE, Field.PATH, Field.UPLOADER, Field.GROUP, Field.MD5, Field.FILE_ID, Field.FOLDER_NAME -> {
                 val alts = textAlts(value)
                 if (alts.isEmpty()) null else Term(Rule.Text(field, alts))
             }
             Field.SIZE -> parseNumCmp(value, isSize = true)?.let { Term(Rule.Number(Field.SIZE, it)) }
             Field.DOWNLOADS, Field.NAME_LEN, Field.FOLDER_DEPTH ->
                 parseNumCmp(value, isSize = false)?.let { Term(Rule.Number(field, it)) }
+            Field.HOUR, Field.YEAR, Field.MONTH ->
+                parseBoundedNumCmp(value, field)?.let { Term(Rule.Number(field, it)) }
+            Field.WEEKDAY -> {
+                val mask = ScanConfig.parseWeekdayMask(value)
+                if (mask == 0) null else Term(Rule.Weekday(mask))
+            }
             Field.TIME -> parseTimeCond(value)?.let { Term(Rule.Time(it)) }
             Field.REGEX -> {
                 val re = runCatching { Regex(value, RegexOption.IGNORE_CASE) }.getOrNull()
@@ -312,18 +345,27 @@ object PreviewFilter {
     private fun hit(m: MatchEntry, rule: Rule, nowSec: Long): Boolean = when (rule) {
         is Rule.Pattern -> rule.regex.containsMatchIn(m.name)
         is Rule.Number -> {
-            val v = when (rule.field) {
+            val v: Long? = when (rule.field) {
                 Field.SIZE -> m.size
                 Field.NAME_LEN -> {
                     val n = m.name.trim()
                     n.codePointCount(0, n.length).toLong()
                 }
                 Field.FOLDER_DEPTH -> ScanConfig.folderDepth(m.folderPath).toLong()
+                Field.HOUR -> if (m.uploadTimeSec > 0L) ScanConfig.beijingHour(m.uploadTimeSec).toLong() else null
+                Field.YEAR -> if (m.uploadTimeSec > 0L) ScanConfig.beijingYear(m.uploadTimeSec).toLong() else null
+                Field.MONTH -> if (m.uploadTimeSec > 0L) ScanConfig.beijingMonth(m.uploadTimeSec).toLong() else null
                 else -> m.downloadTimes.toLong()
             }
-            rule.cmp.test(v)
+            v != null && rule.cmp.test(v)
         }
         is Rule.Time -> rule.cond.test(m.uploadTimeSec, nowSec)
+        is Rule.Weekday -> {
+            if (m.uploadTimeSec <= 0L) false else {
+                val wd = ScanConfig.beijingWeekday(m.uploadTimeSec)
+                wd in 1..7 && (rule.mask and (1 shl (wd - 1))) != 0
+            }
+        }
         is Rule.Text -> when (rule.field) {
             Field.ANY -> {
                 val fields = listOf(
@@ -374,6 +416,11 @@ object PreviewFilter {
                 val gn = m.groupName.lowercase(Locale.ROOT)
                 val code = m.groupCode.toString()
                 rule.alts.any { matchText(gn, it) || matchText(code, it) }
+            }
+            Field.FOLDER_NAME -> {
+                val p = m.folderPath.trim().trimEnd('/', '\\')
+                val folder = p.substringAfterLast('/').substringAfterLast('\\').lowercase(Locale.ROOT)
+                folder.isNotEmpty() && rule.alts.any { matchText(folder, it) }
             }
             Field.TYPE -> rule.alts.any { it == m.category.key }
             else -> false
