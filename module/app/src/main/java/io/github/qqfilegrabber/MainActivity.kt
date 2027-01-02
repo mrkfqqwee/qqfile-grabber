@@ -406,7 +406,7 @@ class MainActivity : Activity() {
 
         // ---- 1. 选群（可多选） ----
         val c1 = card(root, "1. 选择群（可多选：勾几个就抓几个，或「全选」一键全选）")
-        etSearch = edit(c1, "搜索群名 / 群号（过滤下面列表；空格分隔多词全部命中，词前加 - 表示排除，如 学习 -家长 -2024）", InputType.TYPE_CLASS_TEXT)
+        etSearch = edit(c1, "搜索群名 / 群号（过滤下面列表；空格分隔多词全部命中，词前加 - 表示排除，如 学习 -家长 -2024；v1.7.16 支持 code:群号 / name:群名 只搜对应字段，如 code:1002 -name:家长）", InputType.TYPE_CLASS_TEXT)
         etSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -703,7 +703,7 @@ class MainActivity : Activity() {
 
         // ---- 3. 自定义名称 / 过滤条件 ----
         val c3 = card(root, "3. 自定义名称（搜索关键词）/ 过滤条件（都可留空）")
-        etKeyword = edit(c3, "自定义名称：文件名包含这些词就命中（空格或逗号隔开多个，命中任意一个即可，不分大小写）", InputType.TYPE_CLASS_TEXT)
+        etKeyword = edit(c3, "自定义名称：文件名包含这些词就命中（空格或逗号隔开多个，命中任意一个即可，不分大小写；带空格的整段词用英文/中文双引号包起来，如 \"期末 试卷\"）", InputType.TYPE_CLASS_TEXT)
         // v1.4.8：关键词/排除词只匹配文件名主体（去掉扩展名再搜）
         cbKeywordBaseNameOnly = CheckBox(this).apply {
             text = "关键词/排除词只匹配文件名主体（去掉扩展名再搜，如搜 pdf 不会把所有 pdf 文件的扩展名都算命中）"
@@ -767,6 +767,12 @@ class MainActivity : Activity() {
         })
         c3.addView(TextView(this).apply {
             text = "通配符：勾上后，带 * 或 ? 的词按整个文件名匹配（* = 任意多个字符，? = 单个字符，例：*答案*、第?课*、*.pdf）；不带 * ? 的词仍按包含匹配。「全部命中」只作用于自定义名称；排除词不勾也支持通配符。"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(2), 0, dp(2))
+        })
+        c3.addView(TextView(this).apply {
+            text = "v1.7.16：关键词 / 排除词等支持双引号短语——用英文 \"\" 或中文 “” 把带空格 / 逗号的整段词包成一个词（外层引号不参与匹配），如 \"期末 试卷\" 只命中文件名连着出现「期末 试卷」的文件；引号没闭合时后面整段算一个词；空引号不算词。"
             textSize = 12f
             setTextColor(getColor(R.color.text_secondary))
             setPadding(0, dp(2), 0, dp(2))
@@ -2059,11 +2065,15 @@ class MainActivity : Activity() {
         btnExportGroupCategory.setOnClickListener { exportGroupCategory() }
         val btnExportDownloadBands = button(rowTools20, "导出按下载次数分档统计 CSV", primary = false)
         btnExportDownloadBands.setOnClickListener { exportDownloadBands() }
+        // v1.7.16：按群聊 × 上传者交叉统计 CSV
+        val rowTools21 = row(c4)
+        val btnExportGroupUploader = button(rowTools21, "导出按群聊×上传者交叉统计 CSV", primary = false)
+        btnExportGroupUploader.setOnClickListener { exportGroupUploader() }
 
         // ---- 5. 命中预览 ----
         val c5 = card(root, "5. 命中文件预览（条数可选 100/200/500/1000）")
         // v1.4.9：预览关键词筛选（文件名 / 文件夹 / 上传者 / 群名 / 群号，多词空格分隔需全部命中）
-        etPreviewQuery = edit(c5, "预览搜索：文件名 / 文件夹 / 上传者 / 群名（多词空格分隔全部命中；前面加 - 表示排除，如 pdf -答案；还支持字段前缀：name:讲义 ext:pdf path:资料 up:张三 group:学习，-ext:pdf 排除某字段；空 = 全部）", InputType.TYPE_CLASS_TEXT)
+        etPreviewQuery = edit(c5, "预览搜索：空格分隔多词全部命中，前面加 - 排除；字段前缀：name:文件名 ext:后缀 path:文件夹 up:上传者 group:群聊 type:类型 size:大小 dl:下载次数 time:时间 re:正则；v1.7.16 支持 | 或条件和 * ? 通配符（如 ext:pdf|docx name:*第?课* size:>=10mb dl:>=100 time:7d）；空 = 全部", InputType.TYPE_CLASS_TEXT)
         etPreviewQuery.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -5136,6 +5146,14 @@ class MainActivity : Activity() {
     private fun exportGroupCategory() {
         asyncCall(JSONObject().put("cmd", "exportGroupCategory"), 8000) { r ->
             if (r != null && r.optBoolean("ok")) toast("群聊×类型交叉统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.16：导出按群聊 × 上传者交叉统计 CSV（每个群里每位上传者的文件数/总大小/群内占比）。 */
+    private fun exportGroupUploader() {
+        asyncCall(JSONObject().put("cmd", "exportGroupUploader"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("群聊×上传者交叉统计已导出：${r.optString("path")}")
             else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }

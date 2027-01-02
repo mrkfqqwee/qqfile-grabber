@@ -164,4 +164,153 @@ class PreviewFilterTest {
         assertEquals(listOf("none"), PreviewFilter.filter(files, "ext:.none").map { it.fileId })
     }
 
+// ---------- v1.7.16：预览搜索高级条件 ----------
+
+    private fun rich(
+        id: String,
+        name: String,
+        size: Long = 1L,
+        downloads: Int = 0,
+        uploadTimeSec: Long = 0L,
+        folder: String = "",
+        uploader: String = "",
+        groupName: String = "",
+        groupCode: Long = 0L,
+    ): MatchEntry = m(id, name, folder, uploader, groupName, groupCode)
+        .copy(size = size, downloadTimes = downloads, uploadTimeSec = uploadTimeSec)
+
+    @Test
+    fun v1716_sizeFilter_comparisonsRangesAndUnits() {
+        val files = listOf(
+            rich("0", "empty.bin", size = 0),
+            rich("1k", "a.txt", size = 1024),
+            rich("500k", "b.pdf", size = 500L * 1024),
+            rich("1m", "c.pdf", size = 1024L * 1024),
+            rich("2m", "d.zip", size = 2L * 1024 * 1024),
+            rich("10m", "e.mp4", size = 10L * 1024 * 1024),
+            rich("2g", "f.iso", size = 2L * 1024 * 1024 * 1024),
+        )
+        assertEquals(listOf("1m", "2m", "10m", "2g"), PreviewFilter.filter(files, "size:>=1mb").map { it.fileId })
+        assertEquals(listOf("0", "1k", "500k"), PreviewFilter.filter(files, "size:<1mb").map { it.fileId })
+        assertEquals(listOf("1k", "500k", "1m"), PreviewFilter.filter(files, "size:1kb-1mb").map { it.fileId })
+        assertEquals(listOf("500k", "1m"), PreviewFilter.filter(files, "size:>=500kb size:<=1mb").map { it.fileId })
+        assertEquals(listOf("2m"), PreviewFilter.filter(files, "size:2mb").map { it.fileId })
+        assertEquals(listOf("2m"), PreviewFilter.filter(files, "大小:>=2兆 size:<3MB").map { it.fileId })
+        assertEquals(listOf("1k"), PreviewFilter.filter(files, "size:1024").map { it.fileId })
+        assertEquals(listOf("1m", "2m", "10m", "2g"), PreviewFilter.filter(files, "-size:<1mb").map { it.fileId })
+        // 非法大小按忽略处理（不误伤成空结果）
+        assertSame(files, PreviewFilter.filter(files, "size:abc"))
+    }
+
+    @Test
+    fun v1716_downloadsFilter_comparisonsAndRanges() {
+        val files = listOf(
+            rich("0", "a.pdf", downloads = 0),
+            rich("5", "b.pdf", downloads = 5),
+            rich("10", "c.pdf", downloads = 10),
+            rich("100", "d.pdf", downloads = 100),
+            rich("101", "e.pdf", downloads = 101),
+        )
+        assertEquals(listOf("10", "100", "101"), PreviewFilter.filter(files, "dl:>=10").map { it.fileId })
+        assertEquals(listOf("0", "5", "10"), PreviewFilter.filter(files, "dl:<=10").map { it.fileId })
+        assertEquals(listOf("0", "5"), PreviewFilter.filter(files, "dl:<10").map { it.fileId })
+        assertEquals(listOf("5", "10", "100"), PreviewFilter.filter(files, "下载:5-100").map { it.fileId })
+        assertEquals(listOf("10"), PreviewFilter.filter(files, "dl:10").map { it.fileId })
+        assertEquals(listOf("0"), PreviewFilter.filter(files, "下载次数:=0").map { it.fileId })
+        assertEquals(listOf("100", "101"), PreviewFilter.filter(files, "download:>=100").map { it.fileId })
+        assertSame(files, PreviewFilter.filter(files, "dl:abc"))
+    }
+
+    @Test
+    fun v1716_typeFilter_aliasesAndOrAlternatives() {
+        val files = listOf(
+            rich("d", "a.pdf"), rich("i", "b.jpg"), rich("v", "c.mp4"),
+            rich("a", "d.mp3"), rich("z", "e.zip"), rich("p", "f.apk"), rich("o", "g.bin"),
+        )
+        assertEquals(listOf("d", "p"), PreviewFilter.filter(files, "type:文档|安装包").map { it.fileId })
+        assertEquals(listOf("i", "v"), PreviewFilter.filter(files, "类型:image|video").map { it.fileId })
+        assertEquals(listOf("z"), PreviewFilter.filter(files, "分类:archive").map { it.fileId })
+        assertEquals(listOf("d", "z", "p"), PreviewFilter.filter(files, "type:doc|压缩|apk").map { it.fileId })
+        assertEquals(listOf("i", "v", "a", "o"), PreviewFilter.filter(files, "-type:文档|压缩包|安装包").map { it.fileId })
+        // 非法类型忽略
+        assertSame(files, PreviewFilter.filter(files, "type:不存在的类型"))
+    }
+
+    @Test
+    fun v1716_timeFilter_relativeDatesRangeAndUnknown() {
+        val now = 1_800_000_000L
+        val d1 = Formats.dateStartSec("2026-01-01")!!
+        val d10Start = Formats.dateStartSec("2026-01-10")!!
+        val d10End = Formats.dateEndSec("2026-01-10")!!
+        val files = listOf(
+            rich("recent", "a.pdf", uploadTimeSec = now - 3600),
+            rich("week", "b.pdf", uploadTimeSec = now - 7 * 86400 + 60),
+            rich("old", "c.pdf", uploadTimeSec = now - 8 * 86400),
+            rich("d1", "d.pdf", uploadTimeSec = d1 + 10),
+            rich("d10", "e.pdf", uploadTimeSec = d10Start + 10),
+            rich("unk", "f.pdf", uploadTimeSec = 0),
+        )
+        assertEquals(listOf("recent", "week"), PreviewFilter.filter(files, "time:7d", now).map { it.fileId })
+        assertEquals(listOf("recent"), PreviewFilter.filter(files, "time:2h", now).map { it.fileId })
+        assertEquals(listOf("d1", "d10"), PreviewFilter.filter(files, "time:>=2026-01-01 time:<=2026-01-10", now).map { it.fileId })
+        assertEquals(listOf("d1", "d10"), PreviewFilter.filter(files, "time:2026-01-01..2026-01-10", now).map { it.fileId })
+        assertEquals(listOf("d10"), PreviewFilter.filter(files, "日期:2026-01-10", now).map { it.fileId })
+        assertEquals(listOf("d10"), PreviewFilter.filter(files, "time:>2026-01-09 time:<2026-01-11", now).map { it.fileId })
+        assertEquals(listOf("d1", "d10"), PreviewFilter.filter(files, "time:<2026-01-11", now).map { it.fileId })
+        assertEquals(listOf("unk"), PreviewFilter.filter(files, "time:unknown", now).map { it.fileId })
+        assertEquals(listOf("unk"), PreviewFilter.filter(files, "时间:未知", now).map { it.fileId })
+        assertEquals(listOf("recent", "week", "old"), PreviewFilter.filter(files, "-time:<=2026-01-10 -time:unknown", now).map { it.fileId })
+        // 非法时间忽略
+        assertSame(files, PreviewFilter.filter(files, "time:notadate", now))
+    }
+
+    @Test
+    fun v1716_regexFilter_caseInsensitiveInvalidIgnoredAndNegative() {
+        val files = listOf(
+            rich("1", "第12课.pdf"),
+            rich("2", "第3课.docx"),
+            rich("3", "期末 试卷.pdf"),
+            rich("4", "README"),
+        )
+        assertEquals(listOf("1", "2"), PreviewFilter.filter(files, "re:^第\\d+课").map { it.fileId })
+        assertEquals(listOf("1"), PreviewFilter.filter(files, "正则:^第\\d{2}课").map { it.fileId })
+        assertEquals(listOf("3"), PreviewFilter.filter(files, "re:试卷").map { it.fileId })
+        assertEquals(listOf("3", "4"), PreviewFilter.filter(files, "-re:^第\\d+课").map { it.fileId })
+        assertEquals(listOf("4"), PreviewFilter.filter(files, "re:^readme$").map { it.fileId })
+        // 正则里的 | 保留正则语义，不拆成字段或条件
+        assertEquals(listOf("3", "4"), PreviewFilter.filter(files, "re:试卷|readme").map { it.fileId })
+        // 语法不对的正则按忽略处理，不会清空结果；和正常词一起时正常词仍生效
+        assertSame(files, PreviewFilter.filter(files, "re:[unclosed"))
+        assertEquals(listOf("1", "2"), PreviewFilter.filter(files, "re:[unclosed re:^第").map { it.fileId })
+    }
+
+    @Test
+    fun v1716_orAlternativesAndWildcards() {
+        val files = listOf(
+            rich("pdf", "期中 试卷.pdf", folder = "/资料", uploader = "张三", groupName = "学习群", groupCode = 111L),
+            rich("docx", "期末复习.docx", folder = "/资料/答案", uploader = "李四", groupName = "学习群", groupCode = 111L),
+            rich("jpg", "同桌照片.jpg", folder = "/相册", uploader = "张三", groupName = "闲聊群", groupCode = 222L),
+            rich("none", "README", folder = "/", uploader = "王五", groupName = "学习群", groupCode = 333L),
+        )
+        assertEquals(listOf("pdf", "docx"), PreviewFilter.filter(files, "ext:pdf|docx").map { it.fileId })
+        assertEquals(listOf("pdf", "docx"), PreviewFilter.filter(files, "ext:pdf｜docx").map { it.fileId })
+        assertEquals(listOf("pdf", "docx", "jpg"), PreviewFilter.filter(files, "type:文档|图片").map { it.fileId })
+        assertEquals(listOf("pdf", "docx"), PreviewFilter.filter(files, "name:期中|期末").map { it.fileId })
+        assertEquals(listOf("pdf"), PreviewFilter.filter(files, "name:期中|期末 ext:pdf").map { it.fileId })
+        assertEquals(listOf("pdf", "jpg"), PreviewFilter.filter(files, "期中|照片").map { it.fileId })
+        assertEquals(listOf("pdf", "docx"), PreviewFilter.filter(files, "-ext:jpg|none").map { it.fileId })
+        assertEquals(listOf("pdf", "none"), PreviewFilter.filter(files, "ext:pdf|无后缀").map { it.fileId })
+        // 通配符 * ?：整字段匹配（文本字段）
+        val wf = listOf(
+            rich("a", "第1课.pdf"), rich("b", "第10课.pdf"), rich("c", "数学答案.pdf"),
+            rich("d", "英语答案解析.docx"), rich("e", "README"),
+        )
+        assertEquals(listOf("a"), PreviewFilter.filter(wf, "name:*第?课*").map { it.fileId })
+        assertEquals(listOf("c", "d"), PreviewFilter.filter(wf, "name:*答案*").map { it.fileId })
+        assertEquals(listOf("c"), PreviewFilter.filter(wf, "name:*答案*.pdf").map { it.fileId })
+        assertEquals(listOf("a", "b", "e"), PreviewFilter.filter(wf, "-name:*答案*").map { it.fileId })
+        assertEquals(listOf("a", "b", "c", "e"), PreviewFilter.filter(wf, "ext:pdf|无后缀").map { it.fileId })
+        assertEquals(listOf("c"), PreviewFilter.filter(wf, "ext:p?f name:*答案*").map { it.fileId })
+        assertEquals(listOf("c", "d"), PreviewFilter.filter(wf, "*答案*").map { it.fileId })
+    }
 }

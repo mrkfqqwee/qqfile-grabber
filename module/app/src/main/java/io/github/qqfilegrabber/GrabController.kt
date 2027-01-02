@@ -23,6 +23,7 @@ import io.github.qqfilegrabber.core.GroupBatch
 import io.github.qqfilegrabber.core.GroupCategoryCsv
 import io.github.qqfilegrabber.core.GroupStat
 import io.github.qqfilegrabber.core.GroupStatsCsv
+import io.github.qqfilegrabber.core.GroupUploaderCsv
 import io.github.qqfilegrabber.core.GroupTarget
 import io.github.qqfilegrabber.core.HtmlReport
 import io.github.qqfilegrabber.core.HourStatsCsv
@@ -1084,6 +1085,24 @@ object GrabController {
             val rows = GroupCategoryCsv.rows(list)
             val path = sink.writeText("群聊类型交叉统计_$ts.csv", GroupCategoryCsv.build(list))
             if (path != null) GrabLog.i("群聊×分类交叉统计已导出：$path（${rows.size} 个群 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按群聊 × 上传者交叉统计 CSV（v1.7.16）：每个群里每位上传者的文件数、总大小、群内占比写到
+     * 保存根目录/群聊上传者交叉统计_时间.csv；没有命中或写盘失败返回 null。
+     */
+    fun exportGroupUploaderCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = GroupUploaderCsv.rows(list)
+            val path = sink.writeText("群聊上传者交叉统计_$ts.csv", GroupUploaderCsv.build(list))
+            if (path != null) GrabLog.i("群聊×上传者交叉统计已导出：$path（${rows.size} 行 / ${list.size} 个文件）")
             path
         }.getOrNull()
     }

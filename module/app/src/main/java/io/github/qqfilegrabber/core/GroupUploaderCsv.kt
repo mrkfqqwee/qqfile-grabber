@@ -1,0 +1,86 @@
+package io.github.qqfilegrabber.core
+
+import java.util.Locale
+
+/**
+ * 群聊 × 上传者交叉统计 CSV（v1.7.16）：
+ * 每个群里每位上传者各有多少文件、总大小，以及占该群文件数的比例（群内占比）。
+ * 空群名归「未知群名」（同群号先空后非空时用非空群名）；空上传者归「未知上传者」。
+ * 排序：群号升序；同群内文件数从多到少，同数量按上传者名字升序。
+ * 带 UTF-8 BOM，Excel 直接打开不乱码。
+ */
+object GroupUploaderCsv {
+    const val UNKNOWN_GROUP = "未知群名"
+    const val UNKNOWN_UPLOADER = "未知上传者"
+    const val HEADER = "群号,群名,上传者,文件数,总大小(字节),群内占比"
+
+    data class Row(
+        val groupCode: Long,
+        val groupName: String,
+        val uploader: String,
+        val count: Int,
+        val totalBytes: Long,
+        val percent: String,
+    )
+
+    private class Acc(
+        val groupCode: Long,
+        var groupName: String,
+        val uploader: String,
+        var count: Int = 0,
+        var totalBytes: Long = 0L,
+    )
+
+    fun rows(matches: List<MatchEntry>): List<Row> {
+        if (matches.isEmpty()) return emptyList()
+        val map = HashMap<Pair<Long, String>, Acc>()
+        val groupTotals = HashMap<Long, Int>()
+        for (m in matches) {
+            val code = m.groupCode
+            val uploader = m.uploader.trim().ifEmpty { UNKNOWN_UPLOADER }
+            val key = code to uploader
+            val a = map.getOrPut(key) {
+                val gn = m.groupName.trim().ifEmpty { UNKNOWN_GROUP }
+                Acc(code, gn, uploader)
+            }
+            if (a.groupName == UNKNOWN_GROUP) {
+                val n = m.groupName.trim()
+                if (n.isNotEmpty()) a.groupName = n
+            }
+            a.count++
+            a.totalBytes += m.size.coerceAtLeast(0L)
+            groupTotals[code] = (groupTotals[code] ?: 0) + 1
+        }
+        return map.values.map { a ->
+            val groupTotal = groupTotals[a.groupCode] ?: a.count
+            val pct = if (groupTotal > 0) a.count * 100.0 / groupTotal else 0.0
+            Row(
+                groupCode = a.groupCode,
+                groupName = a.groupName,
+                uploader = a.uploader,
+                count = a.count,
+                totalBytes = a.totalBytes,
+                percent = String.format(Locale.US, "%.1f%%", pct),
+            )
+        }.sortedWith(
+            compareBy<Row> { it.groupCode }
+                .thenByDescending { it.count }
+                .thenBy { it.uploader },
+        )
+    }
+
+    fun build(matches: List<MatchEntry>): String {
+        val sb = StringBuilder()
+        sb.append('\uFEFF')
+        sb.append(HEADER).append('\n')
+        for (r in rows(matches)) {
+            sb.append(r.groupCode).append(',')
+            sb.append(ManifestCsv.escape(r.groupName)).append(',')
+            sb.append(ManifestCsv.escape(r.uploader)).append(',')
+            sb.append(r.count).append(',')
+            sb.append(r.totalBytes).append(',')
+            sb.append(r.percent).append('\n')
+        }
+        return sb.toString()
+    }
+}

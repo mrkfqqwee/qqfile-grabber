@@ -107,6 +107,7 @@ object Formats {
      * - 按上传者+年份（v1.7.12）：<群名_群号>/<上传者>/<yyyy>（空上传者用「未知上传者」，上传时间缺失用「未知时间」）
      * - 按上传者+扩展名（v1.7.14）：<群名_群号>/<上传者>/<扩展名小写或 无后缀>（空上传者用「未知上传者」）
      * - 按扩展名+年月（v1.7.3）：<群名_群号>/<扩展名小写或 无后缀>/<yyyy-MM>（上传时间缺失用「未知时间」）
+     * - 按年月+扩展名（v1.7.16）：<群名_群号>/<yyyy-MM>/<扩展名小写或 无后缀>（上传时间缺失用「未知时间」）
      * - 不分目录：<群名_群号>
      * - 自定义目录（v1.3.4）：<群名_群号>/<按 [dirTemplate] 展开的各级目录>，空模板/展开为空时退回「按类型」
      */
@@ -167,6 +168,11 @@ object Formats {
             DirLayout.UPLOADER_EXT -> {
                 val ext = FileClassifier.extensionOf(effName).lowercase(Locale.ROOT).ifEmpty { "无后缀" }
                 "$group/${pathSegment(uploader.ifBlank { "未知上传者" }, "未知上传者")}/${pathSegment(ext, "无后缀")}"
+            }
+            // v1.7.16：按年月 + 扩展名两级目录（<yyyy-MM>/<扩展名小写或 无后缀>，上传时间缺失用「未知时间」）
+            DirLayout.MONTH_EXT -> {
+                val ext = FileClassifier.extensionOf(effName).lowercase(Locale.ROOT).ifEmpty { "无后缀" }
+                "$group/${monthOf(uploadTimeSec)}/${pathSegment(ext, "无后缀")}"
             }
             DirLayout.FLAT -> group
             DirLayout.TEMPLATE -> relativeDirTemplate(

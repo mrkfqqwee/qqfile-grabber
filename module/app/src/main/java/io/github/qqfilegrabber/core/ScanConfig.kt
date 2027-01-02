@@ -14,7 +14,8 @@ import java.util.TimeZone
  *   文件名的结尾（含扩展名部分，或去掉扩展名后的名字结尾）或扩展名命中任意一个就算通过
  * @param noExt 「空白后缀」：文件名没有扩展名（如 README、Makefile、报告）时也算通过
  * @param excludeExts 排除后缀：文件名后缀 / 去掉扩展名后的名字结尾 / 扩展名命中任意一个就直接排除（例：png, zip, _tmp）
- * @param keyword 自定义名称关键词：空格/逗号/顿号/分号分隔多个词，文件名包含任意一个就命中（忽略大小写，空 = 不限）
+ * @param keyword 自定义名称关键词：空格/逗号/顿号/分号分隔多个词，文件名包含任意一个就命中（忽略大小写，空 = 不限）；
+ *   v1.7.16 起支持用英文双引号 `"..."` 或中文双引号 `“...”` 把带空格/逗号的整段词包成一个词（如 `"期末 试卷"`），引号不参与匹配；对排除词等同样生效
  * @param excludeKeyword 排除词：同样支持多个词，文件名包含任意一个就被排除（空 = 不限）
  * @param pathKeyword 路径关键词：只保留所在文件夹路径包含这些词的文件（多个词命中任意一个即可；空/根目录不命中；空 = 不限）
  * @param uploaderKeyword 上传者关键词：只保留上传人名字包含这些词的文件（多个词命中任意一个即可；空 = 不限）
@@ -998,25 +999,54 @@ data class ScanConfig(
         fun isLatinLetter(c: Char): Boolean =
             c in 'A'..'Z' || c in 'a'..'z' || c in '\uFF21'..'\uFF3A' || c in '\uFF41'..'\uFF5A'
 
-        /** 把「数学, 答案 讲稿」这类输入拆成小写词列表：按空格/逗号/顿号/分号切分，去重。 */
-        fun splitTokens(raw: String?): List<String> {
-            if (raw.isNullOrBlank()) return emptyList()
-            return raw.lowercase(Locale.ROOT)
-                // v1.4.1 修复：全角空格 U+3000 也当分隔符（之前「ＡＢＣ　ＤＥＦ」整串被当成一个词）
-                .split(' ', '\t', '\n', '\r', ',', '，', '、', ';', '；', '\u3000')
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .distinct()
+        /** 关键词拆分时的分隔符（和 v1.7.15 及以前一致；全角空格 U+3000 也算）。 */
+        private fun isTokenSeparator(ch: Char): Boolean =
+            ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == ',' || ch == '，' ||
+                ch == '、' || ch == ';' || ch == '；' || ch == '\u3000'
+
+        /**
+         * v1.7.16：引号感知拆分——英文双引号 `"..."` / 中文双引号 `“...”`（以及全角 ＂...＂）里的
+         * 空格、逗号等不再当分隔符，整段（去掉外层引号）作为一个词；引号不写进词里。
+         * 引号未闭合时把后面的内容整个当一个词；空引号 `""` 不产生词。
+         */
+        private fun splitTokensInternal(raw: String, lower: Boolean): List<String> {
+            val src = if (lower) raw.lowercase(Locale.ROOT) else raw
+            val out = ArrayList<String>()
+            val cur = StringBuilder()
+            var quoteEnd: Char? = null
+            fun flush() {
+                val t = cur.toString().trim()
+                if (t.isNotEmpty()) out.add(t)
+                cur.setLength(0)
+            }
+            for (ch in src) {
+                val close = quoteEnd
+                if (close != null) {
+                    if (ch == close) quoteEnd = null else cur.append(ch)
+                } else {
+                    when {
+                        ch == '"' -> quoteEnd = '"'
+                        ch == '“' -> quoteEnd = '”'
+                        ch == '＂' -> quoteEnd = '＂'
+                        isTokenSeparator(ch) -> flush()
+                        else -> cur.append(ch)
+                    }
+                }
+            }
+            flush()
+            return out.distinct()
         }
 
-        /** v1.7.3：和 [splitTokens] 同样的分隔符/去空白/去重规则，但保留原大小写（关键词大小写敏感用）。 */
+        /** 把「数学, 答案 讲稿」这类输入拆成小写词列表：按空格/逗号/顿号/分号切分，去重；引号里的整段当一个词（v1.7.16）。 */
+        fun splitTokens(raw: String?): List<String> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return splitTokensInternal(raw, lower = true)
+        }
+
+        /** v1.7.3：和 [splitTokens] 同样的分隔符/去空白/去重/引号规则，但保留原大小写（关键词大小写敏感用）。 */
         fun splitTokensRaw(raw: String?): List<String> {
             if (raw.isNullOrBlank()) return emptyList()
-            return raw
-                .split(' ', '\t', '\n', '\r', ',', '，', '、', ';', '；', '\u3000')
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .distinct()
+            return splitTokensInternal(raw, lower = false)
         }
 
         /**

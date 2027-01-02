@@ -356,4 +356,33 @@ class GroupListFilterTest {
         assertTrue(GroupListFilter.orderForDisplay(emptyList(), "checked", favs).isEmpty())
     }
 
+// ---------- v1.7.16：群列表搜索字段前缀 code: / name: ----------
+
+    @Test
+    fun v1716_fieldPrefixes_codeAndNameOnlySearchTheirField() {
+        // code: / 群号: 只搜群号
+        assertEquals(listOf(1002L), codes(GroupListFilter.filter(items, "code:1002")))
+        assertEquals(listOf(1001L, 1002L, 1003L, 1004L), codes(GroupListFilter.filter(items, "群号:100"))) // 4 个群号都含 100
+        assertEquals(listOf(1003L), codes(GroupListFilter.filter(items, "群号：1003")))
+        assertEquals(listOf(1002L), codes(GroupListFilter.filter(items, "  CODE：1002  ")))
+        // name: / 群名: 只搜群名（显示名或原群名），不搜群号
+        assertEquals(listOf(1002L), codes(GroupListFilter.filter(items, "name:study")))
+        assertEquals(listOf(1001L), codes(GroupListFilter.filter(items, "name:Roblox")))
+        assertEquals(listOf(1004L), codes(GroupListFilter.filter(items, "群名:落尘")))
+        assertTrue(GroupListFilter.filter(items, "code:学习").isEmpty())
+        assertTrue(GroupListFilter.filter(items, "name:1002").isEmpty())
+        // 组合：多个词全部命中；- 前缀字段可排除；和只看星标等开关叠加
+        assertEquals(listOf(1001L, 1002L, 1004L), codes(GroupListFilter.filter(items, "name:群 -code:1003")))
+        assertEquals(listOf(1002L), codes(GroupListFilter.filter(items, "name:群 -code:1003", onlyStarred = true)))
+        assertEquals(listOf(1001L), codes(GroupListFilter.filter(items, "name:群 -code:1003 -name:分享", onlyChecked = true)))
+        // 认识的前缀但值为空：忽略；全部忽略时等价没搜
+        assertEquals(codes(items), codes(GroupListFilter.filter(items, "code:  name:")))
+        // 不认识的 xxx:yyy 仍按普通词走全字段匹配
+        val custom = listOf(
+            GroupFilterItem(1L, "foo:bar群", "", false, false),
+            GroupFilterItem(2L, "普通群", "foo:bar原群名", false, false),
+            GroupFilterItem(3L, "无关群", "Other", false, false),
+        )
+        assertEquals(listOf(1L, 2L), codes(GroupListFilter.filter(custom, "foo:bar")))
+    }
 }

@@ -13,10 +13,42 @@ data class GroupFilterItem(
 
 /**
  * 群列表过滤（v1.3.2）：在「搜索群名/群号」基础上支持「只看已勾选」「只看星标」；
- * v1.7.3 新增「只看未勾选」与排序方式（默认顺序 / 按群名 / 按群号）。
+ * v1.7.3 新增「只看未勾选」与排序方式（默认顺序 / 按群名 / 按群号）；
+ * v1.7.16 新增搜索字段前缀：`code:123` / `群号:123` 只搜群号，`name:学习` / `群名:学习` 只搜群名（显示名或原群名），
+ * 同样支持全角冒号、`-` 排除（如 `-code:1002`）和空格分隔多词全部命中；不认识的 xxx:yyy 仍按原词全字段匹配。
  * 纯逻辑：按搜索词（群显示名 / 原群名 / 群号包含，忽略大小写）和开关过滤，保持原顺序（除非显式 sort）。
  */
 object GroupListFilter {
+    private enum class SearchField { ANY, CODE, NAME }
+
+    private data class SearchTerm(val field: SearchField, val value: String)
+
+    private fun parseSearchTerm(raw: String): SearchTerm? {
+        val idx = raw.indexOfAny(charArrayOf(':', '：'))
+        if (idx <= 0) return SearchTerm(SearchField.ANY, raw)
+        val prefix = raw.substring(0, idx).trim().lowercase(Locale.ROOT)
+        val value = raw.substring(idx + 1).trim()
+        val field = when (prefix) {
+            "code", "群号" -> SearchField.CODE
+            "name", "群名" -> SearchField.NAME
+            else -> SearchField.ANY
+        }
+        if (field == SearchField.ANY) return SearchTerm(SearchField.ANY, raw)
+        // 认识的前缀但没写值（如只写 code:）：忽略这个词，避免误伤成「没有群」
+        if (value.isEmpty()) return null
+        return SearchTerm(field, value)
+    }
+
+    private fun hitTerm(g: GroupFilterItem, t: SearchTerm): Boolean = when (t.field) {
+        SearchField.CODE -> g.code.toString().contains(t.value, ignoreCase = true)
+        SearchField.NAME ->
+            g.display.contains(t.value, ignoreCase = true) || g.name.contains(t.value, ignoreCase = true)
+        SearchField.ANY ->
+            g.display.contains(t.value, ignoreCase = true) ||
+                g.name.contains(t.value, ignoreCase = true) ||
+                g.code.toString().contains(t.value, ignoreCase = true)
+    }
+
     fun filter(
         items: List<GroupFilterItem>,
         query: String,
@@ -29,12 +61,10 @@ object GroupListFilter {
         // v1.7.9 修复：没写 -排除词 时也按空格拆词、正向词全部命中（和搜索框提示一致）；
         // 含 - 的正向词必须全部命中，排除词任意命中即剔除；只写排除词时正向词为空视为全部命中。
         val rawTokens = q.split(' ', '\t', '\n', '\r', '\u3000').filter { it.isNotEmpty() }
-        val negatives = rawTokens.filter { it.startsWith("-") && it.length > 1 }.map { it.substring(1) }
+        val negatives = rawTokens.filter { it.startsWith("-") && it.length > 1 }
+            .mapNotNull { parseSearchTerm(it.substring(1)) }
         val positives = rawTokens.filter { !(it.startsWith("-") && it.length > 1) }
-        fun hit(g: GroupFilterItem, token: String): Boolean =
-            g.display.contains(token, ignoreCase = true) ||
-                g.name.contains(token, ignoreCase = true) ||
-                g.code.toString().contains(token, ignoreCase = true)
+            .mapNotNull { parseSearchTerm(it) }
         return items.filter { g ->
             if (onlyChecked && !g.checked) {
                 false
@@ -43,7 +73,7 @@ object GroupListFilter {
             } else if (onlyStarred && !g.starred) {
                 false
             } else {
-                positives.all { hit(g, it) } && negatives.none { hit(g, it) }
+                positives.all { hitTerm(g, it) } && negatives.none { hitTerm(g, it) }
             }
         }
     }

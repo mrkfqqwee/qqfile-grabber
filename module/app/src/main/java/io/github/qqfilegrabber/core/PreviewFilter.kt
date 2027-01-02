@@ -3,63 +3,327 @@ package io.github.qqfilegrabber.core
 import java.util.Locale
 
 /**
- * 命中预览关键词筛选（v1.4.9；v1.7.5 新增排除词；v1.7.14 新增字段前缀）：
+ * 命中预览关键词筛选（v1.4.9；v1.7.5 新增排除词；v1.7.14 新增字段前缀；v1.7.16 新增高级条件）：
  * 在「只看未下载」之后继续按关键词过滤预览列表；空关键词原样返回（不复制列表）。
- * 多个关键词用空白分隔：
- * - 普通词（如 `pdf 张三`）：要求全部命中；每个词在「文件名 / 所在文件夹 / 上传者 / 群名 / 群号」任一处包含即可（忽略大小写）。
- * - 排除词（以 - 开头，如 `pdf -答案`）：只要任意字段包含该词就剔除；单独写 `-` 忽略。
- * - 字段前缀（v1.7.14，英文或中文前缀都可以，也支持全角冒号 `：`）：
- *   `name:讲义` / `文件名:讲义` 只搜文件名包含；`ext:pdf` / `后缀:pdf` 只匹配扩展名（精确，忽略大小写，可写 `ext:无后缀` 找没后缀的）；
- *   `path:资料` / `文件夹:资料` 只搜所在文件夹路径；`up:张三` / `上传者:张三` 只搜上传者；
- *   `group:学习` / `群:学习` / `群聊:学习` 只搜群名或群号。
- *   字段前缀同样可用 `-` 排除，如 `-ext:pdf`（排除 pdf）、`pdf -up:张三`（只要 pdf 且上传者不含张三）。
- * 正向词和排除词可以同时使用，也可以只用排除词（如 `-答案` = 只要不含答案的）；无法识别的 `xxx:yyy` 仍按普通词走全字段匹配。
+ * 多个关键词用空白分隔（正向词全部命中、`-` 开头的排除词任意命中即剔除；单独写 `-` 忽略）：
+ * - 普通词（如 `pdf 张三`）：在「文件名 / 所在文件夹 / 上传者 / 群名 / 群号」任一处包含即可（忽略大小写）。
+ * - 字段前缀（英文或中文前缀都可以，也支持全角冒号 `：`）：
+ *   `name:讲义` / `文件名:` 只搜文件名；`ext:pdf` / `后缀:` 精确匹配扩展名（可写 `ext:无后缀` / `none` / `空`）；
+ *   `path:资料` / `文件夹:` / `目录:` 只搜所在文件夹路径；`up:张三` / `上传者:` 只搜上传者；
+ *   `group:学习` / `群:` / `群名:` / `群聊:` 只搜群名或群号；
+ *   v1.7.16：`type:文档` / `类型:` / `分类:` 按大类筛（支持中英文/别名，如 文档 doc 图片 image 视频 video 音频 audio 压缩包 archive 安装包 apk 其他 other）；
+ *   `size:>=10mb` / `大小:` 按文件大小比较（支持 > >= < <= =、区间 `1mb-10mb` / `1mb..10mb` / `1mb~10mb`，单位 B/KB/MB/GB/TB 不区分大小写，无单位按字节）；
+ *   `dl:>=100` / `下载:` / `下载次数:` 按下载次数比较（同样支持比较符和区间，如 `dl:10-100`、`dl:<5`、`dl:0`）；
+ *   `time:7d` / `日期:` / `时间:` / `上传时间:` 按上传时间筛：`7d` / `24h` = 最近 N 天/小时，`unknown` = 时间未知，
+ *     `>2026-01-01` / `>=` / `<` / `<=` / `=2026-01-01`（整天）或区间 `2026-01-01..2026-12-31`（含起止当天）；
+ *   `re:^第\\d+课` / `正则:` 文件名正则（忽略大小写；语法不对按忽略这个词处理，不会把列表清空）。
+ * - v1.7.16：同一个词里可以用 `|`（也支持全角 `｜`）写「或」条件：`ext:pdf|docx`、`type:文档|图片`、`name:期中|期末`、
+ *   普通词 `答案|解析` 任一命中即可（`re:` 的值不按 `|` 拆，保留正则自己的或语义）；
+ *   文本字段支持通配符 `*` / `?`（整字段匹配，如 `name:第?课`、`name:*答案*`），不带通配符仍是包含匹配。
+ * - 所有字段前缀都可用 `-` 排除，如 `-ext:pdf`、`pdf -up:张三`、`-size:<1mb`、`-re:备份`。
+ * - 无法识别的 `xxx:yyy` 仍按普通词走全字段匹配。
  */
 object PreviewFilter {
-    private enum class Field { ANY, NAME, EXT, PATH, UPLOADER, GROUP }
+    private enum class Field { ANY, NAME, EXT, PATH, UPLOADER, GROUP, TYPE, SIZE, DOWNLOADS, TIME, REGEX }
 
-    private data class Term(val text: String, val field: Field)
+    private data class NumCmp(
+        val min: Long? = null,
+        val max: Long? = null,
+        val minExclusive: Boolean = false,
+        val maxExclusive: Boolean = false,
+    ) {
+        fun test(v: Long): Boolean {
+            if (min != null) {
+                if (minExclusive) { if (v <= min) return false } else if (v < min) return false
+            }
+            if (max != null) {
+                if (maxExclusive) { if (v >= max) return false } else if (v > max) return false
+            }
+            return true
+        }
+    }
+
+    private sealed class TimeCond {
+        data class Within(val seconds: Long) : TimeCond()
+        object Unknown : TimeCond()
+        data class Ge(val sec: Long) : TimeCond()
+        data class Gt(val sec: Long) : TimeCond()
+        data class Le(val sec: Long) : TimeCond()
+        data class Lt(val sec: Long) : TimeCond()
+        data class EqDay(val start: Long, val end: Long) : TimeCond()
+        data class Between(val start: Long, val end: Long) : TimeCond()
+
+        fun test(t: Long, nowSec: Long): Boolean = when (this) {
+            Unknown -> t <= 0L
+            is Within -> {
+                if (t <= 0L) {
+                    false
+                } else {
+                    val cutoff = if (seconds > nowSec) Long.MIN_VALUE else nowSec - seconds
+                    t >= cutoff
+                }
+            }
+            is Ge -> t > 0L && t >= sec
+            is Gt -> t > 0L && t > sec
+            is Le -> t > 0L && t <= sec
+            is Lt -> t > 0L && t < sec
+            is EqDay -> t > 0L && t in start..end
+            is Between -> t > 0L && t in start..end
+        }
+    }
+
+    private sealed class Rule {
+        data class Text(val field: Field, val alts: List<String>) : Rule()
+        data class Number(val field: Field, val cmp: NumCmp) : Rule()
+        data class Time(val cond: TimeCond) : Rule()
+        data class Pattern(val regex: Regex) : Rule()
+    }
+
+    private data class Term(val rule: Rule)
+
+    private val NO_EXT_ALIASES = setOf("无后缀", "none", "空", "空后缀", "无扩展名", "(空)", "（空）")
+
+    private fun textAlts(raw: String): List<String> =
+        raw.split('|', '｜').map { it.trim() }.filter { it.isNotEmpty() }
+            .map { it.lowercase(Locale.ROOT) }.distinct()
+
+    private fun typeKeyOf(raw: String): String? {
+        val t = raw.trim().lowercase(Locale.ROOT)
+        if (t.isEmpty()) return null
+        FileCategory.byKey(t)?.let { return it.key }
+        return when (t) {
+            "document", "documents", "文稿" -> FileCategory.DOC.key
+            "image", "images", "img", "picture", "photo", "照片", "图像" -> FileCategory.IMAGE.key
+            "video", "videos", "movie", "影片" -> FileCategory.VIDEO.key
+            "audio", "music", "sound", "音乐" -> FileCategory.AUDIO.key
+            "archive", "archives", "zip", "压缩" -> FileCategory.ARCHIVE.key
+            "apk", "app", "installer", "应用", "安装文件" -> FileCategory.APK.key
+            "others", "其它" -> FileCategory.OTHER.key
+            else -> null
+        }
+    }
+
+    private fun typeAlts(raw: String): List<String> =
+        raw.split('|', '｜').map { typeKeyOf(it) }.filterNotNull().distinct()
+
+    private fun parseSizeBytes(raw: String): Long? {
+        val s = raw.trim().lowercase(Locale.ROOT).replace(" ", "").replace(",", "").replace("，", "")
+        val m = Regex("^(\\d+(?:\\.\\d+)?)(b|byte|bytes|字节|k|kb|kib|千字节|m|mb|mib|兆|g|gb|gib|吉|t|tb|tib|太)?$")
+            .matchEntire(s) ?: return null
+        val num = m.groupValues[1].toDoubleOrNull() ?: return null
+        if (num.isNaN() || num.isInfinite()) return null
+        val factor = when (m.groupValues[2]) {
+            "", "b", "byte", "bytes", "字节" -> 1.0
+            "k", "kb", "kib", "千字节" -> 1024.0
+            "m", "mb", "mib", "兆" -> 1024.0 * 1024.0
+            "g", "gb", "gib", "吉" -> 1024.0 * 1024.0 * 1024.0
+            "t", "tb", "tib", "太" -> 1024.0 * 1024.0 * 1024.0 * 1024.0
+            else -> return null
+        }
+        val v = num * factor
+        if (v >= Long.MAX_VALUE.toDouble()) return Long.MAX_VALUE
+        return v.toLong()
+    }
+
+    private fun parseDl(raw: String): Long? {
+        val s = raw.trim().replace(",", "").replace("，", "")
+        if (s.isEmpty() || s.any { it !in '0'..'9' }) return null
+        return s.toLongOrNull()
+    }
+
+    private fun parseNumCmp(raw: String, isSize: Boolean): NumCmp? {
+        val s = raw.trim().lowercase(Locale.ROOT)
+        if (s.isEmpty()) return null
+        fun parseVal(x: String): Long? = if (isSize) parseSizeBytes(x) else parseDl(x)
+        val hasCmp = s.startsWith(">") || s.startsWith("<") || s.startsWith("=")
+        if (!hasCmp) {
+            val sep = when {
+                s.contains("..") -> ".."
+                s.contains("~") -> "~"
+                s.contains("～") -> "～"
+                s.contains("-") -> "-"
+                else -> null
+            }
+            if (sep != null) {
+                val parts = s.split(sep)
+                if (parts.size != 2) return null
+                val a = parseVal(parts[0]) ?: return null
+                val b = parseVal(parts[1]) ?: return null
+                if (a > b) return null
+                return NumCmp(min = a, max = b)
+            }
+        }
+        val m = Regex("^(>=|<=|==|>|<|=)?\\s*(.+)$").matchEntire(s) ?: return null
+        val op = m.groupValues[1].ifEmpty { "=" }
+        val n = parseVal(m.groupValues[2]) ?: return null
+        return when (op) {
+            ">" -> NumCmp(min = n, minExclusive = true)
+            ">=" -> NumCmp(min = n)
+            "<" -> NumCmp(max = n, maxExclusive = true)
+            "<=" -> NumCmp(max = n)
+            else -> NumCmp(min = n, max = n)
+        }
+    }
+
+    private fun parseTimeCond(raw: String): TimeCond? {
+        val s = raw.trim().lowercase(Locale.ROOT).replace(" ", "")
+        if (s.isEmpty()) return null
+        if (s == "unknown" || s == "未知" || s == "未知时间" || s == "无时间") return TimeCond.Unknown
+        val rel = Regex("^(\\d+)(d|天|日|h|小时|时)$").matchEntire(s)
+        if (rel != null) {
+            val n = rel.groupValues[1].toLongOrNull() ?: return null
+            val unit = when (rel.groupValues[2]) {
+                "h", "小时", "时" -> 3600L
+                else -> 86400L
+            }
+            val sec = if (n > Long.MAX_VALUE / unit) Long.MAX_VALUE else n * unit
+            return TimeCond.Within(sec)
+        }
+        val sep = when {
+            s.contains("..") -> ".."
+            s.contains("~") -> "~"
+            s.contains("～") -> "～"
+            else -> null
+        }
+        if (sep != null) {
+            val parts = s.split(sep)
+            if (parts.size != 2) return null
+            val start = Formats.dateStartSec(parts[0]) ?: return null
+            val end = Formats.dateEndSec(parts[1]) ?: return null
+            if (start > end) return null
+            return TimeCond.Between(start, end)
+        }
+        val m = Regex("^(>=|<=|==|>|<|=)?\\s*(.+)$").matchEntire(s) ?: return null
+        val op = m.groupValues[1].ifEmpty { "=" }
+        val date = m.groupValues[2].trim()
+        val start = Formats.dateStartSec(date) ?: return null
+        val end = Formats.dateEndSec(date) ?: return null
+        return when (op) {
+            ">" -> TimeCond.Gt(end)
+            ">=" -> TimeCond.Ge(start)
+            "<" -> TimeCond.Lt(start)
+            "<=" -> TimeCond.Le(end)
+            else -> TimeCond.EqDay(start, end)
+        }
+    }
 
     private fun parseTerm(raw: String): Term? {
         val idx = raw.indexOfAny(charArrayOf(':', '：'))
-        if (idx <= 0) return Term(raw, Field.ANY)
-        val prefix = raw.substring(0, idx).trim()
+        if (idx <= 0) {
+            val alts = textAlts(raw)
+            return if (alts.isEmpty()) null else Term(Rule.Text(Field.ANY, alts))
+        }
+        val prefix = raw.substring(0, idx).trim().lowercase(Locale.ROOT)
         val value = raw.substring(idx + 1).trim()
         val field = when (prefix) {
             "name", "文件名" -> Field.NAME
             "ext", "后缀" -> Field.EXT
-            "path", "文件夹" -> Field.PATH
-            "up", "uploader", "上传者" -> Field.UPLOADER
+            "path", "dir", "文件夹", "目录" -> Field.PATH
+            "up", "uploader", "上传者", "上传" -> Field.UPLOADER
             "group", "群", "群名", "群聊" -> Field.GROUP
+            "type", "类型", "分类" -> Field.TYPE
+            "size", "大小" -> Field.SIZE
+            "dl", "download", "downloads", "下载", "下载次数" -> Field.DOWNLOADS
+            "time", "date", "日期", "时间", "上传时间" -> Field.TIME
+            "re", "regex", "正则" -> Field.REGEX
             else -> Field.ANY
         }
-        if (field == Field.ANY) return Term(raw, Field.ANY)
+        if (field == Field.ANY) {
+            // 不认识的 xxx:yyy 仍按普通词走全字段匹配（v1.7.14 行为）；同样支持 | 或条件
+            val alts = textAlts(raw)
+            return if (alts.isEmpty()) null else Term(Rule.Text(Field.ANY, alts))
+        }
         // 认识的前缀但值是空的（如只写了 `ext:`）：忽略这个词，避免误伤成「全不命中」
         if (value.isEmpty()) return null
-        // v1.7.15：ext: 的值只有前导点（如 ext:. / ext:...）也按空值忽略，避免被当成「无后缀」误匹配
-        if (field == Field.EXT && value.trimStart('.').isEmpty()) return null
-        return Term(value, field)
-    }
-
-    private fun hit(m: MatchEntry, hay: String, t: Term): Boolean = when (t.field) {
-        Field.ANY -> hay.contains(t.text)
-        Field.NAME -> m.name.lowercase(Locale.ROOT).contains(t.text)
-        Field.EXT -> {
-            val ext = FileClassifier.extensionOf(m.name).lowercase(Locale.ROOT)
-            // v1.7.15 修复：ext: 的值只有点（如 ext:. / ext:...）时按空值忽略，不能当成「无后缀」把无后缀文件全匹配出来
-            val want = t.text.trimStart('.')
-            if (want.isEmpty()) false
-            else if (want == "无后缀" || want == "none" || want == "空") ext.isEmpty()
-            else ext == want
+        return when (field) {
+            Field.EXT -> {
+                val alts = ArrayList<String>()
+                for (part in value.split('|', '｜')) {
+                    val w = part.trim().trimStart('.').lowercase(Locale.ROOT)
+                    // v1.7.15：ext: 的值只有前导点（ext:. / ext:...）按空值忽略；| 分支里只有点的分支也丢掉
+                    if (w.isEmpty()) continue
+                    alts.add(w)
+                }
+                if (alts.isEmpty()) null else Term(Rule.Text(Field.EXT, alts.distinct()))
+            }
+            Field.TYPE -> {
+                val alts = typeAlts(value)
+                if (alts.isEmpty()) null else Term(Rule.Text(Field.TYPE, alts))
+            }
+            Field.NAME, Field.PATH, Field.UPLOADER, Field.GROUP -> {
+                val alts = textAlts(value)
+                if (alts.isEmpty()) null else Term(Rule.Text(field, alts))
+            }
+            Field.SIZE -> parseNumCmp(value, isSize = true)?.let { Term(Rule.Number(Field.SIZE, it)) }
+            Field.DOWNLOADS -> parseNumCmp(value, isSize = false)?.let { Term(Rule.Number(Field.DOWNLOADS, it)) }
+            Field.TIME -> parseTimeCond(value)?.let { Term(Rule.Time(it)) }
+            Field.REGEX -> {
+                val re = runCatching { Regex(value, RegexOption.IGNORE_CASE) }.getOrNull()
+                if (re == null) null else Term(Rule.Pattern(re))
+            }
+            else -> null
         }
-        Field.PATH -> m.folderPath.lowercase(Locale.ROOT).contains(t.text)
-        Field.UPLOADER -> m.uploader.lowercase(Locale.ROOT).contains(t.text)
-        Field.GROUP -> m.groupName.lowercase(Locale.ROOT).contains(t.text) ||
-            m.groupCode.toString().contains(t.text)
     }
 
-    fun filter(matches: List<MatchEntry>, query: String?): List<MatchEntry> {
-        val tokens = (query ?: "").trim().lowercase(Locale.ROOT)
+    private fun matchText(valueLower: String, alt: String): Boolean =
+        if (Wildcard.hasWildcard(alt)) Wildcard.matches(valueLower, alt) else valueLower.contains(alt)
+
+    private fun hit(m: MatchEntry, rule: Rule, nowSec: Long): Boolean = when (rule) {
+        is Rule.Pattern -> rule.regex.containsMatchIn(m.name)
+        is Rule.Number -> {
+            val v = if (rule.field == Field.SIZE) m.size else m.downloadTimes.toLong()
+            rule.cmp.test(v)
+        }
+        is Rule.Time -> rule.cond.test(m.uploadTimeSec, nowSec)
+        is Rule.Text -> when (rule.field) {
+            Field.ANY -> {
+                val fields = listOf(
+                    m.name.lowercase(Locale.ROOT),
+                    m.folderPath.lowercase(Locale.ROOT),
+                    m.uploader.lowercase(Locale.ROOT),
+                    m.groupName.lowercase(Locale.ROOT),
+                    m.groupCode.toString(),
+                )
+                rule.alts.any { alt -> fields.any { matchText(it, alt) } }
+            }
+            Field.NAME -> {
+                val n = m.name.lowercase(Locale.ROOT)
+                rule.alts.any { matchText(n, it) }
+            }
+            Field.EXT -> {
+                val ext = FileClassifier.extensionOf(m.name).lowercase(Locale.ROOT)
+                rule.alts.any { want ->
+                    when {
+                        want in NO_EXT_ALIASES -> ext.isEmpty()
+                        Wildcard.hasWildcard(want) -> Wildcard.matches(ext, want)
+                        else -> ext == want
+                    }
+                }
+            }
+            Field.PATH -> {
+                val p = m.folderPath.lowercase(Locale.ROOT)
+                rule.alts.any { matchText(p, it) }
+            }
+            Field.UPLOADER -> {
+                val u = m.uploader.lowercase(Locale.ROOT)
+                rule.alts.any { matchText(u, it) }
+            }
+            Field.GROUP -> {
+                val gn = m.groupName.lowercase(Locale.ROOT)
+                val code = m.groupCode.toString()
+                rule.alts.any { matchText(gn, it) || matchText(code, it) }
+            }
+            Field.TYPE -> rule.alts.any { it == m.category.key }
+            else -> false
+        }
+    }
+
+    fun filter(
+        matches: List<MatchEntry>,
+        query: String?,
+        nowSec: Long = System.currentTimeMillis() / 1000L,
+    ): List<MatchEntry> {
+        val tokens = (query ?: "").trim()
             .split(' ', '\t', '\n', '\r', '\u3000')
             .map { it.trim() }
             .filter { it.isNotEmpty() }
@@ -76,14 +340,7 @@ object PreviewFilter {
         if (positive.isEmpty() && negative.isEmpty()) return matches
         if (matches.isEmpty()) return matches
         return matches.filter { m ->
-            val hay = buildString {
-                append(m.name).append('\n')
-                append(m.folderPath).append('\n')
-                append(m.uploader).append('\n')
-                append(m.groupName).append('\n')
-                append(m.groupCode)
-            }.lowercase(Locale.ROOT)
-            positive.all { hit(m, hay, it) } && negative.none { hit(m, hay, it) }
+            positive.all { hit(m, it.rule, nowSec) } && negative.none { hit(m, it.rule, nowSec) }
         }
     }
 }

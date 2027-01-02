@@ -1896,4 +1896,36 @@ class ScanConfigTest {
         assertEquals(d, d.copy())
     }
 
+// ---------- v1.7.16：关键词 / 排除词支持引号短语 ----------
+
+    @Test
+    fun v1716_quotedPhrases_preserveSpacesAndMatchAsOneTerm() {
+        // 英文双引号、中文双引号、全角空格/逗号：引号内整段算一个词，外层引号不参与匹配
+        assertEquals(listOf("期末 试卷", "数学"), ScanConfig.splitTokens("\"期末 试卷\" 数学"))
+        assertEquals(listOf("期末 试卷", "数学"), ScanConfig.splitTokens("“期末 试卷”，数学"))
+        assertEquals(listOf("Final Exam", "Math"), ScanConfig.splitTokensRaw("\"Final Exam\" Math"))
+        assertEquals(listOf("a\u3000b"), ScanConfig.splitTokens("\"a\u3000b\""))
+        assertEquals(listOf("a,b"), ScanConfig.splitTokens("\"a,b\""))
+        // 未闭合引号：后面整段当一个词；空引号不产生词
+        assertEquals(listOf("期末 试卷"), ScanConfig.splitTokens("\"期末 试卷"))
+        assertEquals(listOf("数学"), ScanConfig.splitTokens("\"\" 数学"))
+        // 自定义名称：短语必须连着出现（空格也算），不能把词拆开单独命中
+        val c = ScanConfig(types = emptySet(), keyword = "\"期末 试卷\"")
+        assertTrue(c.matches(entry("2026 期末 试卷.pdf"), now))
+        assertFalse(c.matches(entry("期末复习.pdf"), now))
+        assertFalse(c.matches(entry("试卷.pdf"), now))
+        assertFalse(c.matches(entry("期末 复习 试卷.pdf"), now))
+        // 全部命中：引号短语算一个词，和普通词一起要都命中
+        val all = ScanConfig(types = emptySet(), keyword = "\"期末 试卷\" 数学", keywordAll = true)
+        assertTrue(all.matches(entry("数学 期末 试卷.pdf"), now))
+        assertFalse(all.matches(entry("语文 期末 试卷.pdf"), now))
+        // 排除词也支持引号短语
+        val ex = ScanConfig(types = emptySet(), excludeKeyword = "“期末 试卷”")
+        assertFalse(ex.matches(entry("数学 期末 试卷.pdf"), now))
+        assertTrue(ex.matches(entry("数学 期末复习.pdf"), now))
+        // 最少命中词数：引号短语只算一个词
+        val min2 = ScanConfig(types = emptySet(), keyword = "\"期末 试卷\" 答案", keywordMinHits = 2)
+        assertTrue(min2.matches(entry("期末 试卷 答案.pdf"), now))
+        assertFalse(min2.matches(entry("期末 试卷.pdf"), now))
+    }
 }

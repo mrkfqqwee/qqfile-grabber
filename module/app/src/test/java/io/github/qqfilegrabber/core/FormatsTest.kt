@@ -599,7 +599,7 @@ class FormatsTest {
         assertTrue(DirLayout.KEYS.contains("weekday"))
         assertEquals(DirLayout.WEEKDAY, DirLayout.fromKey("weekday"))
         assertEquals("按上传星期", DirLayout.labelOf("weekday"))
-        assertEquals(19, DirLayout.KEYS.size) // v1.7.5 新增按类型+扩展名
+        assertEquals(20, DirLayout.KEYS.size) // v1.7.5 新增按类型+扩展名
         // 1700000000 = 北京时间 2023-11-15 14:13:20，周三
         assertEquals("周三", Formats.weekdayOf(1700000000L))
         assertEquals(
@@ -656,7 +656,7 @@ class FormatsTest {
     @Test
     fun v173_dirLayout_extMonth_withNfkcAndUnknownTime() {
         assertTrue(DirLayout.KEYS.contains("ext_month"))
-        assertEquals(19, DirLayout.KEYS.size)
+        assertEquals(20, DirLayout.KEYS.size)
         assertEquals(DirLayout.EXT_MONTH, DirLayout.fromKey("ext_month"))
         assertEquals("按扩展名+年月", DirLayout.labelOf("ext_month"))
         val t = 1700000000L
@@ -739,7 +739,7 @@ class FormatsTest {
         assertTrue(DirLayout.KEYS.contains("type_ext"))
         assertEquals(DirLayout.TYPE_EXT, DirLayout.fromKey("type_ext"))
         assertEquals("按类型+扩展名", DirLayout.labelOf("type_ext"))
-        assertEquals(19, DirLayout.KEYS.size)
+        assertEquals(20, DirLayout.KEYS.size)
         fun epoch(y: Int, m: Int, d: Int) =
             java.time.LocalDateTime.of(y, m, d, 10, 0).toEpochSecond(java.time.ZoneOffset.ofHours(8))
         // 四个季度 + 季度边界（3 月 31 日仍是 Q1，4 月 1 日进入 Q2）
@@ -905,7 +905,7 @@ class FormatsTest {
         assertTrue(DirLayout.KEYS.contains("uploader_year"))
         assertEquals(DirLayout.UPLOADER_YEAR, DirLayout.fromKey("uploader_year"))
         assertEquals("按上传者+年份", DirLayout.labelOf("uploader_year"))
-        assertEquals(19, DirLayout.KEYS.size)
+        assertEquals(20, DirLayout.KEYS.size)
         val t = java.time.LocalDateTime.of(2023, 11, 15, 6, 13).toEpochSecond(java.time.ZoneOffset.ofHours(8))
         assertEquals(
             "学习群_123456/张三/2023",
@@ -960,7 +960,7 @@ class FormatsTest {
         assertEquals(DirLayout.UPLOADER_EXT, DirLayout.fromKey("uploader_ext"))
         assertEquals(DirLayout.UPLOADER_EXT, DirLayout.fromKey(" uploader_ext "))
         assertEquals("按上传者+扩展名", DirLayout.labelOf("uploader_ext"))
-        assertEquals(19, DirLayout.KEYS.size)
+        assertEquals(20, DirLayout.KEYS.size)
         val t = java.time.LocalDateTime.of(2023, 11, 15, 6, 13).toEpochSecond(java.time.ZoneOffset.ofHours(8))
         assertEquals(
             "学习群_123456/张三/pdf",
@@ -980,7 +980,7 @@ class FormatsTest {
             "学习群_123456/张三/无后缀",
             Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.UPLOADER_EXT, "张三", t, "  "),
         )
-        assertEquals(19, DirLayout.values().size)
+        assertEquals(20, DirLayout.values().size)
     }
 
     @Test
@@ -1006,4 +1006,34 @@ class FormatsTest {
         assertEquals("{序号5}_讲义.pdf", Formats.fileNameFromTemplate("{序号5}_{原名}", "讲义.pdf", index = 2))
     }
 
+// ---------- v1.7.16：目录结构「按年月+扩展名」 ----------
+
+    @Test
+    fun v1716_dirLayout_monthExt() {
+        assertTrue(DirLayout.KEYS.contains("month_ext"))
+        assertEquals(DirLayout.MONTH_EXT, DirLayout.fromKey("month_ext"))
+        assertEquals(DirLayout.MONTH_EXT, DirLayout.fromKey(" month_ext "))
+        assertEquals("按年月+扩展名", DirLayout.labelOf("month_ext"))
+        assertEquals(20, DirLayout.KEYS.size)
+        val t = java.time.LocalDateTime.of(2023, 11, 15, 6, 13).toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        assertEquals(
+            "学习群_123456/2023-11/pdf",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.MONTH_EXT, "张三", t, "讲义.PDF"),
+        )
+        // 无后缀放「无后缀」；时间缺失放「未知时间」
+        assertEquals(
+            "学习群_123456/2023-11/无后缀",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.MONTH_EXT, "", t, "README"),
+        )
+        assertEquals(
+            "学习群_123456/未知时间/txt",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.MONTH_EXT, "", 0L, "a.txt"),
+        )
+        // 非法字符替换；全角扩展名 NFKC 归一后小写
+        assertEquals(
+            "学习_群_123456/2023-11/pdf",
+            Formats.relativeDir("学习/群", 123456, FileCategory.VIDEO, DirLayout.MONTH_EXT, "", t, "讲义．ＰＤＦ", nfkc = true),
+        )
+        assertEquals(20, DirLayout.values().size)
+    }
 }
