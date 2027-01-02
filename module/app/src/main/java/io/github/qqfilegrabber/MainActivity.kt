@@ -43,6 +43,7 @@ import io.github.qqfilegrabber.core.FilterCodec
 import io.github.qqfilegrabber.core.FilterDraft
 import io.github.qqfilegrabber.core.FilterPreset
 import io.github.qqfilegrabber.core.FilterPresets
+import io.github.qqfilegrabber.core.FileNameTemplateFavorites
 import io.github.qqfilegrabber.core.Formats
 import io.github.qqfilegrabber.core.GroupFilterItem
 import io.github.qqfilegrabber.core.GroupInput
@@ -55,6 +56,7 @@ import io.github.qqfilegrabber.core.JobRecord
 import io.github.qqfilegrabber.core.KeywordFavorites
 import io.github.qqfilegrabber.core.NameMatchMode
 import io.github.qqfilegrabber.core.PathFavorites
+import io.github.qqfilegrabber.core.PruneFavorites
 import io.github.qqfilegrabber.core.QuickFilters
 import io.github.qqfilegrabber.core.SortMode
 import io.github.qqfilegrabber.core.UploaderFavorites
@@ -197,6 +199,17 @@ class MainActivity : Activity() {
     private var favExcludeUploaders: MutableList<String> = ArrayList()
     private lateinit var excludePathFavRow: LinearLayout
     private var favExcludePaths: MutableList<String> = ArrayList()
+    // ---- v1.4.8 新增控件 ----
+    private lateinit var etNameRegex: EditText
+    private lateinit var cbKeywordBaseNameOnly: CheckBox
+    private lateinit var etUploadHourStart: EditText
+    private lateinit var etUploadHourEnd: EditText
+    private lateinit var etMinFolderDepth: EditText
+    private lateinit var etMaxFolderDepth: EditText
+    private lateinit var pruneFavRow: LinearLayout
+    private var favPrunes: MutableList<String> = ArrayList()
+    private lateinit var fileNameTemplateFavRow: LinearLayout
+    private var favFileNameTemplates: MutableList<String> = ArrayList()
     private var keywordMode: String = NameMatchMode.CONTAINS.key
     private val keywordModeButtons = LinkedHashMap<String, Button>()
     private var dedupeKeep: String = DedupeKeep.FIRST.key
@@ -532,6 +545,14 @@ class MainActivity : Activity() {
         // ---- 3. 自定义名称 / 过滤条件 ----
         val c3 = card(root, "3. 自定义名称（搜索关键词）/ 过滤条件（都可留空）")
         etKeyword = edit(c3, "自定义名称：文件名包含这些词就命中（空格或逗号隔开多个，命中任意一个即可，不分大小写）", InputType.TYPE_CLASS_TEXT)
+        // v1.4.8：关键词/排除词只匹配文件名主体（去掉扩展名再搜）
+        cbKeywordBaseNameOnly = CheckBox(this).apply {
+            text = "关键词/排除词只匹配文件名主体（去掉扩展名再搜，如搜 pdf 不会把所有 pdf 文件的扩展名都算命中）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbKeywordBaseNameOnly)
         // 关键词规则开关（v1.1.0）：通配符 * / ?；全部命中（AND）
         val rowKwRules = row(c3)
         cbWildcard = CheckBox(this).apply {
@@ -585,6 +606,8 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c3.addView(cbNfkc)
+        // v1.4.8：文件名正则（进阶可选，对完整文件名忽略大小写匹配；不合法会被拦下）
+        etNameRegex = edit(c3, "文件名正则（可选，对完整文件名忽略大小写匹配，如 ^第[0-9]+课.*\\.pdf$；空 = 不用）", InputType.TYPE_CLASS_TEXT)
         // 常用关键词：和搜索关键词同一个板块；点一下填进上面的搜索框，长按删除
         c3.addView(TextView(this).apply {
             text = "常用关键词（点一下直接填进上面的搜索框；长按某个词删除）"
@@ -802,6 +825,16 @@ class MainActivity : Activity() {
         val rowDateRange = row(c3)
         etAfterDate = edit(rowDateRange, "开始日期 YYYY-MM-DD（含当天，空 = 不限）", InputType.TYPE_CLASS_TEXT, weight = 1f)
         etBeforeDate = edit(rowDateRange, "结束日期 YYYY-MM-DD（含当天，空 = 不限）", InputType.TYPE_CLASS_TEXT, weight = 1f)
+        // v1.4.8：上传时段（按北京时间 0~23 点，可只填一边，开始 > 结束表示跨夜）
+        val rowUploadHour = row(c3)
+        etUploadHourStart = edit(rowUploadHour, "上传时段：从几点（0~23，北京时间，空 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        etUploadHourEnd = edit(rowUploadHour, "到几点（0~23，跨夜可填 22 到 6，空 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        c3.addView(TextView(this).apply {
+            text = "上传时段按北京时间判断小时：只填「从」= 该小时到 23 点，只填「到」= 0 点到该小时；「从」大于「到」表示跨夜（如 22 到 6）；上传时间未知不过滤。"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(2), 0, dp(2))
+        })
         // v1.4.0：上传日期快捷档位（点一下自动填开始/结束日期；近7天/近30天含今天）
         for (chunk in QuickFilters.DATE_PRESETS.chunked(3)) {
             val r = row(c3)
@@ -853,6 +886,28 @@ class MainActivity : Activity() {
         c3.addView(cbVerifyMd5)
         // v1.2.0：跳过这些目录（剪枝）——整个子文件夹不下探
         etPrune = edit(c3, "跳过这些目录（逗号/空格分隔，如 备份, 旧版）：整个子文件夹不下探", InputType.TYPE_CLASS_TEXT)
+        // v1.4.8：常用目录剪枝词（作用于上面剪枝框）
+        c3.addView(TextView(this).apply {
+            text = "常用剪枝词（点一下直接填进上面的剪枝框；长按某个删除；最多 ${PruneFavorites.MAX_COUNT} 个）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        val rowPruneFavOps = row(c3)
+        val btnSavePruneFav = button(rowPruneFavOps, "＋ 把剪枝框里的内容存为常用剪枝词", primary = false)
+        btnSavePruneFav.setOnClickListener { saveCurrentPruneAsFav() }
+        val pruneFavScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        pruneFavRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        pruneFavScroll.addView(pruneFavRow)
+        c3.addView(pruneFavScroll)
+        loadFavPrunes()
+        rebuildFavPruneChips()
         cbSkipEmpty = CheckBox(this).apply {
             text = "跳过 0 字节空文件（群文件里的占位空文件不抓）"
             textSize = 13.5f
@@ -868,6 +923,16 @@ class MainActivity : Activity() {
         val rowNameLen = row(c3)
         etMinNameLen = edit(rowNameLen, "文件名最短字数（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
         etMaxNameLen = edit(rowNameLen, "文件名最长字数（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        // v1.4.8：所在文件夹深度范围（根目录 0，/资料 1，/资料/子目录 2；0/空 = 不限）
+        val rowFolderDepth = row(c3)
+        etMinFolderDepth = edit(rowFolderDepth, "所在文件夹最少层数（根目录=0，空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        etMaxFolderDepth = edit(rowFolderDepth, "所在文件夹最多层数（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        c3.addView(TextView(this).apply {
+            text = "所在文件夹层数按目录路径算：根目录 0 层，/资料 1 层，/资料/子目录 2 层；和上面「最多下探 N 层子目录」不是一回事。"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(2), 0, dp(2))
+        })
         // v1.4.0：跳过已失效文件
         cbSkipDead = CheckBox(this).apply {
             text = "跳过已失效文件（群文件条目带失效标记时不抓）"
@@ -1044,6 +1109,28 @@ class MainActivity : Activity() {
             setPadding(0, dp(4), 0, dp(2))
         })
         etFileNameTemplate = edit(c4, "文件名模板，如 {序号}_{原名}（空 = 用原文件名）", InputType.TYPE_CLASS_TEXT)
+        // v1.4.8：常用文件名模板（作用于上面模板框）
+        c4.addView(TextView(this).apply {
+            text = "常用文件名模板（点一下直接填进上面的模板框；长按某个删除；最多 ${FileNameTemplateFavorites.MAX_COUNT} 个）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        val rowTplFavOps = row(c4)
+        val btnSaveTplFav = button(rowTplFavOps, "＋ 把模板框里的模板存为常用模板", primary = false)
+        btnSaveTplFav.setOnClickListener { saveCurrentTemplateAsFav() }
+        val tplFavScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        fileNameTemplateFavRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        tplFavScroll.addView(fileNameTemplateFavRow)
+        c4.addView(tplFavScroll)
+        loadFavTemplates()
+        rebuildFavTemplateChips()
         // 保存目录结构（v1.1.0）：群目录下面按什么归档
         c4.addView(TextView(this).apply {
             text = "保存目录结构（群目录下面怎么归档；默认按类型分目录，和以前一样）"
@@ -1252,6 +1339,12 @@ class MainActivity : Activity() {
         val rowTools5 = row(c4)
         val btnExportUndoneNames = button(rowTools5, "导出未下载文件名 TXT（跳过本地已有）", primary = false)
         btnExportUndoneNames.setOnClickListener { exportUndoneNames() }
+        // v1.4.8：导出重复文件清单 CSV / 扩展名统计 CSV
+        val rowTools6 = row(c4)
+        val btnExportDuplicates = button(rowTools6, "导出重复文件清单 CSV", primary = false)
+        btnExportDuplicates.setOnClickListener { exportDuplicates() }
+        val btnExportExtStats = button(rowTools6, "导出扩展名统计 CSV", primary = false)
+        btnExportExtStats.setOnClickListener { exportExtStats() }
 
         // ---- 5. 命中预览 ----
         val c5 = card(root, "5. 命中文件预览（最多 200 个）")
@@ -1462,6 +1555,13 @@ class MainActivity : Activity() {
             nameHasLetter = cbNameHasLetter.isChecked,
             excludeNameCjk = cbExcludeNameCjk.isChecked,
             excludeNameDigit = cbExcludeNameDigit.isChecked,
+            // v1.4.8 新字段
+            nameRegex = etNameRegex.text.toString(),
+            keywordBaseNameOnly = cbKeywordBaseNameOnly.isChecked,
+            uploadHourStart = etUploadHourStart.text.toString(),
+            uploadHourEnd = etUploadHourEnd.text.toString(),
+            minFolderDepth = etMinFolderDepth.text.toString(),
+            maxFolderDepth = etMaxFolderDepth.text.toString(),
         )
     }
 
@@ -1556,6 +1656,13 @@ class MainActivity : Activity() {
         cbNameHasLetter.isChecked = d.nameHasLetter
         cbExcludeNameCjk.isChecked = d.excludeNameCjk
         cbExcludeNameDigit.isChecked = d.excludeNameDigit
+        // v1.4.8 新字段
+        etNameRegex.setText(d.nameRegex)
+        cbKeywordBaseNameOnly.isChecked = d.keywordBaseNameOnly
+        etUploadHourStart.setText(d.uploadHourStart)
+        etUploadHourEnd.setText(d.uploadHourEnd)
+        etMinFolderDepth.setText(d.minFolderDepth)
+        etMaxFolderDepth.setText(d.maxFolderDepth)
         } finally {
             applyingDraft = false
         }
@@ -1897,6 +2004,168 @@ class MainActivity : Activity() {
     }
 
     // ---- 筛选口令（v1.3.2：复制 / 导入整页筛选条件） ----
+
+    // ---- 常用目录剪枝词（v1.4.8：作用于「跳过这些目录」输入框） ----
+
+    private fun loadFavPrunes() {
+        val raw = getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE)
+            .getString(PruneFavorites.PREFS_KEY, "")
+        favPrunes = PruneFavorites.parse(raw).toMutableList()
+    }
+
+    private fun persistFavPrunes() {
+        getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(PruneFavorites.PREFS_KEY, PruneFavorites.serialize(favPrunes))
+            .apply()
+    }
+
+    private fun rebuildFavPruneChips() {
+        pruneFavRow.removeAllViews()
+        if (favPrunes.isEmpty()) {
+            pruneFavRow.addView(TextView(this).apply {
+                text = "（还没有常用剪枝词：在上面剪枝框填好关键词，再点「＋ 把剪枝框里的内容存为常用剪枝词」）"
+                textSize = 12f
+                setTextColor(getColor(R.color.text_secondary))
+                setPadding(0, dp(4), 0, dp(4))
+            })
+            return
+        }
+        for (word in favPrunes) {
+            val chip = TextView(this).apply {
+                text = word
+                textSize = 13f
+                setTextColor(getColor(R.color.brand_primary))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                maxWidth = dp(220)
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(Color.parseColor("#E8F0FE"))
+                    setStroke(dp(1), getColor(R.color.brand_primary))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { rightMargin = dp(6); topMargin = dp(4); bottomMargin = dp(4) }
+                setOnClickListener {
+                    etPrune.setText(word)
+                    etPrune.setSelection(etPrune.text.length)
+                    toast("已填入剪枝框：$word")
+                }
+                setOnLongClickListener {
+                    deleteFavPrune(word)
+                    true
+                }
+            }
+            pruneFavRow.addView(chip)
+        }
+    }
+
+    private fun saveCurrentPruneAsFav() {
+        val word = etPrune.text.toString().trim()
+        if (word.isEmpty()) {
+            toast("先在「跳过这些目录」输入框里填好剪枝词（如 旧版 或 备份/2024），再点保存")
+            return
+        }
+        if (PruneFavorites.contains(favPrunes, word)) {
+            toast("已经在常用剪枝词里了：$word")
+            return
+        }
+        val full = favPrunes.size >= PruneFavorites.MAX_COUNT
+        favPrunes = PruneFavorites.add(favPrunes, word).toMutableList()
+        persistFavPrunes()
+        rebuildFavPruneChips()
+        toast(if (full) "已存为常用剪枝词：$word（最多 ${PruneFavorites.MAX_COUNT} 个，最旧的已挤掉）" else "已存为常用剪枝词：$word")
+    }
+
+    private fun deleteFavPrune(word: String) {
+        favPrunes = PruneFavorites.remove(favPrunes, word).toMutableList()
+        persistFavPrunes()
+        rebuildFavPruneChips()
+        toast("已删除常用剪枝词：$word")
+    }
+
+    // ---- 常用文件名模板（v1.4.8：作用于「保存文件名模板」输入框） ----
+
+    private fun loadFavTemplates() {
+        val raw = getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE)
+            .getString(FileNameTemplateFavorites.PREFS_KEY, "")
+        favFileNameTemplates = FileNameTemplateFavorites.parse(raw).toMutableList()
+    }
+
+    private fun persistFavTemplates() {
+        getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(FileNameTemplateFavorites.PREFS_KEY, FileNameTemplateFavorites.serialize(favFileNameTemplates))
+            .apply()
+    }
+
+    private fun rebuildFavTemplateChips() {
+        fileNameTemplateFavRow.removeAllViews()
+        if (favFileNameTemplates.isEmpty()) {
+            fileNameTemplateFavRow.addView(TextView(this).apply {
+                text = "（还没有常用模板：在上面模板框填好模板，再点「＋ 把模板框里的模板存为常用模板」）"
+                textSize = 12f
+                setTextColor(getColor(R.color.text_secondary))
+                setPadding(0, dp(4), 0, dp(4))
+            })
+            return
+        }
+        for (tpl in favFileNameTemplates) {
+            val chip = TextView(this).apply {
+                text = tpl
+                textSize = 13f
+                setTextColor(getColor(R.color.brand_primary))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                maxWidth = dp(260)
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(Color.parseColor("#E8F0FE"))
+                    setStroke(dp(1), getColor(R.color.brand_primary))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { rightMargin = dp(6); topMargin = dp(4); bottomMargin = dp(4) }
+                setOnClickListener {
+                    etFileNameTemplate.setText(tpl)
+                    etFileNameTemplate.setSelection(etFileNameTemplate.text.length)
+                    toast("已填入模板框：$tpl")
+                }
+                setOnLongClickListener {
+                    deleteFavTemplate(tpl)
+                    true
+                }
+            }
+            fileNameTemplateFavRow.addView(chip)
+        }
+    }
+
+    private fun saveCurrentTemplateAsFav() {
+        val tpl = etFileNameTemplate.text.toString().trim()
+        if (tpl.isEmpty()) {
+            toast("先在「文件名模板」输入框里填好模板（如 {序号}_{原名}），再点保存")
+            return
+        }
+        if (FileNameTemplateFavorites.contains(favFileNameTemplates, tpl)) {
+            toast("已经在常用文件名模板里了：$tpl")
+            return
+        }
+        val full = favFileNameTemplates.size >= FileNameTemplateFavorites.MAX_COUNT
+        favFileNameTemplates = FileNameTemplateFavorites.add(favFileNameTemplates, tpl).toMutableList()
+        persistFavTemplates()
+        rebuildFavTemplateChips()
+        toast(if (full) "已存为常用文件名模板：$tpl（最多 ${FileNameTemplateFavorites.MAX_COUNT} 个，最旧的已挤掉）" else "已存为常用文件名模板：$tpl")
+    }
+
+    private fun deleteFavTemplate(tpl: String) {
+        favFileNameTemplates = FileNameTemplateFavorites.remove(favFileNameTemplates, tpl).toMutableList()
+        persistFavTemplates()
+        rebuildFavTemplateChips()
+        toast("已删除常用文件名模板：$tpl")
+    }
 
     private fun copyFilterCode() {
         val code = FilterCodec.encode(currentFilterDraft())
@@ -2917,6 +3186,59 @@ class MainActivity : Activity() {
             toast("开始日期不能晚于结束日期")
             return null
         }
+        // v1.4.8：文件名正则 / 上传时段 / 所在文件夹深度 校验
+        val nameRegexText = etNameRegex.text.toString().trim()
+        if (nameRegexText.isNotEmpty()) {
+            val err = runCatching { Regex(nameRegexText, RegexOption.IGNORE_CASE) }.exceptionOrNull()
+            if (err != null) {
+                toast("文件名正则写法不对：${err.message?.take(80) ?: "语法错误"}")
+                return null
+            }
+        }
+        val hourStartRaw = etUploadHourStart.text.toString().trim()
+        var uploadHourStart = -1
+        if (hourStartRaw.isNotEmpty()) {
+            val v = hourStartRaw.toIntOrNull()
+            if (v == null || v !in 0..23) {
+                toast("上传时段「从几点」请填 0~23 的整数（留空 = 不限）")
+                return null
+            }
+            uploadHourStart = v
+        }
+        val hourEndRaw = etUploadHourEnd.text.toString().trim()
+        var uploadHourEnd = -1
+        if (hourEndRaw.isNotEmpty()) {
+            val v = hourEndRaw.toIntOrNull()
+            if (v == null || v !in 0..23) {
+                toast("上传时段「到几点」请填 0~23 的整数（留空 = 不限）")
+                return null
+            }
+            uploadHourEnd = v
+        }
+        val minFolderRaw = etMinFolderDepth.text.toString().trim()
+        var minFolderDepth = 0
+        if (minFolderRaw.isNotEmpty()) {
+            val v = minFolderRaw.toIntOrNull()
+            if (v == null || v < 0 || v > 100) {
+                toast("所在文件夹最少层数请填 0~100 的整数（留空或 0 = 不限）")
+                return null
+            }
+            minFolderDepth = v
+        }
+        val maxFolderRaw = etMaxFolderDepth.text.toString().trim()
+        var maxFolderDepth = 0
+        if (maxFolderRaw.isNotEmpty()) {
+            val v = maxFolderRaw.toIntOrNull()
+            if (v == null || v < 0 || v > 100) {
+                toast("所在文件夹最多层数请填 0~100 的整数（留空或 0 = 不限）")
+                return null
+            }
+            maxFolderDepth = v
+        }
+        if (minFolderDepth > 0 && maxFolderDepth > 0 && minFolderDepth > maxFolderDepth) {
+            toast("所在文件夹最少层数不能大于最多层数（两者留空或 0 = 不限）")
+            return null
+        }
         // v1.3.5：数字输入超大溢出不静默当 0（不限），直接拦下提示
         val maxResultsRaw = etMaxResults.text.toString().trim()
         val maxResults = if (maxResultsRaw.isEmpty()) 0 else maxResultsRaw.toIntOrNull()
@@ -2991,6 +3313,8 @@ class MainActivity : Activity() {
             (etDays.text.toString().trim().toIntOrNull() ?: 0) > 0 ||
             (etOlderDays.text.toString().trim().toIntOrNull() ?: 0) > 0 ||
             afterDate.isNotEmpty() || beforeDate.isNotEmpty() ||
+            nameRegexText.isNotEmpty() || uploadHourStart >= 0 || uploadHourEnd >= 0 ||
+            minFolderDepth > 0 || maxFolderDepth > 0 ||
             minDownloadTimes > 0 || maxDownloadTimes > 0 || recentHours > 0 ||
             minNameLen > 0 || maxNameLen > 0 ||
             cbSkipEmpty.isChecked || cbSkipDead.isChecked || cbExcludeNoExt.isChecked ||
@@ -3091,6 +3415,13 @@ class MainActivity : Activity() {
             put("nameHasLetter", cbNameHasLetter.isChecked)
             put("excludeNameCjk", cbExcludeNameCjk.isChecked)
             put("excludeNameDigit", cbExcludeNameDigit.isChecked)
+            // v1.4.8 新增
+            put("nameRegex", nameRegexText)
+            put("keywordBaseNameOnly", cbKeywordBaseNameOnly.isChecked)
+            put("uploadHourStart", uploadHourStart)
+            put("uploadHourEnd", uploadHourEnd)
+            put("minFolderDepth", minFolderDepth)
+            put("maxFolderDepth", maxFolderDepth)
         }
     }
 
@@ -3173,6 +3504,22 @@ class MainActivity : Activity() {
     private fun exportUndoneNames() {
         asyncCall(JSONObject().put("cmd", "exportUndoneNames"), 8000) { r ->
             if (r != null && r.optBoolean("ok")) toast("未下载文件名列表已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.4.8：导出重复文件清单 CSV（按上次扫描配置的按文件名/按 MD5 判定方式）。 */
+    private fun exportDuplicates() {
+        asyncCall(JSONObject().put("cmd", "exportDuplicates"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("重复文件清单已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.4.8：导出扩展名统计 CSV（按扩展名汇总文件数/大小/占比）。 */
+    private fun exportExtStats() {
+        asyncCall(JSONObject().put("cmd", "exportExtStats"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("扩展名统计已导出：${r.optString("path")}")
             else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }

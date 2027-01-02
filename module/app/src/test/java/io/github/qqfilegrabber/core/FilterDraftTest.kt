@@ -413,4 +413,39 @@ class FilterDraftTest {
         assertFalse(bad.excludeNameCjk)
         assertFalse(bad.excludeNameDigit)
     }
+
+    // ---------- v1.4.8 新增 ----------
+
+    @Test
+    fun v148Fields_roundTrip_andOldDraftDefaults() {
+        val d = FilterDraft(
+            nameRegex = "^第[0-9]+课.*\\.pdf$",
+            keywordBaseNameOnly = true,
+            uploadHourStart = "22",
+            uploadHourEnd = "6",
+            minFolderDepth = "1",
+            maxFolderDepth = "3",
+        )
+        val back = FilterDraft.decode(d.encode())
+        assertEquals(d, back)
+        assertEquals("^第[0-9]+课.*\\.pdf$", back.nameRegex)
+        assertTrue(back.keywordBaseNameOnly)
+        assertEquals("22", back.uploadHourStart)
+        assertEquals("6", back.uploadHourEnd)
+        assertEquals("1", back.minFolderDepth)
+        assertEquals("3", back.maxFolderDepth)
+        // 老草稿（没有 v1.4.8 行）解码后新字段回默认值
+        val old = FilterDraft.decode("types=doc\nkeyword=数学\nrecursive=false\n")
+        assertEquals("", old.nameRegex)
+        assertFalse(old.keywordBaseNameOnly)
+        assertEquals("", old.uploadHourStart)
+        assertEquals("", old.uploadHourEnd)
+        assertEquals("", old.minFolderDepth)
+        assertEquals("", old.maxFolderDepth)
+        // 正则里的等号和逗号能原样保留
+        val eq = FilterDraft(nameRegex = "a=b,c", keywordBaseNameOnly = true)
+        val eqBack = FilterDraft.decode(eq.encode())
+        assertEquals("a=b,c", eqBack.nameRegex)
+        assertTrue(eqBack.keywordBaseNameOnly)
+    }
 }

@@ -5,7 +5,7 @@ import java.util.Locale
 /**
  * 下载顺序（v1.0.8；v1.3.0 新增按类型 / 按上传者；v1.3.2 新增按扩展名 / 按文件夹；
  * v1.3.4 新增文件名升序 / 降序 / 按群聊；v1.4.0 新增按下载次数 / 旧到新；v1.4.2 新增文件名自然序；
- * v1.4.6 新增按文件名长度升序 / 降序）。
+ * v1.4.6 新增按文件名长度升序 / 降序；v1.4.8 新增冷门优先（下载少优先）/ 文件名自然倒序）。
  */
 enum class SortMode(val key: String, val label: String) {
     DEFAULT("", "默认顺序"),
@@ -23,7 +23,10 @@ enum class SortMode(val key: String, val label: String) {
     TIME_ASC("time_asc", "旧到新"),
     NAME_NATURAL("name_natural", "自然排序"),
     NAME_LEN_ASC("name_len_asc", "名字短到长"),
-    NAME_LEN_DESC("name_len_desc", "名字长到短");
+    NAME_LEN_DESC("name_len_desc", "名字长到短"),
+    // ---- v1.4.8 新增 ----
+    DOWNLOAD_ASC("downloads_asc", "冷门优先"),
+    NAME_NATURAL_DESC("name_natural_desc", "自然倒序");
 
     companion object {
         val KEYS: List<String> = values().map { it.key }
@@ -116,6 +119,15 @@ object JobPlanner {
                 .thenBy { it.name.lowercase(Locale.ROOT) }
                 .thenBy { it.name },
         )
+        // v1.4.8 冷门优先：下载次数少的排前面，并列按文件名
+        SortMode.DOWNLOAD_ASC -> matches.sortedWith(
+            compareBy<MatchEntry> { it.downloadTimes }.thenBy { it.name },
+        )
+        // v1.4.8 文件名自然倒序：自然序（2 < 10 → 倒序 第10课排在 第2课 前），并列按原名降序
+        SortMode.NAME_NATURAL_DESC -> matches.sortedWith { a, b ->
+            val c = naturalCompare(b.name, a.name)
+            if (c != 0) c else b.name.compareTo(a.name)
+        }
         SortMode.DEFAULT -> matches
     }
 

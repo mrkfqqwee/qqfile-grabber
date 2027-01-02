@@ -80,6 +80,13 @@ data class FilterDraft(
     val nameHasLetter: Boolean = false,
     val excludeNameCjk: Boolean = false,
     val excludeNameDigit: Boolean = false,
+    // ---- v1.4.8 新增 ----
+    val nameRegex: String = "",
+    val keywordBaseNameOnly: Boolean = false,
+    val uploadHourStart: String = "",
+    val uploadHourEnd: String = "",
+    val minFolderDepth: String = "",
+    val maxFolderDepth: String = "",
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -147,6 +154,12 @@ data class FilterDraft(
         append("nameHasLetter=").append(nameHasLetter).append('\n')
         append("excludeNameCjk=").append(excludeNameCjk).append('\n')
         append("excludeNameDigit=").append(excludeNameDigit).append('\n')
+        append("nameRegex=").append(sanitize(nameRegex)).append('\n')
+        append("keywordBaseNameOnly=").append(keywordBaseNameOnly).append('\n')
+        append("uploadHourStart=").append(sanitize(uploadHourStart)).append('\n')
+        append("uploadHourEnd=").append(sanitize(uploadHourEnd)).append('\n')
+        append("minFolderDepth=").append(sanitize(minFolderDepth)).append('\n')
+        append("maxFolderDepth=").append(sanitize(maxFolderDepth)).append('\n')
     }
 
     companion object {
@@ -230,6 +243,12 @@ data class FilterDraft(
                     "nameHasLetter" -> d.copy(nameHasLetter = v.toBoolean())
                     "excludeNameCjk" -> d.copy(excludeNameCjk = v.toBoolean())
                     "excludeNameDigit" -> d.copy(excludeNameDigit = v.toBoolean())
+                    "nameRegex" -> d.copy(nameRegex = v)
+                    "keywordBaseNameOnly" -> d.copy(keywordBaseNameOnly = v.toBoolean())
+                    "uploadHourStart" -> d.copy(uploadHourStart = v)
+                    "uploadHourEnd" -> d.copy(uploadHourEnd = v)
+                    "minFolderDepth" -> d.copy(minFolderDepth = v)
+                    "maxFolderDepth" -> d.copy(maxFolderDepth = v)
                     else -> d
                 }
             }

@@ -8,6 +8,8 @@ import io.github.qqfilegrabber.core.DownloadSnapshot
 import io.github.qqfilegrabber.core.DownloadGuard
 import io.github.qqfilegrabber.core.DownloadTask
 import io.github.qqfilegrabber.core.FileClassifier
+import io.github.qqfilegrabber.core.DuplicateCsv
+import io.github.qqfilegrabber.core.ExtStatsCsv
 import io.github.qqfilegrabber.core.FileSink
 import io.github.qqfilegrabber.core.ForceRedownloadSink
 import io.github.qqfilegrabber.core.Formats
@@ -684,6 +686,49 @@ object GrabController {
                 if (path != null) GrabLog.i("未下载文件名列表已导出：$path（${undone.size} 个）")
                 path
             }
+        }.getOrNull()
+    }
+
+    /**
+     * 导出重复文件清单 CSV（v1.4.8）：按上次扫描配置里的「重复文件按 MD5 判定」开关，
+     * 把重复出现 ≥2 次的命中写到 保存根目录/重复文件_时间.csv；没有重复或写盘失败返回 null。
+     */
+    fun exportDuplicateCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        val byMd5 = lastConfig?.duplicatesByMd5 == true
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val r = DuplicateCsv.build(list, byMd5)
+            if (!r.hasDuplicates) {
+                null
+            } else {
+                val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                val path = sink.writeText("重复文件_$ts.csv", r.csv)
+                if (path != null) {
+                    GrabLog.i("重复文件清单已导出：$path（${r.groups} 组 / ${r.files} 个，${if (byMd5) "按 MD5" else "按文件名"}）")
+                }
+                path
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * 导出扩展名统计 CSV（v1.4.8）：把当前命中按扩展名汇总写到 保存根目录/扩展名统计_时间.csv；
+     * 没有命中或写盘失败返回 null。
+     */
+    fun exportExtStatsCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = ExtStatsCsv.rows(list)
+            val path = sink.writeText("扩展名统计_$ts.csv", ExtStatsCsv.build(list))
+            if (path != null) GrabLog.i("扩展名统计已导出：$path（${rows.size} 种扩展名 / ${list.size} 个文件）")
+            path
         }.getOrNull()
     }
 

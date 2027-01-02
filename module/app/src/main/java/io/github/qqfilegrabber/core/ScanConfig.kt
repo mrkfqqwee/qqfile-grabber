@@ -73,6 +73,12 @@ import java.util.Locale
  * @param nameHasLetter 只抓文件名主体含英文字母的文件（v1.4.6）：去掉扩展名后的名字里 A-Z / a-z（含全角英文字母）至少一个才算命中
  * @param excludeNameCjk 排除文件名含中文（CJK 汉字）的文件（v1.4.6）
  * @param excludeNameDigit 排除文件名含数字的文件（v1.4.6；v1.4.7 起按去掉扩展名后的名字主体判断，mp3/mp4/7z 扩展名里的数字不算）
+ * @param nameRegex 文件名正则表达式（v1.4.8，空 = 不用）：对完整文件名（含扩展名）做忽略大小写的包含匹配，如 `^第[0-9]+课.*\.pdf$`；语法不对时核心层按不命中处理（界面会先拦下）
+ * @param keywordBaseNameOnly 关键词/排除词只匹配文件名主体（v1.4.8）：去掉扩展名后再匹配，避免搜 `pdf` 把全部 pdf 文件的扩展名都算命中
+ * @param uploadHourStart 上传时段开始小时（v1.4.8，0~23，按北京时间 UTC+8；-1 = 不限）；只填开始 = 从该小时到 23:59
+ * @param uploadHourEnd 上传时段结束小时（v1.4.8，0~23，按北京时间 UTC+8；-1 = 不限）；开始 > 结束表示跨夜（如 22 到 6）；只填结束 = 0 点到该小时；上传时间缺失不过滤
+ * @param minFolderDepth 所在文件夹最少层数（v1.4.8，0 = 不限；根目录 = 0，/资料 = 1，/资料/子目录 = 2）
+ * @param maxFolderDepth 所在文件夹最多层数（v1.4.8，0 = 不限；和 minFolderDepth 可单独/叠加使用）
  */
 data class ScanConfig(
     val groupCode: Long = 0,
@@ -150,6 +156,13 @@ data class ScanConfig(
     val nameHasLetter: Boolean = false,
     val excludeNameCjk: Boolean = false,
     val excludeNameDigit: Boolean = false,
+    // ---- v1.4.8 新增 ----
+    val nameRegex: String = "",
+    val keywordBaseNameOnly: Boolean = false,
+    val uploadHourStart: Int = -1,
+    val uploadHourEnd: Int = -1,
+    val minFolderDepth: Int = 0,
+    val maxFolderDepth: Int = 0,
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
@@ -187,15 +200,37 @@ data class ScanConfig(
      * 单个关键词是否命中：wildcard 开启时支持 * / ? 通配符（v1.1.0）；
      * 否则按 keywordMode 走 包含 / 开头 / 结尾 / 完全相等（v1.3.4），对自定义名称和排除词都生效。
      */
-    private fun tokenHit(nameLower: String, token: String): Boolean {
+    private fun tokenHit(nameLower: String, token: String, baseOnly: Boolean = false): Boolean {
         if (wildcard) return Wildcard.matches(nameLower, token)
         return when (matchMode) {
             NameMatchMode.CONTAINS -> nameLower.contains(token)
             NameMatchMode.PREFIX -> nameLower.startsWith(token)
-            // 结尾：整个文件名以它结尾，或去掉扩展名后的文件名以它结尾（如「答案」能命中「数学答案.pdf」）
+            // 结尾：整个文件名以它结尾，或去掉扩展名后的文件名以它结尾（如「答案」能命中「数学答案.pdf」）；
+            // v1.4.8 勾了「只匹配文件名主体」时传进来的已经是去掉扩展名的主体，直接 endsWith
             NameMatchMode.SUFFIX -> nameLower.endsWith(token) ||
-                nameLower.substringBeforeLast('.', nameLower).endsWith(token)
+                (!baseOnly && nameLower.substringBeforeLast('.', nameLower).endsWith(token))
             NameMatchMode.EXACT -> nameLower == token
+        }
+    }
+
+    /**
+     * 上传时段判断（v1.4.8）：按北京时间（UTC+8）把上传时间换算成 0~23 小时；
+     * uploadTimeSec <= 0 视为时间未知，直接放行。开始/结束都可以单独设置，start > end 表示跨夜。
+     */
+    private fun inUploadHourRange(uploadTimeSec: Long): Boolean {
+        if (uploadTimeSec <= 0L) return true
+        val start = uploadHourStart
+        val end = uploadHourEnd
+        val hasStart = start in 0..23
+        val hasEnd = end in 0..23
+        if (!hasStart && !hasEnd) return true
+        val daySec = ((uploadTimeSec + 8L * 3600L) % 86400L + 86400L) % 86400L
+        val hour = (daySec / 3600L).toInt()
+        return when {
+            hasStart && hasEnd ->
+                if (start <= end) hour in start..end else (hour >= start || hour <= end)
+            hasStart -> hour >= start
+            else -> hour <= end
         }
     }
 
@@ -237,6 +272,17 @@ data class ScanConfig(
         if (excludeNameDigit && baseNameWithoutExt(lower).any { it.isDigit() }) return false
         if (skipRootFiles && folderPath.isBlank()) return false
         if (skipUnknownTime && entry.uploadTimeSec <= 0L) return false
+        // v1.4.8：文件名正则（对完整文件名，忽略大小写；非法正则按不命中，界面会先拦下）
+        if (nameRegex.isNotEmpty()) {
+            val hit = runCatching { Regex(nameRegex, RegexOption.IGNORE_CASE).containsMatchIn(lower) }.getOrDefault(false)
+            if (!hit) return false
+        }
+        // v1.4.8：所在文件夹深度范围（根目录 0，/资料 1，/资料/子目录 2；0 = 不限）
+        if (minFolderDepth > 0 || maxFolderDepth > 0) {
+            val depth = folderDepth(folderPath)
+            if (minFolderDepth > 0 && depth < minFolderDepth) return false
+            if (maxFolderDepth > 0 && depth > maxFolderDepth) return false
+        }
         // 1d) v1.4.2：文件名长度范围（按完整文件名的字符数，去首尾空白）
         // v1.4.3 修复：按码点数（emoji 等代理对算 1 个字），之前用 String.length 会把 emoji 算成 2 个字
         if (minNameLen > 0 || maxNameLen > 0) {
@@ -254,15 +300,18 @@ data class ScanConfig(
 
         // 3) 自定义名称：多个关键词，默认命中任意一个即可；keywordAll 开启时要求全部命中（v1.1.0）
         //    wildcard 开启时带 * / ? 的词按通配符匹配（v1.1.0）
+        //    v1.4.8：keywordBaseNameOnly 勾上后，关键词和排除词都只匹配去掉扩展名后的名字主体
+        val kwTarget = if (keywordBaseNameOnly) baseNameWithoutExt(lower) else lower
         val kw = keywordTokens()
         if (kw.isNotEmpty()) {
-            val ok = if (keywordAll) kw.all { tokenHit(lower, it) } else kw.any { tokenHit(lower, it) }
+            val ok = if (keywordAll) kw.all { tokenHit(kwTarget, it, keywordBaseNameOnly) }
+            else kw.any { tokenHit(kwTarget, it, keywordBaseNameOnly) }
             if (!ok) return false
         }
 
         // 4) 排除词：命中任意一个就排除（wildcard 开启时同样支持 * / ?）
         val ex = excludeTokens()
-        if (ex.any { tokenHit(lower, it) }) return false
+        if (ex.any { tokenHit(kwTarget, it, keywordBaseNameOnly) }) return false
 
         // 5) 路径关键词：所在文件夹路径包含任意一个词（根目录 "" 不算命中）
         val pk = tokensOf(pathKeyword)
@@ -315,6 +364,8 @@ data class ScanConfig(
             val b = beforeDateEndSec
             if (b != null && entry.uploadTimeSec > b) return false
         }
+        // 5f) 上传时段（v1.4.8）：按北京时间小时判断；支持单独开始/结束与跨夜
+        if (!inUploadHourRange(entry.uploadTimeSec)) return false
         return true
     }
 
@@ -349,6 +400,16 @@ data class ScanConfig(
                 i += Character.charCount(cp)
             }
             return false
+        }
+
+        /**
+         * 所在文件夹深度（v1.4.8）：根目录 "" = 0，"/资料" = 1，"/资料/子目录" = 2；
+         * 忽略连续斜杠与首尾斜杠，'/' 和 '\' 都当分隔符。
+         */
+        fun folderDepth(folderPath: String): Int {
+            val t = folderPath.trim()
+            if (t.isEmpty()) return 0
+            return t.split('/', '\\').count { it.isNotBlank() }
         }
 
         /** 文件名主体（v1.4.6）：去掉最后一个点后面的扩展名；没有点或点在开头时原样返回（已去首尾空白）。 */

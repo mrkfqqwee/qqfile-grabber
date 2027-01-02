@@ -339,7 +339,7 @@ class JobPlanningTest {
         assertEquals(SortMode.TIME_ASC, SortMode.fromKey("time_asc"))
         assertEquals("按下载次数", SortMode.labelOf("downloads_desc"))
         assertEquals("旧到新", SortMode.labelOf("time_asc"))
-        assertEquals(16, SortMode.KEYS.size)
+        assertEquals(18, SortMode.KEYS.size)
         // v1.3.5：key 前后带空格也能认
         assertEquals(SortMode.TIME_ASC, SortMode.fromKey(" time_asc "))
     }
@@ -503,5 +503,41 @@ class JobPlanningTest {
         assertEquals(listOf("a", "b"), JobPlanner.limitResults(list, 2, 1).map { it.fileId })
         // 空列表
         assertTrue(JobPlanner.limitResults(emptyList(), 5, 2).isEmpty())
+    }
+
+    // ---------- v1.4.8 新增 ----------
+
+    @Test
+    fun v148_sortDownloadsAsc_andNameNaturalDesc() {
+        val list = listOf(
+            m("b", 1, name = "第2课.pdf", downloads = 3),
+            m("a", 1, name = "第10课.pdf", downloads = 1),
+            m("c", 1, name = "第1课.pdf", downloads = 1),
+            m("d", 1, name = "B.pdf", downloads = 0),
+        )
+        // 冷门优先：下载次数少的在前，并列按文件名升序（第10课 < 第1课，因为 '0' < '课'）
+        assertEquals(
+            listOf("d", "a", "c", "b"),
+            JobPlanner.sort(list, SortMode.DOWNLOAD_ASC.key).map { it.fileId },
+        )
+        // 自然倒序：第10课 > 第2课 > 第1课 > B（自然序里数字按数值比较）
+        assertEquals(
+            listOf("a", "b", "c", "d"),
+            JobPlanner.sort(list, SortMode.NAME_NATURAL_DESC.key).map { it.fileId },
+        )
+        // 自然序相同的仅大小写不同的名字，倒序并列按原名降序（小写排前）
+        val caseList = listOf(m("upperA", 1, name = "A.pdf"), m("lowerA", 1, name = "a.pdf"))
+        assertEquals(
+            listOf("lowerA", "upperA"),
+            JobPlanner.sort(caseList, SortMode.NAME_NATURAL_DESC.key).map { it.fileId },
+        )
+        assertEquals(SortMode.DOWNLOAD_ASC, SortMode.fromKey("downloads_asc"))
+        assertEquals(SortMode.DOWNLOAD_ASC, SortMode.fromKey(" downloads_asc "))
+        assertEquals(SortMode.NAME_NATURAL_DESC, SortMode.fromKey("name_natural_desc"))
+        assertEquals("冷门优先", SortMode.labelOf("downloads_asc"))
+        assertEquals("自然倒序", SortMode.labelOf("name_natural_desc"))
+        assertTrue(SortMode.KEYS.contains("downloads_asc"))
+        assertTrue(SortMode.KEYS.contains("name_natural_desc"))
+        assertEquals(18, SortMode.KEYS.size)
     }
 }

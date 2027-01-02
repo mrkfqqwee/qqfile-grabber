@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.4.7"
+    const val VERSION = "1.4.8"
 
     private val started = AtomicBoolean(false)
 
@@ -142,6 +142,17 @@ object GrabServer {
             val path = GrabController.exportUndoneNameList()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("没有未下载的命中文件，或写不进保存目录")
+        }
+        // v1.4.8：导出重复文件清单 CSV / 扩展名统计 CSV
+        "exportDuplicates" -> {
+            val path = GrabController.exportDuplicateCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有重复文件可导出，或写不进保存目录")
+        }
+        "exportExtStats" -> {
+            val path = GrabController.exportExtStatsCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
         }
         "resetBaseline" -> try {
             GrabController.resetScanBaseline()
@@ -350,6 +361,13 @@ object GrabServer {
             nameHasLetter = c.optBoolean("nameHasLetter", false),
             excludeNameCjk = c.optBoolean("excludeNameCjk", false),
             excludeNameDigit = c.optBoolean("excludeNameDigit", false),
+            // ---- v1.4.8 新增 ----
+            nameRegex = c.optString("nameRegex", "").trim().take(200),
+            keywordBaseNameOnly = c.optBoolean("keywordBaseNameOnly", false),
+            uploadHourStart = c.optInt("uploadHourStart", -1).takeIf { it in 0..23 } ?: -1,
+            uploadHourEnd = c.optInt("uploadHourEnd", -1).takeIf { it in 0..23 } ?: -1,
+            minFolderDepth = c.optInt("minFolderDepth", 0).coerceIn(0, 100),
+            maxFolderDepth = c.optInt("maxFolderDepth", 0).coerceIn(0, 100),
         )
     }
 

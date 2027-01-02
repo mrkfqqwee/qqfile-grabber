@@ -165,7 +165,46 @@ object ExcludeUploaderFavorites {
     fun remove(items: List<String>, uploader: String): List<String> = ChipList.remove(items, uploader)
 }
 
-/** 常用词条（一行一个）的通用逻辑：常用关键词 / 常用后缀 / 常用排除词 / 常用上传者 / 常用路径 / 常用排除后缀/路径/上传者共用。 */
+/**
+ * 常用目录剪枝词（v1.4.8）：作用于「剪枝关键词」输入框——把常剪枝的目录词（如 `旧版`, `回收站`）
+ * 存起来，点一下直接填进剪枝框，长按删除。单独 key（[PREFS_KEY]），最多 [MAX_COUNT] 个。
+ */
+object PruneFavorites {
+    const val MAX_COUNT = 30
+    const val PREFS_KEY = "fav_prune_keywords"
+
+    fun parse(raw: String?): List<String> = ChipList.parse(raw, MAX_COUNT)
+
+    fun serialize(items: List<String>): String = ChipList.serialize(items)
+
+    fun contains(items: List<String>, word: String): Boolean = ChipList.contains(items, word)
+
+    fun add(items: List<String>, word: String): List<String> = ChipList.add(items, word, MAX_COUNT)
+
+    fun remove(items: List<String>, word: String): List<String> = ChipList.remove(items, word)
+}
+
+/**
+ * 常用文件名模板（v1.4.8）：作用于「保存文件名模板」输入框——把常用的命名模板
+ * （如 `{index}_{name}`、`{group}_{name}`）存起来，点一下直接填进模板框，长按删除。
+ * 单独 key（[PREFS_KEY]），最多 [MAX_COUNT] 个。
+ */
+object FileNameTemplateFavorites {
+    const val MAX_COUNT = 20
+    const val PREFS_KEY = "fav_file_name_templates"
+
+    fun parse(raw: String?): List<String> = ChipList.parse(raw, MAX_COUNT)
+
+    fun serialize(items: List<String>): String = ChipList.serialize(items)
+
+    fun contains(items: List<String>, template: String): Boolean = ChipList.contains(items, template)
+
+    fun add(items: List<String>, template: String): List<String> = ChipList.add(items, template, MAX_COUNT)
+
+    fun remove(items: List<String>, template: String): List<String> = ChipList.remove(items, template)
+}
+
+/** 常用词条（一行一个）的通用逻辑：常用关键词 / 常用后缀 / 常用排除词 / 常用上传者 / 常用路径 / 常用剪枝词 / 常用文件名模板 / 常用排除后缀/路径/上传者共用。 */
 internal object ChipList {
     fun parse(raw: String?, max: Int): List<String> {
         if (raw.isNullOrBlank()) return emptyList()

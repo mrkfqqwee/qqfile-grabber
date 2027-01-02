@@ -80,6 +80,13 @@ class FilterCodecTest {
         nameHasLetter = true,
         excludeNameCjk = true,
         excludeNameDigit = true,
+        // v1.4.8
+        nameRegex = "^第[0-9]+课.*\\.pdf$",
+        keywordBaseNameOnly = true,
+        uploadHourStart = "22",
+        uploadHourEnd = "6",
+        minFolderDepth = "1",
+        maxFolderDepth = "3",
     )
 
     @Test
@@ -166,6 +173,12 @@ class FilterCodecTest {
         assertTrue(back.nameHasLetter)
         assertTrue(back.excludeNameCjk)
         assertTrue(back.excludeNameDigit)
+        assertEquals("^第[0-9]+课.*\\.pdf$", back.nameRegex)
+        assertTrue(back.keywordBaseNameOnly)
+        assertEquals("22", back.uploadHourStart)
+        assertEquals("6", back.uploadHourEnd)
+        assertEquals("1", back.minFolderDepth)
+        assertEquals("3", back.maxFolderDepth)
     }
 
     @Test

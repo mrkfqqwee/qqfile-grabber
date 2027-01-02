@@ -869,4 +869,102 @@ class ScanConfigTest {
         assertTrue(ScanConfig(nameHasDigit = true, nfkc = true).matches(entry("x².pdf"), now))
         assertFalse(ScanConfig(nameHasDigit = true, nfkc = false).matches(entry("x².pdf"), now))
     }
+
+    // ---------- v1.4.8 新增 ----------
+
+    @Test
+    fun v148_nameRegex_matchesFullNameIgnoringCase_andInvalidRegexNeverHits() {
+        val cfg = ScanConfig(nameRegex = "^第[0-9]+课.*\\.pdf$")
+        assertTrue(cfg.matches(entry("第12课 数学.PDF"), now))
+        assertFalse(cfg.matches(entry("第12课 数学.mp4"), now))
+        assertFalse(cfg.matches(entry("数学 第12课.pdf"), now))
+        // 空正则 = 不用，不拦任何文件
+        assertTrue(ScanConfig().matches(entry("任意文件.xyz"), now))
+        // 非法正则核心层不抛异常，按不命中处理
+        val bad = ScanConfig(nameRegex = "[")
+        assertFalse(bad.matches(entry("任意.pdf"), now))
+        // NFKC 开启时全角数字归一后再匹配
+        val nf = ScanConfig(nameRegex = "第123课", nfkc = true)
+        assertTrue(nf.matches(entry("第１２３课.pdf"), now))
+    }
+
+    @Test
+    fun v148_keywordBaseNameOnly_ignoresExtensionForKeywordAndExclude() {
+        // 默认（不勾）：搜 pdf 会命中所有 pdf 文件（因为扩展名也在 lower 里）
+        assertTrue(ScanConfig(keyword = "pdf").matches(entry("数学.pdf"), now))
+        // 勾上后只匹配去掉扩展名的主体：数学.pdf 的主体是 数学，不含 pdf
+        val cfg = ScanConfig(keyword = "pdf", keywordBaseNameOnly = true)
+        assertFalse(cfg.matches(entry("数学.pdf"), now))
+        assertTrue(cfg.matches(entry("pdf资料.txt"), now))
+        // 排除词也走名字主体：资料答案.pdf 的主体含答案 → 排除；资料.txt 不排除
+        val ex = ScanConfig(keyword = "资料", excludeKeyword = "答案", keywordBaseNameOnly = true)
+        assertFalse(ex.matches(entry("资料答案.pdf"), now))
+        assertTrue(ex.matches(entry("资料.txt"), now))
+        // 结尾匹配 + 只匹配主体：答案 能命中 数学答案.pdf；pdf 不会因扩展名命中 a.pdf
+        val suffix = ScanConfig(keyword = "答案", keywordMode = NameMatchMode.SUFFIX.key, keywordBaseNameOnly = true)
+        assertTrue(suffix.matches(entry("数学答案.pdf"), now))
+        val suffixPdf = ScanConfig(keyword = "pdf", keywordMode = NameMatchMode.SUFFIX.key, keywordBaseNameOnly = true)
+        assertFalse(suffixPdf.matches(entry("a.pdf"), now))
+        // 通配符也作用在名字主体上：*.pdf 不会命中数学.pdf
+        val wild = ScanConfig(keyword = "*.pdf", wildcard = true, keywordBaseNameOnly = true)
+        assertFalse(wild.matches(entry("数学.pdf"), now))
+        assertTrue(wild.matches(entry("数学.pdf.txt"), now)) // 主体 数学.pdf，能命中 *.pdf
+    }
+
+    @Test
+    fun v148_uploadHourRange_usesBeijingHour_supportsOpenEndsAndOvernight() {
+        fun tsAt(hour: Int): Long = 86400L + ((hour - 8 + 24) % 24) * 3600L
+        val night = ScanConfig(uploadHourStart = 22, uploadHourEnd = 6)
+        assertTrue(night.matches(entry("a.pdf", uploadTimeSec = tsAt(22)), now))
+        assertTrue(night.matches(entry("a.pdf", uploadTimeSec = tsAt(23)), now))
+        assertTrue(night.matches(entry("a.pdf", uploadTimeSec = tsAt(0)), now))
+        assertTrue(night.matches(entry("a.pdf", uploadTimeSec = tsAt(6)), now))
+        assertFalse(night.matches(entry("a.pdf", uploadTimeSec = tsAt(7)), now))
+        assertFalse(night.matches(entry("a.pdf", uploadTimeSec = tsAt(12)), now))
+        assertFalse(night.matches(entry("a.pdf", uploadTimeSec = tsAt(21)), now))
+        // 上传时间未知（<=0）不过滤
+        assertTrue(night.matches(entry("a.pdf", uploadTimeSec = 0), now))
+        // 只填开始 / 只填结束
+        val startOnly = ScanConfig(uploadHourStart = 20)
+        assertTrue(startOnly.matches(entry("a.pdf", uploadTimeSec = tsAt(20)), now))
+        assertTrue(startOnly.matches(entry("a.pdf", uploadTimeSec = tsAt(23)), now))
+        assertFalse(startOnly.matches(entry("a.pdf", uploadTimeSec = tsAt(19)), now))
+        val endOnly = ScanConfig(uploadHourEnd = 6)
+        assertTrue(endOnly.matches(entry("a.pdf", uploadTimeSec = tsAt(0)), now))
+        assertTrue(endOnly.matches(entry("a.pdf", uploadTimeSec = tsAt(6)), now))
+        assertFalse(endOnly.matches(entry("a.pdf", uploadTimeSec = tsAt(7)), now))
+        // 白天区间
+        val day = ScanConfig(uploadHourStart = 9, uploadHourEnd = 17)
+        assertTrue(day.matches(entry("a.pdf", uploadTimeSec = tsAt(9)), now))
+        assertTrue(day.matches(entry("a.pdf", uploadTimeSec = tsAt(17)), now))
+        assertFalse(day.matches(entry("a.pdf", uploadTimeSec = tsAt(8)), now))
+        assertFalse(day.matches(entry("a.pdf", uploadTimeSec = tsAt(18)), now))
+        // 未设置 = 不限
+        assertTrue(ScanConfig().matches(entry("a.pdf", uploadTimeSec = tsAt(3)), now))
+    }
+
+    @Test
+    fun v148_folderDepth_countsPathSegments_andFiltersRange() {
+        assertEquals(0, ScanConfig.folderDepth(""))
+        assertEquals(0, ScanConfig.folderDepth("/"))
+        assertEquals(1, ScanConfig.folderDepth("/资料"))
+        assertEquals(2, ScanConfig.folderDepth("/资料/子目录"))
+        assertEquals(2, ScanConfig.folderDepth("//资料//子目录/"))
+        assertEquals(2, ScanConfig.folderDepth("资料\\子目录"))
+        val min1 = ScanConfig(minFolderDepth = 1)
+        assertFalse(min1.matches(entry("a.pdf"), now, ""))
+        assertFalse(min1.matches(entry("a.pdf"), now, "/"))
+        assertTrue(min1.matches(entry("a.pdf"), now, "/资料"))
+        assertTrue(min1.matches(entry("a.pdf"), now, "/资料/子目录"))
+        val max1 = ScanConfig(maxFolderDepth = 1)
+        assertTrue(max1.matches(entry("a.pdf"), now, ""))
+        assertTrue(max1.matches(entry("a.pdf"), now, "/资料"))
+        assertFalse(max1.matches(entry("a.pdf"), now, "/资料/子目录"))
+        val exactly1 = ScanConfig(minFolderDepth = 1, maxFolderDepth = 1)
+        assertFalse(exactly1.matches(entry("a.pdf"), now, ""))
+        assertTrue(exactly1.matches(entry("a.pdf"), now, "/资料"))
+        assertFalse(exactly1.matches(entry("a.pdf"), now, "/资料/子目录"))
+        // 默认 0/0 = 不限
+        assertTrue(ScanConfig().matches(entry("a.pdf"), now, "/资料/子目录"))
+    }
 }
