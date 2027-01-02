@@ -480,4 +480,110 @@ class PreviewFilterTest {
         assertEquals(files.size, PreviewFilter.filter(files, "folder:").size) // 空值按忽略
         assertEquals(files.size, PreviewFilter.filter(files, "  ").size)
     }
+
+    // ---------- v1.7.23：day / quarter / pathlen / groupcode / dup 五个新字段 ----------
+
+    @Test
+    fun v1723_dayQuarterPathLenGroupCodeDupFields() {
+        fun ts(y: Int, mo: Int, d: Int, h: Int = 10): Long =
+            java.time.LocalDateTime.of(y, mo, d, h, 0).toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        val files = listOf(
+            m("a", "报告.pdf", "/资料/a", "张三", "学习群", 111L).copy(
+                uploadTimeSec = ts(2024, 1, 5), md5 = "AAA",
+            ),
+            m("b", "报告.PDF", "/资料", "李四", "学习群", 111L).copy(
+                uploadTimeSec = ts(2024, 4, 6), md5 = "bbb",
+            ),
+            m("c", "同名.txt", "/资料/a", "张三", "闲聊群", 222L).copy(
+                uploadTimeSec = ts(2024, 4, 15), md5 = "AAA",
+            ),
+            m("d", "根.txt", "", "张三", "闲聊群", 222L).copy(
+                uploadTimeSec = ts(2024, 7, 20), md5 = "",
+            ),
+            m("e", "无时间.txt", "/资料", "张三", "学习群", 111L).copy(uploadTimeSec = 0L),
+        )
+        fun hit(q: String) = PreviewFilter.filter(files, q).map { it.fileId }.toSet()
+        val all = setOf("a", "b", "c", "d", "e")
+
+        // day: 北京时间上传日 1~31；未知时间不命中；越界/非法忽略
+        assertEquals(setOf("a"), hit("day:5"))
+        assertEquals(setOf("a", "b"), hit("上传日:1-10"))
+        assertEquals(setOf("c", "d"), hit("几号:>=15"))
+        assertEquals(setOf("c", "d", "e"), hit("-day:1-10"))
+        assertEquals(all, hit("day:32"))
+        assertEquals(all, hit("day:0"))
+        assertEquals(all, hit("day:abc"))
+
+        // quarter: 上传季度 1~4；支持 Q1 / 第1季度 写法、区间；未知时间不命中
+        assertEquals(setOf("a"), hit("quarter:Q1"))
+        assertEquals(setOf("b", "c"), hit("quarter:2"))
+        assertEquals(setOf("b", "c"), hit("上传季度:第2季度"))
+        assertEquals(setOf("a", "b", "c"), hit("quarter:1-2"))
+        assertEquals(setOf("a", "b", "c", "d"), hit("quarter:Q1-Q3"))
+        assertEquals(setOf("d"), hit("quarter:>=3"))
+        assertEquals(setOf("b", "c", "d", "e"), hit("-quarter:Q1"))
+        assertEquals(all, hit("quarter:5"))
+        assertEquals(all, hit("quarter:Q9"))
+
+        // pathlen: 文件夹路径 trim 后码点数（根目录 0，包含 / 分隔符）
+        assertEquals(setOf("d"), hit("pathlen:0"))
+        assertEquals(setOf("a", "c"), hit("pathlen:>=4"))
+        assertEquals(setOf("a", "b", "c", "e"), hit("路径长度:3-5"))
+        assertEquals(setOf("a", "c"), hit("目录长度:5"))
+        assertEquals(setOf("b", "d", "e"), hit("-pathlen:5"))
+        assertEquals(all, hit("pathlen:"))
+
+        // groupcode: 只匹配群号数字，支持通配符/或条件/排除；群号 <= 0 不命中
+        assertEquals(setOf("c", "d"), hit("groupcode:222"))
+        assertEquals(setOf("a", "b", "e"), hit("群号:111"))
+        assertEquals(setOf("c", "d"), hit("groupcode:22*"))
+        assertEquals(all, hit("groupcode:111|222"))
+        assertEquals(setOf("a", "b", "e"), hit("-groupcode:222"))
+        val invalid = listOf(
+            m("x", "有效群号.pdf", "", "张三", "学习群", 111L),
+            m("y", "无群号.pdf", "", "张三", "学习群", 0L),
+        )
+        assertEquals(listOf("x"), PreviewFilter.filter(invalid, "groupcode:*").map { it.fileId })
+        assertEquals(invalid.size, PreviewFilter.filter(invalid, "groupcode:").size)
+
+        // dup: 按当前候选内重复统计；同名 trim 忽略大小写、MD5 忽略大小写；空不参与；支持排除
+        assertEquals(setOf("a", "b"), hit("dup:name"))
+        assertEquals(setOf("a", "b"), hit("重复:文件名"))
+        assertEquals(setOf("a", "c"), hit("dup:md5"))
+        assertEquals(setOf("a", "c"), hit("duplicate:哈希"))
+        assertEquals(setOf("c", "d", "e"), hit("-dup:name"))
+        assertEquals(setOf("b", "d", "e"), hit("-dup:md5"))
+        assertEquals(setOf("a"), hit("dup:name dup:md5"))
+        assertEquals(all, hit("dup:bogus")) // 不支持的值按忽略
+        // 候选集变小时重复关系跟着变：去掉 b 后同名只剩 a 的 report 一个词条（c 叫「同名」），同名重复消失；a/c 仍同 MD5
+        val subset = files.filter { it.fileId != "b" }
+        assertEquals(emptyList<String>(), PreviewFilter.filter(subset, "dup:name").map { it.fileId })
+        assertEquals(listOf("a", "c"), PreviewFilter.filter(subset, "dup:md5").map { it.fileId })
+    }
+
+    @Test
+    fun v1723_fix_quarter_noDigitCutAndExclusiveBoundsIgnored() {
+        fun ts(y: Int, mo: Int, d: Int): Long =
+            java.time.LocalDateTime.of(y, mo, d, 10, 0).toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        val files = listOf(
+            m("a", "a.pdf", "", "张三", "学习群", 111L).copy(uploadTimeSec = ts(2024, 1, 5)),
+            m("b", "b.pdf", "", "张三", "学习群", 111L).copy(uploadTimeSec = ts(2024, 5, 6)),
+        )
+        fun hit(q: String) = PreviewFilter.filter(files, q).map { it.fileId }.toSet()
+        val all = setOf("a", "b")
+        // Q11~Q14 / Q10 / 第12季度 不是合法季度写法，应整体按非法忽略（不能把 Q11 截成 Q1 命中 a）
+        assertEquals(all, hit("quarter:Q11"))
+        assertEquals(all, hit("quarter:Q12"))
+        assertEquals(all, hit("quarter:Q13"))
+        assertEquals(all, hit("quarter:Q14"))
+        assertEquals(all, hit("quarter:Q10"))
+        assertEquals(all, hit("quarter:第12季度"))
+        // 合法写法照常
+        assertEquals(setOf("a"), hit("quarter:Q1"))
+        assertEquals(setOf("a", "b"), hit("quarter:Q1-Q2"))
+        // 排他边界越界（< 下界）按非法忽略，不能把列表筛空
+        assertEquals(all, hit("day:<1"))
+        assertEquals(all, hit("quarter:<1"))
+        assertEquals(all, hit("hour:<0"))
+    }
 }

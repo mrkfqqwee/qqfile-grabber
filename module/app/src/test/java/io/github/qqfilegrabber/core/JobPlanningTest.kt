@@ -339,7 +339,7 @@ class JobPlanningTest {
         assertEquals(SortMode.TIME_ASC, SortMode.fromKey("time_asc"))
         assertEquals("按下载次数", SortMode.labelOf("downloads_desc"))
         assertEquals("旧到新", SortMode.labelOf("time_asc"))
-        assertEquals(23, SortMode.KEYS.size)
+        assertEquals(24, SortMode.KEYS.size)
         // v1.3.5：key 前后带空格也能认
         assertEquals(SortMode.TIME_ASC, SortMode.fromKey(" time_asc "))
     }
@@ -538,7 +538,7 @@ class JobPlanningTest {
         assertEquals("自然倒序", SortMode.labelOf("name_natural_desc"))
         assertTrue(SortMode.KEYS.contains("downloads_asc"))
         assertTrue(SortMode.KEYS.contains("name_natural_desc"))
-        assertEquals(23, SortMode.KEYS.size)
+        assertEquals(24, SortMode.KEYS.size)
     }
 
     // ---------- v1.4.9 bug 修复 ----------
@@ -734,7 +734,7 @@ class JobPlanningTest {
         assertEquals(SortMode.EXT_TIME_DESC, SortMode.fromKey(" ext_time_desc "))
         assertEquals("按扩展名→新到旧", SortMode.labelOf("ext_time_desc"))
         assertTrue(SortMode.KEYS.contains("ext_time_desc"))
-        assertEquals(23, SortMode.KEYS.size)
+        assertEquals(24, SortMode.KEYS.size)
         // 不改原列表；空列表安全
         assertEquals("zip_old", list.first().fileId)
         assertTrue(JobPlanner.sort(emptyList(), "ext_time_desc").isEmpty())
@@ -771,7 +771,7 @@ class JobPlanningTest {
         assertEquals(SortMode.EXT_TIME_ASC, SortMode.fromKey(" ext_time_asc "))
         assertEquals("按扩展名→旧到新", SortMode.labelOf("ext_time_asc"))
         assertTrue(SortMode.KEYS.contains("ext_time_asc"))
-        assertEquals(23, SortMode.KEYS.size)
+        assertEquals(24, SortMode.KEYS.size)
         // 不改原列表；空列表安全
         assertEquals("zip_old", list.first().fileId)
         assertTrue(JobPlanner.sort(emptyList(), "ext_time_asc").isEmpty())
@@ -814,6 +814,34 @@ class JobPlanningTest {
             listOf("ascii_new", "full_old", "none"),
             JobPlanner.sort(list, SortMode.EXT_TIME_ASC.key, false).map { it.fileId },
         )
+    }
+
+    @Test
+    fun v1723_typeTimeDesc_groupsByCategoryThenNewestUnknownLast() {
+        fun me(id: String, name: String, t: Long) = MatchEntry(
+            fileId = id, name = name, folderPath = "", category = FileClassifier.categoryOf(name),
+            size = 10, busId = 102, uploadTimeSec = t,
+        )
+        val list = listOf(
+            me("doc_old", "a.pdf", 100),
+            me("zip_new", "z.zip", 500),
+            me("doc_unknown", "b.pdf", 0),
+            me("img_new", "c.jpg", 400),
+            me("doc_new", "c.pdf", 300),
+            me("img_old", "d.jpg", 50),
+            me("doc_tie_b", "B.pdf", 300),
+            me("doc_tie_a", "a.PDF", 300),
+        )
+        // 类型顺序：文档 → 图片 → 压缩包；同类型内新到旧、未知时间最后；同时间按名字忽略大小写、再按大小
+        val expected = listOf(
+            "doc_tie_a", "doc_tie_b", "doc_new", "doc_old", "doc_unknown",
+            "img_new", "img_old", "zip_new",
+        )
+        assertEquals(expected, JobPlanner.sort(list, SortMode.TYPE_TIME_DESC.key).map { it.fileId })
+        assertEquals(expected, JobPlanner.sort(list, " type_time_desc ").map { it.fileId })
+        assertEquals("按类型→新到旧", SortMode.labelOf("type_time_desc"))
+        assertEquals(SortMode.TYPE_TIME_DESC, SortMode.fromKey("type_time_desc"))
+        assertTrue(SortMode.KEYS.contains("type_time_desc"))
     }
 
 }

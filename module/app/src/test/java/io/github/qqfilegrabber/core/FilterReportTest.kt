@@ -392,4 +392,17 @@ class FilterReportTest {
         val plain = FilterReport.build(ScanConfig(), version = "1.7.21")
         assertFalse(plain.contains("文件名包含群号"))
     }
+
+    @Test
+    fun v1723_baseDigitConditionLinesListed_andDefaultNotShown() {
+        val txt = FilterReport.build(
+            ScanConfig(nameBaseAllDigits = true, excludeNameBaseAllDigits = true),
+            version = "1.7.23",
+        )
+        assertTrue(txt.contains("只抓文件名主体为纯数字：是（去掉扩展名并忽略首尾空白后全部是数字；空主体不算命中）"))
+        assertTrue(txt.contains("排除文件名主体为纯数字：是（去掉扩展名并忽略首尾空白后全部是数字；空主体不排除）"))
+        assertTrue(txt.contains("v1.7.23"))
+        val plain = FilterReport.build(ScanConfig(), version = "1.7.23")
+        assertFalse(plain.contains("文件名主体为纯数字"))
+    }
 }

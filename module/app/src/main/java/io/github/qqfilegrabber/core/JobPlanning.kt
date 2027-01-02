@@ -39,7 +39,9 @@ enum class SortMode(val key: String, val label: String) {
     // ---- v1.7.19 新增 ----
     EXT_TIME_DESC("ext_time_desc", "按扩展名→新到旧"),
     // ---- v1.7.21 新增 ----
-    EXT_TIME_ASC("ext_time_asc", "按扩展名→旧到新");
+    EXT_TIME_ASC("ext_time_asc", "按扩展名→旧到新"),
+    // ---- v1.7.23 新增 ----
+    TYPE_TIME_DESC("type_time_desc", "按类型→新到旧");
 
     companion object {
         val KEYS: List<String> = values().map { it.key }
@@ -189,6 +191,14 @@ object JobPlanner {
         SortMode.EXT_TIME_ASC -> matches.sortedWith(
             compareBy<MatchEntry> { sortExt(it.name, nfkc) }
                 .thenBy { if (it.uploadTimeSec <= 0L) Long.MAX_VALUE else it.uploadTimeSec }
+                .thenBy { it.name.lowercase(Locale.ROOT) }
+                .thenBy { it.size },
+        )
+        // v1.7.23 按类型→新到旧：类型顺序（文档→图片→视频→音频→压缩包→安装包→其他）；
+        // 同类型内上传时间降序（未知时间最后）；同时间按文件名忽略大小写，再按大小
+        SortMode.TYPE_TIME_DESC -> matches.sortedWith(
+            compareBy<MatchEntry> { it.category.ordinal }
+                .thenByDescending { if (it.uploadTimeSec <= 0L) Long.MIN_VALUE else it.uploadTimeSec }
                 .thenBy { it.name.lowercase(Locale.ROOT) }
                 .thenBy { it.size },
         )

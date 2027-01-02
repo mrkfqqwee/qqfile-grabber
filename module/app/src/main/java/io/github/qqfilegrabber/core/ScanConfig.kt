@@ -115,6 +115,8 @@ import java.util.TimeZone
  * @param maxBaseNameLen 文件名主体（去掉扩展名后）最长长度（v1.7.19，按码点；0 = 不限）
  * @param nameContainsGroupCode 只抓文件名（含扩展名）包含所在群号的文件（v1.7.21）；群号 <= 0 时不命中
  * @param excludeNameContainsGroupCode 排除文件名（含扩展名）包含所在群号的文件（v1.7.21）；群号 <= 0 时不排除
+ * @param nameBaseAllDigits 只抓文件名主体（去掉扩展名、忽略首尾空白）全是数字的文件（v1.7.23）；空主体不算
+ * @param excludeNameBaseAllDigits 排除文件名主体全是数字的文件（v1.7.23）；空主体不排除
  */
 data class ScanConfig(
     val groupCode: Long = 0,
@@ -316,6 +318,11 @@ data class ScanConfig(
     val nameContainsGroupCode: Boolean = false,
     /** 排除文件名（含扩展名）包含所在群号数字的文件；群号 <= 0 时不排除。 */
     val excludeNameContainsGroupCode: Boolean = false,
+    // ---- v1.7.23 新增 ----
+    /** 只抓文件名主体（去掉扩展名后，忽略首尾空白）全是数字的文件；空主体不算命中。 */
+    val nameBaseAllDigits: Boolean = false,
+    /** 排除文件名主体全是数字的文件；空主体不排除。 */
+    val excludeNameBaseAllDigits: Boolean = false,
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
@@ -654,6 +661,17 @@ data class ScanConfig(
             if (minBaseNameLen > 0 && len < minBaseNameLen) return false
             if (maxBaseNameLen > 0 && len > maxBaseNameLen) return false
         }
+        // v1.7.23：文件名主体纯数字（去掉扩展名并 trim 后全部是数字；空主体不算）
+        if (nameBaseAllDigits || excludeNameBaseAllDigits) {
+            // v1.7.23 修复：结尾是孤零零的点（如「123.」）按 FileClassifier 口径算无后缀，整个名字都是主体，
+            // 不能把末尾的点当扩展名分隔符去掉、误判成「123」纯数字
+            val trimmedName = lower.trim()
+            val base = if (FileClassifier.extensionOf(trimmedName).isEmpty()) trimmedName
+            else baseNameWithoutExt(trimmedName).trim()
+            val allDigits = base.isNotEmpty() && base.all { it.isDigit() }
+            if (nameBaseAllDigits && !allDigits) return false
+            if (excludeNameBaseAllDigits && allDigits) return false
+        }
 
         // 2) 类型：大类勾选 ∪ 自定义后缀 ∪ 空白后缀；三者都没填 = 不限类型（只靠名称/大小/时间过滤）
         val noTypeFilter = types.isEmpty() && customExts.isEmpty() && !noExt
@@ -912,6 +930,22 @@ data class ScanConfig(
             if (uploadTimeSec <= 0L) return 0
             val daySec = ((uploadTimeSec + 8L * 3600L) % 86400L + 86400L) % 86400L
             return (daySec / 3600L).toInt()
+        }
+
+        /** v1.7.23：上传时间（秒）→ 北京时间日（1~31）；<=0 或失败返回 0。供预览搜索 day: 用。 */
+        fun beijingDay(uploadTimeSec: Long): Int {
+            if (uploadTimeSec <= 0L) return 0
+            return runCatching {
+                val fmt = SimpleDateFormat("dd", Locale.US)
+                fmt.timeZone = TimeZone.getTimeZone("UTC")
+                fmt.format(Date((uploadTimeSec + 8L * 3600L) * 1000L)).toInt()
+            }.getOrDefault(0)
+        }
+
+        /** v1.7.23：上传时间（秒）→ 北京时间季度（1~4）；<=0 或失败返回 0。供预览搜索 quarter: 用。 */
+        fun beijingQuarter(uploadTimeSec: Long): Int {
+            val m = beijingMonth(uploadTimeSec)
+            return if (m in 1..12) (m - 1) / 3 + 1 else 0
         }
 
         /**

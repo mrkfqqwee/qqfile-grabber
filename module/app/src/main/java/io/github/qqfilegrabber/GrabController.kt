@@ -1,6 +1,7 @@
 package io.github.qqfilegrabber
 
 import io.github.qqfilegrabber.core.CategoryStatsCsv
+import io.github.qqfilegrabber.core.CategoryMonthCsv
 import io.github.qqfilegrabber.core.DayStatsCsv
 import io.github.qqfilegrabber.core.DirLayout
 import io.github.qqfilegrabber.core.DoneCsv
@@ -14,6 +15,7 @@ import io.github.qqfilegrabber.core.DownloadTask
 import io.github.qqfilegrabber.core.FileClassifier
 import io.github.qqfilegrabber.core.DuplicateCsv
 import io.github.qqfilegrabber.core.ExtStatsCsv
+import io.github.qqfilegrabber.core.ExtSizeCsv
 import io.github.qqfilegrabber.core.FolderStatsCsv
 import io.github.qqfilegrabber.core.FileSink
 import io.github.qqfilegrabber.core.FilterReport
@@ -1201,6 +1203,44 @@ object GrabController {
             val rows = UploaderMonthCsv.rows(list)
             val path = sink.writeText("上传者月份交叉统计_$ts.csv", UploaderMonthCsv.build(list))
             if (path != null) GrabLog.i("上传者×月份交叉统计已导出：$path（${rows.size} 行 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按扩展名 × 大小档交叉统计 CSV（v1.7.23）：每种扩展名在四档大小（小于1MB / 1-10MB / 10-100MB / 100MB以上）
+     * 各有几个文件、总大小、文件数占比写到 保存根目录/扩展名大小档交叉统计_时间.csv；NFKC 跟随上次扫描配置。
+     * 没有命中或写盘失败返回 null。
+     */
+    fun exportExtSizeCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val nfkc = lastConfig?.nfkc == true
+            val rows = ExtSizeCsv.rows(list, nfkc)
+            val path = sink.writeText("扩展名大小档交叉统计_$ts.csv", ExtSizeCsv.build(list, nfkc))
+            if (path != null) GrabLog.i("扩展名×大小档交叉统计已导出：$path（${rows.size} 行 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按文件类型 × 月份交叉统计 CSV（v1.7.23）：每个大类各上传月份（yyyy-MM 或未知时间）的文件数、总大小、
+     * 类型内占比写到 保存根目录/类型月份交叉统计_时间.csv；没有命中或写盘失败返回 null。
+     */
+    fun exportCategoryMonthCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = CategoryMonthCsv.rows(list)
+            val path = sink.writeText("类型月份交叉统计_$ts.csv", CategoryMonthCsv.build(list))
+            if (path != null) GrabLog.i("类型×月份交叉统计已导出：$path（${rows.size} 行 / ${list.size} 个文件）")
             path
         }.getOrNull()
     }

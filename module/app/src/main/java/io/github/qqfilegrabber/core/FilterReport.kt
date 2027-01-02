@@ -101,6 +101,9 @@ object FilterReport {
         addIf(conds, cfg.excludeNameContainsGroup, "排除文件名包含群名：是（文件名含扩展名，忽略大小写；群名为空时不排除）")
         addIf(conds, cfg.nameContainsGroupCode, "只抓文件名包含群号：是（文件名含扩展名；群号 <= 0 时不命中）")
         addIf(conds, cfg.excludeNameContainsGroupCode, "排除文件名包含群号：是（文件名含扩展名；群号 <= 0 时不排除）")
+        // v1.7.23：文件名主体纯数字（只抓 / 排除）
+        addIf(conds, cfg.nameBaseAllDigits, "只抓文件名主体为纯数字：是（去掉扩展名并忽略首尾空白后全部是数字；空主体不算命中）")
+        addIf(conds, cfg.excludeNameBaseAllDigits, "排除文件名主体为纯数字：是（去掉扩展名并忽略首尾空白后全部是数字；空主体不排除）")
 
         addIf(conds, cfg.skipHidden, "排除隐藏文件：是（文件名以 . 开头的不要）")
         addIf(conds, cfg.skipEmpty, "跳过 0 字节空文件：是")

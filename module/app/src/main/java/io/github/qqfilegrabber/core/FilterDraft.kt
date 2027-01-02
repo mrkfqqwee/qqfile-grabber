@@ -162,6 +162,9 @@ data class FilterDraft(
     // ---- v1.7.21 新增 ----
     val nameContainsGroupCode: Boolean = false,
     val excludeNameContainsGroupCode: Boolean = false,
+    // ---- v1.7.23 新增 ----
+    val nameBaseAllDigits: Boolean = false,
+    val excludeNameBaseAllDigits: Boolean = false,
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -309,6 +312,9 @@ data class FilterDraft(
         // v1.7.21
         append("nameContainsGroupCode=").append(nameContainsGroupCode).append('\n')
         append("excludeNameContainsGroupCode=").append(excludeNameContainsGroupCode).append('\n')
+        // v1.7.23
+        append("nameBaseAllDigits=").append(nameBaseAllDigits).append('\n')
+        append("excludeNameBaseAllDigits=").append(excludeNameBaseAllDigits).append('\n')
     }
 
     companion object {
@@ -458,6 +464,8 @@ data class FilterDraft(
                     "maxBaseNameLen" -> d.copy(maxBaseNameLen = v)
                     "nameContainsGroupCode" -> d.copy(nameContainsGroupCode = v.toBoolean())
                     "excludeNameContainsGroupCode" -> d.copy(excludeNameContainsGroupCode = v.toBoolean())
+                    "nameBaseAllDigits" -> d.copy(nameBaseAllDigits = v.toBoolean())
+                    "excludeNameBaseAllDigits" -> d.copy(excludeNameBaseAllDigits = v.toBoolean())
                     else -> d
                 }
             }

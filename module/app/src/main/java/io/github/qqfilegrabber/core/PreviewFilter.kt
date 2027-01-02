@@ -24,6 +24,12 @@ import java.util.Locale
  *   `weekday:周一-周五` / `weekday:周末` / `星期:` 按上传星期（支持周一~周日、1~7、区间、工作日、周末）；
  *   `year:2024-2026` / `年份:` 按北京时间上传年份比较/区间；`month:6-8` / `月份:` 按上传月份 1~12 比较/区间；
  *   `folder:课件` / `文件夹名:` / `目录名:` 只搜所在文件夹的最后一级目录名（根目录没有目录名，不命中）；
+ *   v1.7.23：`day:1-15` / `上传日:` / `几号:` 按北京时间上传日 1~31 比较/区间（未知时间不命中）；
+ *   `quarter:1-2` / `quarter:Q2` / `上传季度:` 按上传季度 1~4 比较/区间（支持 Q1~Q4、第1季度 写法；未知时间不命中）；
+ *   `pathlen:>=10` / `路径长度:` / `目录长度:` 按所在文件夹路径 trim 后码点数比较/区间（根目录 0，包含 / 分隔符）；
+ *   `groupcode:123456` / `群号:` 只搜群号数字（包含/通配符/或条件；群号 <= 0 不命中）；
+ *   `dup:name` / `dup:md5` / `重复:` 只看当前预览候选里同名（trim 忽略大小写）或同 MD5 出现 >=2 次的重复文件，
+ *     空名字/空 MD5 不参与；支持 `-dup:name` 排除重复（只显示不重复的）；
  *   `time:7d` / `日期:` / `时间:` / `上传时间:` 按上传时间筛：`7d` / `24h` = 最近 N 天/小时，`unknown` = 时间未知，
  *     `>2026-01-01` / `>=` / `<` / `<=` / `=2026-01-01`（整天）或区间 `2026-01-01..2026-12-31`（含起止当天）；
  *   `re:^第\\d+课` / `正则:` 文件名正则（忽略大小写；语法不对按忽略这个词处理，不会把列表清空）。
@@ -37,6 +43,7 @@ object PreviewFilter {
     private enum class Field {
         ANY, NAME, BASE, EXT, PATH, UPLOADER, GROUP, TYPE, SIZE, DOWNLOADS, NAME_LEN, FOLDER_DEPTH, TIME, REGEX, MD5, FILE_ID,
         FOLDER_NAME, HOUR, WEEKDAY, YEAR, MONTH,
+        DAY, QUARTER, PATH_LEN, GROUP_CODE, DUPLICATE,
     }
 
     private data class NumCmp(
@@ -91,6 +98,8 @@ object PreviewFilter {
         data class Time(val cond: TimeCond) : Rule()
         data class Pattern(val regex: Regex) : Rule()
         data class Weekday(val mask: Int) : Rule()
+        // v1.7.23：重复文件（按当前预览候选统计；byMd5=true 按 MD5，否则按 trim 忽略大小写的文件名）
+        data class Duplicate(val byMd5: Boolean) : Rule()
     }
 
     private data class Term(val rule: Rule)
@@ -250,18 +259,30 @@ object PreviewFilter {
         }
     }
 
-    /** v1.7.21：小时（0~23）/ 年份（1970~2100）/ 月份（1~12）的数值比较，越界按非法忽略。 */
+    /** v1.7.21：小时（0~23）/ 年份（1970~2100）/ 月份（1~12）的数值比较，越界按非法忽略。v1.7.23 增加日（1~31）/季度（1~4）。 */
     private fun parseBoundedNumCmp(raw: String, field: Field): NumCmp? {
-        val cmp = parseNumCmp(raw, isSize = false) ?: return null
+        val input = if (field == Field.QUARTER) normalizeQuarterValue(raw) else raw
+        val cmp = parseNumCmp(input, isSize = false) ?: return null
         val (lo, hi) = when (field) {
             Field.HOUR -> 0L to 23L
             Field.YEAR -> 1970L to 2100L
             Field.MONTH -> 1L to 12L
+            Field.DAY -> 1L to 31L
+            Field.QUARTER -> 1L to 4L
             else -> return cmp
         }
         if (cmp.min != null && (cmp.min < lo || cmp.min > hi || (cmp.minExclusive && cmp.min >= hi))) return null
         if (cmp.max != null && (cmp.max < lo || cmp.max > hi || (cmp.maxExclusive && cmp.max <= lo))) return null
         return cmp
+    }
+
+    /** v1.7.23：季度写法归一：Q1~Q4 / 第1季度~第4季度 → 1~4；区间两侧也可写（Q1-Q2 → 1-2）。 */
+    private fun normalizeQuarterValue(raw: String): String {
+        var s = raw.trim()
+        // v1.7.23 修复：Q 后面的数字两侧加边界，避免 Q11 / Q12 / Q13 / Q14 被截成合法的 Q1~Q4
+        s = Regex("(?i)(?<![a-z0-9])q\\s*([1-4])(?![0-9])").replace(s) { it.groupValues[1] }
+        s = Regex("(?<![0-9])第?([1-4])季度(?![0-9])").replace(s) { it.groupValues[1] }
+        return s
     }
 
     private fun parseTerm(raw: String): Term? {
@@ -293,6 +314,12 @@ object PreviewFilter {
             "weekday", "week", "星期", "上传星期", "周" -> Field.WEEKDAY
             "year", "uploadyear", "upload_year", "年份", "上传年份" -> Field.YEAR
             "month", "uploadmonth", "upload_month", "月份", "上传月份" -> Field.MONTH
+            // v1.7.23
+            "day", "uploadday", "upload_day", "上传日", "上传几号", "几号" -> Field.DAY
+            "quarter", "uploadquarter", "upload_quarter", "季度", "上传季度" -> Field.QUARTER
+            "pathlen", "path_len", "pathlength", "路径长度", "文件夹路径长度", "目录长度" -> Field.PATH_LEN
+            "groupcode", "group_code", "群号", "群代码", "群聊号" -> Field.GROUP_CODE
+            "dup", "dupe", "duplicate", "重复", "重复文件" -> Field.DUPLICATE
             else -> Field.ANY
         }
         if (field == Field.ANY) {
@@ -317,15 +344,23 @@ object PreviewFilter {
                 val alts = typeAlts(value)
                 if (alts.isEmpty()) null else Term(Rule.Text(Field.TYPE, alts))
             }
-            Field.NAME, Field.BASE, Field.PATH, Field.UPLOADER, Field.GROUP, Field.MD5, Field.FILE_ID, Field.FOLDER_NAME -> {
+            Field.NAME, Field.BASE, Field.PATH, Field.UPLOADER, Field.GROUP, Field.MD5, Field.FILE_ID, Field.FOLDER_NAME, Field.GROUP_CODE -> {
                 val alts = textAlts(value)
                 if (alts.isEmpty()) null else Term(Rule.Text(field, alts))
             }
             Field.SIZE -> parseNumCmp(value, isSize = true)?.let { Term(Rule.Number(Field.SIZE, it)) }
-            Field.DOWNLOADS, Field.NAME_LEN, Field.FOLDER_DEPTH ->
+            Field.DOWNLOADS, Field.NAME_LEN, Field.FOLDER_DEPTH, Field.PATH_LEN ->
                 parseNumCmp(value, isSize = false)?.let { Term(Rule.Number(field, it)) }
-            Field.HOUR, Field.YEAR, Field.MONTH ->
+            Field.HOUR, Field.YEAR, Field.MONTH, Field.DAY, Field.QUARTER ->
                 parseBoundedNumCmp(value, field)?.let { Term(Rule.Number(field, it)) }
+            Field.DUPLICATE -> {
+                val byMd5 = when (value.trim().lowercase(Locale.ROOT)) {
+                    "md5", "hash", "哈希", "md5哈希" -> true
+                    "name", "文件名", "同名", "名称" -> false
+                    else -> return null
+                }
+                Term(Rule.Duplicate(byMd5))
+            }
             Field.WEEKDAY -> {
                 val mask = ScanConfig.parseWeekdayMask(value)
                 if (mask == 0) null else Term(Rule.Weekday(mask))
@@ -342,8 +377,21 @@ object PreviewFilter {
     private fun matchText(valueLower: String, alt: String): Boolean =
         if (Wildcard.hasWildcard(alt)) Wildcard.matches(valueLower, alt) else valueLower.contains(alt)
 
-    private fun hit(m: MatchEntry, rule: Rule, nowSec: Long): Boolean = when (rule) {
+    private fun hit(
+        m: MatchEntry,
+        rule: Rule,
+        nowSec: Long,
+        dupNames: Set<String> = emptySet(),
+        dupMd5s: Set<String> = emptySet(),
+    ): Boolean = when (rule) {
         is Rule.Pattern -> rule.regex.containsMatchIn(m.name)
+        is Rule.Duplicate -> if (rule.byMd5) {
+            val h = m.md5.trim().lowercase(Locale.ROOT)
+            h.isNotEmpty() && h in dupMd5s
+        } else {
+            val n = m.name.trim().lowercase(Locale.ROOT)
+            n.isNotEmpty() && n in dupNames
+        }
         is Rule.Number -> {
             val v: Long? = when (rule.field) {
                 Field.SIZE -> m.size
@@ -352,9 +400,15 @@ object PreviewFilter {
                     n.codePointCount(0, n.length).toLong()
                 }
                 Field.FOLDER_DEPTH -> ScanConfig.folderDepth(m.folderPath).toLong()
+                Field.PATH_LEN -> {
+                    val p = m.folderPath.trim()
+                    p.codePointCount(0, p.length).toLong()
+                }
                 Field.HOUR -> if (m.uploadTimeSec > 0L) ScanConfig.beijingHour(m.uploadTimeSec).toLong() else null
                 Field.YEAR -> if (m.uploadTimeSec > 0L) ScanConfig.beijingYear(m.uploadTimeSec).toLong() else null
                 Field.MONTH -> if (m.uploadTimeSec > 0L) ScanConfig.beijingMonth(m.uploadTimeSec).toLong() else null
+                Field.DAY -> if (m.uploadTimeSec > 0L) ScanConfig.beijingDay(m.uploadTimeSec).toLong() else null
+                Field.QUARTER -> if (m.uploadTimeSec > 0L) ScanConfig.beijingQuarter(m.uploadTimeSec).toLong() else null
                 else -> m.downloadTimes.toLong()
             }
             v != null && rule.cmp.test(v)
@@ -417,6 +471,11 @@ object PreviewFilter {
                 val code = m.groupCode.toString()
                 rule.alts.any { matchText(gn, it) || matchText(code, it) }
             }
+            Field.GROUP_CODE -> {
+                // v1.7.23：只匹配群号数字；群号 <= 0 视为无效不命中
+                val code = if (m.groupCode > 0L) m.groupCode.toString() else ""
+                code.isNotEmpty() && rule.alts.any { matchText(code, it) }
+            }
             Field.FOLDER_NAME -> {
                 val p = m.folderPath.trim().trimEnd('/', '\\')
                 val folder = p.substringAfterLast('/').substringAfterLast('\\').lowercase(Locale.ROOT)
@@ -448,8 +507,29 @@ object PreviewFilter {
         }
         if (positive.isEmpty() && negative.isEmpty()) return matches
         if (matches.isEmpty()) return matches
+        // v1.7.23：只在查询里出现 dup: 时才统计重复键，避免普通预览筛选多扫一遍
+        val allRules = positive.map { it.rule } + negative.map { it.rule }
+        val needDupName = allRules.any { it is Rule.Duplicate && !it.byMd5 }
+        val needDupMd5 = allRules.any { it is Rule.Duplicate && it.byMd5 }
+        val dupNames: Set<String> = if (needDupName) {
+            matches.asSequence()
+                .map { it.name.trim().lowercase(Locale.ROOT) }
+                .filter { it.isNotEmpty() }
+                .groupingBy { it }.eachCount().filterValues { it >= 2 }.keys
+        } else {
+            emptySet()
+        }
+        val dupMd5s: Set<String> = if (needDupMd5) {
+            matches.asSequence()
+                .map { it.md5.trim().lowercase(Locale.ROOT) }
+                .filter { it.isNotEmpty() }
+                .groupingBy { it }.eachCount().filterValues { it >= 2 }.keys
+        } else {
+            emptySet()
+        }
         return matches.filter { m ->
-            positive.all { hit(m, it.rule, nowSec) } && negative.none { hit(m, it.rule, nowSec) }
+            positive.all { hit(m, it.rule, nowSec, dupNames, dupMd5s) } &&
+                negative.none { hit(m, it.rule, nowSec, dupNames, dupMd5s) }
         }
     }
 }

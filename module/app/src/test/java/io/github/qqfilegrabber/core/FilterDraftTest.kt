@@ -864,4 +864,27 @@ class FilterDraftTest {
         assertFalse(bad.nameContainsGroupCode)
         assertFalse(bad.excludeNameContainsGroupCode)
     }
+
+    @Test
+    fun v1723BaseDigitFields_roundTrip_andOldDraftDefaults() {
+        val d = FilterDraft(nameBaseAllDigits = true, excludeNameBaseAllDigits = false)
+        val back = FilterDraft.decode(d.encode())
+        assertEquals(d, back)
+        assertTrue(back.nameBaseAllDigits)
+        assertFalse(back.excludeNameBaseAllDigits)
+        val d2 = FilterDraft(nameBaseAllDigits = false, excludeNameBaseAllDigits = true)
+        val back2 = FilterDraft.decode(d2.encode())
+        assertEquals(d2, back2)
+        assertFalse(back2.nameBaseAllDigits)
+        assertTrue(back2.excludeNameBaseAllDigits)
+        // 老草稿没有这些 key → 默认关闭，其余照常恢复
+        val old = FilterDraft.decode("types=doc\nkeyword=讲义\n")
+        assertFalse(old.nameBaseAllDigits)
+        assertFalse(old.excludeNameBaseAllDigits)
+        assertEquals("讲义", old.keyword)
+        // 非法布尔按 false
+        val bad = FilterDraft.decode("nameBaseAllDigits=yes\nexcludeNameBaseAllDigits=1\n")
+        assertFalse(bad.nameBaseAllDigits)
+        assertFalse(bad.excludeNameBaseAllDigits)
+    }
 }

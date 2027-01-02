@@ -599,7 +599,7 @@ class FormatsTest {
         assertTrue(DirLayout.KEYS.contains("weekday"))
         assertEquals(DirLayout.WEEKDAY, DirLayout.fromKey("weekday"))
         assertEquals("按上传星期", DirLayout.labelOf("weekday"))
-        assertEquals(23, DirLayout.KEYS.size) // v1.7.5 新增按类型+扩展名
+        assertEquals(24, DirLayout.KEYS.size) // v1.7.5 新增按类型+扩展名
         // 1700000000 = 北京时间 2023-11-15 14:13:20，周三
         assertEquals("周三", Formats.weekdayOf(1700000000L))
         assertEquals(
@@ -656,7 +656,7 @@ class FormatsTest {
     @Test
     fun v173_dirLayout_extMonth_withNfkcAndUnknownTime() {
         assertTrue(DirLayout.KEYS.contains("ext_month"))
-        assertEquals(23, DirLayout.KEYS.size)
+        assertEquals(24, DirLayout.KEYS.size)
         assertEquals(DirLayout.EXT_MONTH, DirLayout.fromKey("ext_month"))
         assertEquals("按扩展名+年月", DirLayout.labelOf("ext_month"))
         val t = 1700000000L
@@ -739,7 +739,7 @@ class FormatsTest {
         assertTrue(DirLayout.KEYS.contains("type_ext"))
         assertEquals(DirLayout.TYPE_EXT, DirLayout.fromKey("type_ext"))
         assertEquals("按类型+扩展名", DirLayout.labelOf("type_ext"))
-        assertEquals(23, DirLayout.KEYS.size)
+        assertEquals(24, DirLayout.KEYS.size)
         fun epoch(y: Int, m: Int, d: Int) =
             java.time.LocalDateTime.of(y, m, d, 10, 0).toEpochSecond(java.time.ZoneOffset.ofHours(8))
         // 四个季度 + 季度边界（3 月 31 日仍是 Q1，4 月 1 日进入 Q2）
@@ -905,7 +905,7 @@ class FormatsTest {
         assertTrue(DirLayout.KEYS.contains("uploader_year"))
         assertEquals(DirLayout.UPLOADER_YEAR, DirLayout.fromKey("uploader_year"))
         assertEquals("按上传者+年份", DirLayout.labelOf("uploader_year"))
-        assertEquals(23, DirLayout.KEYS.size)
+        assertEquals(24, DirLayout.KEYS.size)
         val t = java.time.LocalDateTime.of(2023, 11, 15, 6, 13).toEpochSecond(java.time.ZoneOffset.ofHours(8))
         assertEquals(
             "学习群_123456/张三/2023",
@@ -960,7 +960,7 @@ class FormatsTest {
         assertEquals(DirLayout.UPLOADER_EXT, DirLayout.fromKey("uploader_ext"))
         assertEquals(DirLayout.UPLOADER_EXT, DirLayout.fromKey(" uploader_ext "))
         assertEquals("按上传者+扩展名", DirLayout.labelOf("uploader_ext"))
-        assertEquals(23, DirLayout.KEYS.size)
+        assertEquals(24, DirLayout.KEYS.size)
         val t = java.time.LocalDateTime.of(2023, 11, 15, 6, 13).toEpochSecond(java.time.ZoneOffset.ofHours(8))
         assertEquals(
             "学习群_123456/张三/pdf",
@@ -980,7 +980,7 @@ class FormatsTest {
             "学习群_123456/张三/无后缀",
             Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.UPLOADER_EXT, "张三", t, "  "),
         )
-        assertEquals(23, DirLayout.values().size)
+        assertEquals(24, DirLayout.values().size)
     }
 
     @Test
@@ -1014,7 +1014,7 @@ class FormatsTest {
         assertEquals(DirLayout.MONTH_EXT, DirLayout.fromKey("month_ext"))
         assertEquals(DirLayout.MONTH_EXT, DirLayout.fromKey(" month_ext "))
         assertEquals("按年月+扩展名", DirLayout.labelOf("month_ext"))
-        assertEquals(23, DirLayout.KEYS.size)
+        assertEquals(24, DirLayout.KEYS.size)
         val t = java.time.LocalDateTime.of(2023, 11, 15, 6, 13).toEpochSecond(java.time.ZoneOffset.ofHours(8))
         assertEquals(
             "学习群_123456/2023-11/pdf",
@@ -1034,7 +1034,7 @@ class FormatsTest {
             "学习_群_123456/2023-11/pdf",
             Formats.relativeDir("学习/群", 123456, FileCategory.VIDEO, DirLayout.MONTH_EXT, "", t, "讲义．ＰＤＦ", nfkc = true),
         )
-        assertEquals(23, DirLayout.values().size)
+        assertEquals(24, DirLayout.values().size)
     }
 
     // ---------- v1.7.18：目录结构「按大小档+扩展名」 ----------
@@ -1045,8 +1045,8 @@ class FormatsTest {
         assertEquals(DirLayout.SIZE_EXT, DirLayout.fromKey("size_ext"))
         assertEquals(DirLayout.SIZE_EXT, DirLayout.fromKey(" size_ext "))
         assertEquals("按大小档+扩展名", DirLayout.labelOf("size_ext"))
-        assertEquals(23, DirLayout.KEYS.size)
-        assertEquals(23, DirLayout.values().size)
+        assertEquals(24, DirLayout.KEYS.size)
+        assertEquals(24, DirLayout.values().size)
         val mb = 1024L * 1024L
         val t = java.time.LocalDateTime.of(2023, 11, 15, 6, 13).toEpochSecond(java.time.ZoneOffset.ofHours(8))
         assertEquals(
@@ -1081,8 +1081,8 @@ class FormatsTest {
         assertEquals(DirLayout.YEAR_EXT, DirLayout.fromKey("year_ext"))
         assertEquals(DirLayout.YEAR_EXT, DirLayout.fromKey(" year_ext "))
         assertEquals("按年份+扩展名", DirLayout.labelOf("year_ext"))
-        assertEquals(23, DirLayout.KEYS.size)
-        assertEquals(23, DirLayout.values().size)
+        assertEquals(24, DirLayout.KEYS.size)
+        assertEquals(24, DirLayout.values().size)
         val t = java.time.LocalDateTime.of(2023, 11, 15, 6, 13).toEpochSecond(java.time.ZoneOffset.ofHours(8))
         assertEquals(
             "学习群_123456/2023/pdf",
@@ -1112,8 +1112,8 @@ class FormatsTest {
         assertEquals(DirLayout.YEAR_MONTH_EXT, DirLayout.fromKey("year_month_ext"))
         assertEquals(DirLayout.YEAR_MONTH_EXT, DirLayout.fromKey(" year_month_ext "))
         assertEquals("按年份+月份+扩展名", DirLayout.labelOf("year_month_ext"))
-        assertEquals(23, DirLayout.KEYS.size)
-        assertEquals(23, DirLayout.values().size)
+        assertEquals(24, DirLayout.KEYS.size)
+        assertEquals(24, DirLayout.values().size)
         val t = java.time.LocalDateTime.of(2023, 11, 15, 6, 13).toEpochSecond(java.time.ZoneOffset.ofHours(8))
         assertEquals(
             "学习群_123456/2023/2023-11/pdf",
@@ -1132,6 +1132,27 @@ class FormatsTest {
         assertEquals(
             "学习_群_123456/2023/2023-11/pdf",
             Formats.relativeDir("学习/群", 123456, FileCategory.VIDEO, DirLayout.YEAR_MONTH_EXT, "", t, "讲义．ＰＤＦ", 1L, nfkc = true),
+        )
+    }
+
+    @Test
+    fun v1723_typeMonthLayout_dirAndLabel() {
+        assertEquals(DirLayout.TYPE_MONTH, DirLayout.fromKey("type_month"))
+        assertEquals(DirLayout.TYPE_MONTH, DirLayout.fromKey(" type_month "))
+        assertEquals("按类型+年月", DirLayout.labelOf("type_month"))
+        val t = java.time.LocalDateTime.of(2024, 5, 20, 12, 0).toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        assertEquals(
+            "学习群_123456/文档/2024-05",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.TYPE_MONTH, "张三", t, "讲义.PDF", 2L),
+        )
+        assertEquals(
+            "学习群_123456/视频/2024-05",
+            Formats.relativeDir("学习群", 123456, FileCategory.VIDEO, DirLayout.TYPE_MONTH, "", t, "录屏.mp4", 1L),
+        )
+        // 上传时间缺失归「未知时间」；群名/类型片段照常清洗
+        assertEquals(
+            "学习_群_123456/文档/未知时间",
+            Formats.relativeDir("学习/群", 123456, FileCategory.DOC, DirLayout.TYPE_MONTH, "", 0L, "a.txt"),
         )
     }
 }

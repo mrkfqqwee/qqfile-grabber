@@ -40,6 +40,8 @@ object PreviewSort {
     const val EXT_TIME_DESC = "ext_time_desc"
     // v1.7.21
     const val EXT_TIME_ASC = "ext_time_asc"
+    // v1.7.23
+    const val TYPE_TIME_DESC = "type_time_desc"
 
     data class Option(val key: String, val label: String)
 
@@ -76,6 +78,8 @@ object PreviewSort {
         Option(EXT_TIME_DESC, "按扩展名→新到旧"),
         // v1.7.21
         Option(EXT_TIME_ASC, "按扩展名→旧到新"),
+        // v1.7.23
+        Option(TYPE_TIME_DESC, "按类型→新到旧"),
     )
 
     fun fromKey(raw: String?): Option {
@@ -218,6 +222,14 @@ object PreviewSort {
             // v1.7.7：按类型（按类型标签升序；同类型按名字忽略大小写、再按大小）
             CATEGORY_ASC -> matches.sortedWith(
                 compareBy<MatchEntry> { it.category.label.lowercase(Locale.ROOT) }
+                    .thenBy { it.name.lowercase(Locale.ROOT) }
+                    .thenBy { it.size },
+            )
+            // v1.7.23：按类型→新到旧（类型顺序同下载排序：文档→图片→视频→音频→压缩包→安装包→其他；
+            // 同类型内上传时间降序、未知时间最后；同时间按名字忽略大小写、再按大小）
+            TYPE_TIME_DESC -> matches.sortedWith(
+                compareBy<MatchEntry> { it.category.ordinal }
+                    .thenByDescending { if (it.uploadTimeSec <= 0L) Long.MIN_VALUE else it.uploadTimeSec }
                     .thenBy { it.name.lowercase(Locale.ROOT) }
                     .thenBy { it.size },
             )

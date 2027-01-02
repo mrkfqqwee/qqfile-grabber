@@ -2111,4 +2111,62 @@ class ScanConfigTest {
         assertEquals(0b0011111, ScanConfig.parseWeekdayMask("1-5"))
         assertEquals(0, ScanConfig.parseWeekdayMask("不存在的星期"))
     }
+
+    @Test
+    fun v1723_nameBaseAllDigits_onlyExcludeEmptyAndNfkc() {
+        val only = ScanConfig(types = emptySet(), nameBaseAllDigits = true)
+        assertTrue(only.matches(entry("20260101.pdf"), now))
+        assertTrue(only.matches(entry(" 123 "), now)) // 去掉首尾空白后纯数字
+        assertTrue(only.matches(entry("１２３.pdf"), now)) // 全角数字 isDigit 也算数字
+        assertFalse(only.matches(entry("20260101_v2.pdf"), now)) // 主体混了字母/下划线
+        assertFalse(only.matches(entry("讲义.pdf"), now))
+        assertFalse(only.matches(entry("第1课.pdf"), now))
+        assertFalse(only.matches(entry(".pdf"), now)) // 空主体不算命中
+        // 全角点：NFKC 开启时先归一成全角点，去掉扩展名后才是纯数字；关闭时整段含字母不算
+        assertTrue(ScanConfig(types = emptySet(), nameBaseAllDigits = true, nfkc = true).matches(entry("20260101．ＰＤＦ"), now))
+        assertFalse(ScanConfig(types = emptySet(), nameBaseAllDigits = true).matches(entry("20260101．ＰＤＦ"), now))
+        // 无后缀文件整个名字都是主体
+        assertTrue(only.matches(entry("123456"), now))
+        // 排除模式：纯数字的不要，其他照常保留（空主体也不排除）
+        val exc = ScanConfig(types = emptySet(), excludeNameBaseAllDigits = true)
+        assertFalse(exc.matches(entry("20260101.pdf"), now))
+        assertTrue(exc.matches(entry("20260101_v2.pdf"), now))
+        assertTrue(exc.matches(entry("讲义.pdf"), now))
+        assertTrue(exc.matches(entry(".pdf"), now))
+        // 两侧同时开：纯数字被排除、非纯数字过不了只抓 → 全部不命中
+        val both = ScanConfig(types = emptySet(), nameBaseAllDigits = true, excludeNameBaseAllDigits = true)
+        assertFalse(both.matches(entry("20260101.pdf"), now))
+        assertFalse(both.matches(entry("讲义.pdf"), now))
+        // 默认都不开
+        assertFalse(ScanConfig().nameBaseAllDigits)
+        assertFalse(ScanConfig().excludeNameBaseAllDigits)
+    }
+
+    @Test
+    fun v1723_fix_nameBaseAllDigits_trailingDotIsNotExtension() {
+        // 结尾只有点（没有扩展名）时整个名字都是主体，包含点，不能当纯数字
+        val only = ScanConfig(types = emptySet(), nameBaseAllDigits = true)
+        assertFalse(only.matches(entry("123."), now))
+        assertFalse(only.matches(entry("123. "), now))
+        val exc = ScanConfig(types = emptySet(), excludeNameBaseAllDigits = true)
+        assertTrue(exc.matches(entry("123."), now))
+        // 正常的带扩展名 / 无后缀纯数字仍然命中
+        assertTrue(only.matches(entry("123.pdf"), now))
+        assertTrue(only.matches(entry("123"), now))
+    }
+
+    @Test
+    fun v1723_beijingDayAndQuarter() {
+        fun ts(y: Int, mo: Int, d: Int, h: Int = 12): Long =
+            java.time.LocalDateTime.of(y, mo, d, h, 0).toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        assertEquals(5, ScanConfig.beijingDay(ts(2024, 1, 5)))
+        assertEquals(31, ScanConfig.beijingDay(ts(2024, 12, 31, 23)))
+        assertEquals(0, ScanConfig.beijingDay(0L))
+        assertEquals(1, ScanConfig.beijingQuarter(ts(2024, 1, 5)))
+        assertEquals(1, ScanConfig.beijingQuarter(ts(2024, 3, 31, 23)))
+        assertEquals(2, ScanConfig.beijingQuarter(ts(2024, 4, 1, 0)))
+        assertEquals(3, ScanConfig.beijingQuarter(ts(2024, 9, 15)))
+        assertEquals(4, ScanConfig.beijingQuarter(ts(2024, 12, 31)))
+        assertEquals(0, ScanConfig.beijingQuarter(0L))
+    }
 }

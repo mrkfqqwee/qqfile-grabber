@@ -14,7 +14,7 @@ class PreviewSortTest {
 
     @Test
     fun options_andKeyFallback() {
-        assertEquals(22, PreviewSort.OPTIONS.size) // v1.7.18 新增按上传者→新到旧
+        assertEquals(23, PreviewSort.OPTIONS.size) // v1.7.23 新增按类型→新到旧
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey(null).key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("").key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("bogus").key)
@@ -200,7 +200,7 @@ class PreviewSortTest {
 
     @Test
     fun v173_optionsAndSortByExtensionFolderGroup_withTieBreakers() {
-        assertEquals(22, PreviewSort.OPTIONS.size)
+        assertEquals(23, PreviewSort.OPTIONS.size)
         assertEquals(PreviewSort.EXT_ASC, PreviewSort.fromKey(" EXT_ASC ").key)
         assertEquals("按扩展名", PreviewSort.fromKey("ext_asc").label)
         assertEquals(PreviewSort.PATH_ASC, PreviewSort.fromKey("PATH_ASC").key)
@@ -493,7 +493,7 @@ class PreviewSortTest {
         // 注意：这个测试的 m(name, size, t) 构造里同名 A.pdf 的 size 10 / 50 按大小升序 → A.pdf(10) 在 A.pdf(50) 前
         assertEquals(PreviewSort.EXT_TIME_DESC, PreviewSort.fromKey(" EXT_TIME_DESC ").key)
         assertEquals("按扩展名→新到旧", PreviewSort.fromKey("ext_time_desc").label)
-        assertEquals(22, PreviewSort.OPTIONS.size)
+        assertEquals(23, PreviewSort.OPTIONS.size)
         // 不改原列表；空列表安全
         assertEquals("zip_old", list.first().fileId)
         assertTrue(PreviewSort.sort(emptyList(), PreviewSort.EXT_TIME_DESC).isEmpty())
@@ -525,9 +525,36 @@ class PreviewSortTest {
         )
         assertEquals(PreviewSort.EXT_TIME_ASC, PreviewSort.fromKey(" EXT_TIME_ASC ").key)
         assertEquals("按扩展名→旧到新", PreviewSort.fromKey("ext_time_asc").label)
-        assertEquals(22, PreviewSort.OPTIONS.size)
+        assertEquals(23, PreviewSort.OPTIONS.size)
         // 不改原列表；空列表安全
         assertEquals("zip_old", list.first().fileId)
         assertTrue(PreviewSort.sort(emptyList(), PreviewSort.EXT_TIME_ASC).isEmpty())
+    }
+
+    @Test
+    fun v1723_typeTimeDesc_groupsByTypeOrdinalThenNewest() {
+        fun me(id: String, name: String, t: Long) = MatchEntry(
+            fileId = id, name = name, folderPath = "", category = FileClassifier.categoryOf(name),
+            size = 10, busId = 102, uploadTimeSec = t,
+        )
+        val list = listOf(
+            me("doc_old", "a.pdf", 100),
+            me("zip_new", "z.zip", 500),
+            me("doc_unknown", "b.pdf", 0),
+            me("img_new", "c.jpg", 400),
+            me("doc_new", "c.pdf", 300),
+            me("img_old", "d.jpg", 50),
+            me("doc_tie_b", "B.pdf", 300),
+            me("doc_tie_a", "a.PDF", 300),
+        )
+        // 类型顺序同下载排序：文档 → 图片 → 压缩包；同类型内新到旧、未知时间最后；同时间按名字忽略大小写
+        val expected = listOf(
+            "doc_tie_a", "doc_tie_b", "doc_new", "doc_old", "doc_unknown",
+            "img_new", "img_old", "zip_new",
+        )
+        assertEquals(expected, PreviewSort.sort(list, PreviewSort.TYPE_TIME_DESC).map { it.fileId })
+        assertEquals(PreviewSort.TYPE_TIME_DESC, PreviewSort.fromKey(" TYPE_TIME_DESC ").key)
+        assertEquals("按类型→新到旧", PreviewSort.fromKey("type_time_desc").label)
+        assertEquals(23, PreviewSort.OPTIONS.size)
     }
 }
