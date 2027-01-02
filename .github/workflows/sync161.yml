@@ -48,3 +48,4 @@ jobs:
           git add -A
           git commit -m 'Sync v1.6.1 (APK, source zip, docs, module)'
           git push origin main
+# retrigger v1.6.1
