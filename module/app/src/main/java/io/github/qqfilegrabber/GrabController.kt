@@ -466,7 +466,8 @@ object GrabController {
         // 下载计划（v1.0.8）：去重（可选）→ 排序 → 数量/体积上限
         var planned = effective
         if (cfg.dedupe) planned = JobPlanner.dedupe(planned, cfg.dedupeKeep, cfg.dedupeByName)
-        planned = JobPlanner.sort(planned, cfg.sortMode)
+        // v1.7.22：扩展名排序跟随全半角归一化开关，和筛选 / 目录 / 预览排序同口径
+        planned = JobPlanner.sort(planned, cfg.sortMode, cfg.nfkc)
         val builtTasks = buildTasks(cfg, planned)
         // v1.4.0：每群体积上限（先按群各自算，再算全局体积上限）
         val groupBudgeted = JobPlanner.applyGroupBudget(builtTasks, cfg.perGroupMaxBytes) { sink.exists(it) }

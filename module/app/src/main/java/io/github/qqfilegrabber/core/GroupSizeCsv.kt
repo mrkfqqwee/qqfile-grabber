@@ -28,7 +28,7 @@ object GroupSizeCsv {
 
     private class Acc(
         val groupCode: Long,
-        var groupName: String,
+        val groupName: String,
         var total: Int = 0,
         var totalBytes: Long = 0L,
     ) {
@@ -37,13 +37,20 @@ object GroupSizeCsv {
 
     fun rows(matches: List<MatchEntry>): List<Row> {
         if (matches.isEmpty()) return emptyList()
+        // v1.7.22 修复：同一群号先取第一个非空群名，所有行共用（和 GroupExtCsv / GroupMonthCsv 一致）。
+        // 之前逐条覆盖成「最后一个非空群名」，同群号出现不同群名（如扫描中群改名）时结果依赖命中顺序。
+        val groupNames = HashMap<Long, String>()
+        for (m in matches) {
+            val n = m.groupName.trim()
+            if (n.isNotEmpty() && groupNames[m.groupCode].isNullOrEmpty()) {
+                groupNames[m.groupCode] = n
+            }
+        }
         val map = HashMap<Long, Acc>()
         for (m in matches) {
             val a = map.getOrPut(m.groupCode) {
-                Acc(m.groupCode, m.groupName.trim().ifEmpty { UNKNOWN_GROUP })
+                Acc(m.groupCode, groupNames[m.groupCode] ?: UNKNOWN_GROUP)
             }
-            val n = m.groupName.trim()
-            if (n.isNotEmpty()) a.groupName = n
             val sz = m.size.coerceAtLeast(0L)
             val bucket = Formats.sizeBucket(sz)
             a.total++

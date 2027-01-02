@@ -776,4 +776,44 @@ class JobPlanningTest {
         assertEquals("zip_old", list.first().fileId)
         assertTrue(JobPlanner.sort(emptyList(), "ext_time_asc").isEmpty())
     }
+
+    // ---------- v1.7.22：下载顺序扩展名排序跟随 NFKC ----------
+
+    @Test
+    fun v1722_extSortModes_followNfkc_fullwidthDotNotNoExt() {
+        fun me(id: String, name: String, t: Long) = MatchEntry(
+            fileId = id, name = name, folderPath = "", category = FileClassifier.categoryOf(name),
+            size = 100, busId = 102, uploadTimeSec = t,
+        )
+        val list = listOf(
+            me("full_old", "报告．ＰＤＦ", 100), // 关闭 NFKC 时被当成无后缀；开启后是 pdf
+            me("ascii_new", "报告.pdf", 300),
+            me("none", "README", 200),
+        )
+        // 关闭 NFKC：full_old 和 none 都是无后缀，按时间排
+        assertEquals(
+            listOf("ascii_new", "full_old", "none"),
+            JobPlanner.sort(list, SortMode.EXT_TIME_ASC.key).map { it.fileId },
+        )
+        // 开启 NFKC：full_old 归 pdf，和 ascii_new 同组，旧到新；无后缀排最后
+        assertEquals(
+            listOf("full_old", "ascii_new", "none"),
+            JobPlanner.sort(list, SortMode.EXT_TIME_ASC.key, nfkc = true).map { it.fileId },
+        )
+        // 按扩展名→新到旧：开启后同组内新到旧，无后缀最后
+        assertEquals(
+            listOf("ascii_new", "full_old", "none"),
+            JobPlanner.sort(list, SortMode.EXT_TIME_DESC.key, nfkc = true).map { it.fileId },
+        )
+        // 单纯的按扩展名：开启后 full_old 不再和无后缀 README 排在一起
+        val extSorted = JobPlanner.sort(list, SortMode.EXT.key, nfkc = true).map { it.fileId }
+        assertEquals("none", extSorted.last())
+        assertEquals(setOf("full_old", "ascii_new"), extSorted.take(2).toSet())
+        // 默认参数保持旧行为，不传 nfkc 的调用不受影响
+        assertEquals(
+            listOf("ascii_new", "full_old", "none"),
+            JobPlanner.sort(list, SortMode.EXT_TIME_ASC.key, false).map { it.fileId },
+        )
+    }
+
 }

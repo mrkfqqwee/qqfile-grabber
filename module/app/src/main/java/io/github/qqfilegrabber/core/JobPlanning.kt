@@ -1,12 +1,14 @@
 package io.github.qqfilegrabber.core
 
+import java.text.Normalizer
 import java.util.Locale
 
 /**
  * 下载顺序（v1.0.8；v1.3.0 新增按类型 / 按上传者；v1.3.2 新增按扩展名 / 按文件夹；
  * v1.3.4 新增文件名升序 / 降序 / 按群聊；v1.4.0 新增按下载次数 / 旧到新；v1.4.2 新增文件名自然序；
  * v1.4.6 新增按文件名长度升序 / 降序；v1.4.8 新增冷门优先（下载少优先）/ 文件名自然倒序；
- * v1.7.14 新增按群聊→旧到新；v1.7.16 新增按群聊→新到旧；v1.7.18 新增按上传者→新到旧）。
+ * v1.7.14 新增按群聊→旧到新；v1.7.16 新增按群聊→新到旧；v1.7.18 新增按上传者→新到旧；
+ * v1.7.21 新增按扩展名→旧到新；v1.7.22 修复扩展名排序未跟随 NFKC 开关）。
  */
 enum class SortMode(val key: String, val label: String) {
     DEFAULT("", "默认顺序"),
@@ -69,8 +71,17 @@ enum class DedupeKeep(val key: String, val label: String) {
  */
 object JobPlanner {
 
-    /** 按选择的方式排序（不改原列表；并列时按文件名）。 */
-    fun sort(matches: List<MatchEntry>, mode: String): List<MatchEntry> = when (SortMode.fromKey(mode)) {
+    /**
+     * v1.7.22 修复：扩展名排序系列统一按 [nfkc] 开关取扩展名（开启时先全角转半角），
+     * 和扫描筛选、目录结构、预览排序口径一致；空 / 无扩展名仍映射成 "\uFFFF" 排最后。
+     */
+    private fun sortExt(name: String, nfkc: Boolean): String {
+        val n = if (nfkc) Normalizer.normalize(name, Normalizer.Form.NFKC) else name
+        return FileClassifier.extensionOf(n).lowercase(Locale.ROOT).ifEmpty { "\uFFFF" }
+    }
+
+    /** 按选择的方式排序（不改原列表；并列时按文件名）。v1.7.22 新增 [nfkc]：扩展名排序跟随全半角归一化。 */
+    fun sort(matches: List<MatchEntry>, mode: String, nfkc: Boolean = false): List<MatchEntry> = when (SortMode.fromKey(mode)) {
         SortMode.SIZE_DESC -> matches.sortedWith(compareByDescending<MatchEntry> { it.size }.thenBy { it.name })
         SortMode.SIZE_ASC -> matches.sortedWith(compareBy<MatchEntry> { it.size }.thenBy { it.name })
         SortMode.TIME_DESC -> matches.sortedWith(compareByDescending<MatchEntry> { it.uploadTimeSec }.thenBy { it.name })
@@ -82,7 +93,7 @@ object JobPlanner {
         )
         // v1.3.2 按扩展名：扩展名升序（无后缀排最后），同后缀再按文件名
         SortMode.EXT -> matches.sortedWith(
-            compareBy<MatchEntry> { FileClassifier.extensionOf(it.name).ifEmpty { "\uFFFF" } }
+            compareBy<MatchEntry> { sortExt(it.name, nfkc) }
                 .thenBy { it.name },
         )
         // v1.3.2 按文件夹：所在目录路径忽略大小写升序（根目录 "" 排最前），同目录再按文件名
@@ -168,7 +179,7 @@ object JobPlanner {
         // v1.7.19 按扩展名→新到旧：扩展名忽略大小写升序（无后缀最后）；同扩展名内上传时间降序（未知时间最后）；
         // 同时间按文件名忽略大小写，再按大小
         SortMode.EXT_TIME_DESC -> matches.sortedWith(
-            compareBy<MatchEntry> { FileClassifier.extensionOf(it.name).lowercase(Locale.ROOT).ifEmpty { "\uFFFF" } }
+            compareBy<MatchEntry> { sortExt(it.name, nfkc) }
                 .thenByDescending { if (it.uploadTimeSec <= 0L) Long.MIN_VALUE else it.uploadTimeSec }
                 .thenBy { it.name.lowercase(Locale.ROOT) }
                 .thenBy { it.size },
@@ -176,7 +187,7 @@ object JobPlanner {
         // v1.7.21 按扩展名→旧到新：扩展名忽略大小写升序（无后缀最后）；同扩展名内上传时间升序（未知时间最后）；
         // 同时间按文件名忽略大小写，再按大小
         SortMode.EXT_TIME_ASC -> matches.sortedWith(
-            compareBy<MatchEntry> { FileClassifier.extensionOf(it.name).lowercase(Locale.ROOT).ifEmpty { "\uFFFF" } }
+            compareBy<MatchEntry> { sortExt(it.name, nfkc) }
                 .thenBy { if (it.uploadTimeSec <= 0L) Long.MAX_VALUE else it.uploadTimeSec }
                 .thenBy { it.name.lowercase(Locale.ROOT) }
                 .thenBy { it.size },

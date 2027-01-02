@@ -80,6 +80,32 @@ class GroupSizeCsvTest {
         assertEquals("50.0%", r9.percent)
     }
 
+
+    @Test
+    fun rows_usesFirstNonEmptyGroupName_withLaterDifferentNames() {
+        val list = listOf(
+            m("a", 1001L, " 第一个名字 ", size = 10),
+            m("b", 1001L, "后来改的名字", size = 20),
+            m("c", 1001L, "   ", size = 30),
+        )
+        val rows = GroupSizeCsv.rows(list)
+        assertEquals(1, rows.size)
+        assertEquals("第一个名字", rows[0].groupName)
+        // 顺序反过来时取反序里的第一个非空（不是固定取字典序或最后一个）
+        val reversed = listOf(
+            m("b", 1001L, "后来改的名字", size = 20),
+            m("a", 1001L, " 第一个名字 ", size = 10),
+        )
+        assertEquals("后来改的名字", GroupSizeCsv.rows(reversed)[0].groupName)
+        // 前面全空、后面才出现非空：仍取第一个非空
+        val blanksFirst = listOf(
+            m("x", 2002L, "", size = 1),
+            m("y", 2002L, "补上的群名", size = 2),
+            m("z", 2002L, "第二个群名", size = 3),
+        )
+        assertEquals("补上的群名", GroupSizeCsv.rows(blanksFirst)[0].groupName)
+    }
+
     @Test
     fun build_escapesGroupNameAndWritesAllColumns() {
         val list = listOf(
