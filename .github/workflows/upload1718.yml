@@ -1,0 +1,49 @@
+name: upload1718
+on:
+  push:
+    paths:
+      - '.github/workflows/upload1718.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download v1.7.18 files
+        run: |
+          set -e
+          curl -fsSL --retry 3 --max-time 180 -o qfg1718.apk 'https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/c5c1bff3bd00462da83b1d3f487edc23.apk?lk3s=8e244e95&rcl=021798879889660fdbddc0700011932ff2800000000002ef4cc55&rrcfp=cb23d0ed&x-expires=1799485548&x-signature=EahCII4T1GVd9K3f4UNsYVL6brg%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg1718-src.zip 'https://p26-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/2c4b94adddf5475e994222a8fcf7e1b2.zip?lk3s=8e244e95&rcl=021798879889660fdbddc0700011932ff2800000000002ef4cc55&rrcfp=cb23d0ed&x-expires=1799485548&x-signature=fZX3mVeALdxaxFephBprj5WQhms%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg1718-manual.md 'https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/a760a206aa334fa9b3203cf8a8fab92f.md?lk3s=8e244e95&rcl=021798879889660fdbddc0700011932ff2800000000002ef4cc55&rrcfp=cb23d0ed&x-expires=1799485548&x-signature=TYLdRNht1dCisE0ul6bHtn%2Fqc9M%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg1718-record.md 'https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/a0509f67b6f84311892fc014b70b74f8.md?lk3s=8e244e95&rcl=021798879889660fdbddc0700011932ff2800000000002ef4cc55&rrcfp=cb23d0ed&x-expires=1799485548&x-signature=XgT0uuANIUd%2BVxz3sJgY9aThKxA%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg1718-readme.md 'https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/eae496512d1649de889eafd4fbba6d79.md?lk3s=8e244e95&rcl=021798879889660fdbddc0700011932ff2800000000002ef4cc55&rrcfp=cb23d0ed&x-expires=1799485548&x-signature=jgxmoDxOWp8pQnjVmP3xowHFhUw%3D'
+          sha256sum -c <<'SUMS'
+          40a145c0700ae321454315e4efce0b5fe18578d4a917a19116e23d52db65c88f  qfg1718.apk
+          e0132c55fbb308ba667c97d18dfa90574b70cb29f1aa7a4f0dc1c71973691691  qfg1718-src.zip
+          6032dc5a7fac9604ba24e57be3ad81ccd438788c20e1f8833486811a387b0231  qfg1718-manual.md
+          7a21afe57df3e5fc46447e427d33d2583e17b59cd077ae81d897fba9cfd833bc  qfg1718-record.md
+          9e0d14d5c8b874c7f4849ee5a425e094500bfbb4ff1f1f1a47e1ece321d6fbd8  qfg1718-readme.md
+          SUMS
+      - name: Update repo files
+        run: |
+          set -e
+          rm -rf /tmp/qfg_src && mkdir -p /tmp/qfg_src
+          unzip -q qfg1718-src.zip -d /tmp/qfg_src
+          rm -rf module
+          cp -r '/tmp/qfg_src/QQ群文件抓取器-v1.7.18/module' module
+          rm -rf module/local.properties module/keystore.properties module/keystore
+          mv qfg1718.apk 'QQ群文件抓取器-v1.7.18.apk'
+          mv qfg1718-src.zip 'QQ群文件抓取器-v1.7.18-source.zip'
+          mv qfg1718-manual.md '使用说明.md'
+          mv qfg1718-record.md '验证记录.md'
+          mv qfg1718-readme.md README.md
+          rm -f .github/workflows/upload1718.yml
+      - name: Commit and push
+        run: |
+          set -e
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'Add 10 extension features for v1.7.18 (APK, source zip, docs, module)'
+          git push origin main
