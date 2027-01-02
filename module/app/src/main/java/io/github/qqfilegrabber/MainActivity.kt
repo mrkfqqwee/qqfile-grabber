@@ -1657,7 +1657,7 @@ class MainActivity : Activity() {
         rebuildFavPrefixChips()
         // v1.4.0：保存文件名模板（支持占位符，一次替换不二次展开）
         c4.addView(TextView(this).apply {
-            text = "保存文件名模板（可选：给保存的每个文件重新起名；支持 {原名} {基名} {扩展名} {群名} {群号} {上传者} {日期} {年} {月} {日} {时} {时分} {季度} {序号} {分类} {年月} {大小档} {星期} {下载次数} {MD5前8}（{月}/{日}/{时} 两位补零，{时分} = HH-mm 北京时间，{季度} = Q1~Q4）；模板里没写 {原名} / {扩展名} 时自动补原扩展名；如 {日期}_{上传者}_{原名} 或 {年月}_{分类}_{序号}_{基名}；留空 = 用原文件名；上面的文件名前缀会加在模板结果最前面）"
+            text = "保存文件名模板（可选：给保存的每个文件重新起名；支持 {原名} {基名} {扩展名} {群名} {群号} {上传者} {日期} {月日} {年} {月} {日} {时} {时分} {季度} {周} {序号} {分类}（{类型} 同义） {年月} {大小} {大小档} {星期} {下载次数} {MD5前8}（{月}/{日}/{时} 两位补零，{时分} = HH-mm 北京时间，{季度} = Q1~Q4，{大小} = 格式化后的文件大小如 1.50 MB）；模板里没写 {原名} / {扩展名} 时自动补原扩展名；如 {日期}_{上传者}_{原名} 或 {年月}_{分类}_{序号}_{基名}；留空 = 用原文件名；上面的文件名前缀会加在模板结果最前面）"
             textSize = 12f
             setTextColor(getColor(R.color.text_secondary))
             setPadding(0, dp(4), 0, dp(2))
@@ -1709,7 +1709,7 @@ class MainActivity : Activity() {
         }
         // v1.3.4：自定义目录模板（保存目录结构选「自定义目录」时生效）
         c4.addView(TextView(this).apply {
-            text = "自定义目录模板（上面选「自定义目录」时生效）：用 / 分多级，支持 {群名} {群号} {分类} {扩展名} {上传者} {年月} {日期} {年} {月} {日} {时} {时分} {季度} {大小档} {星期} {下载次数} {MD5前8}（{月}/{日}/{时} 两位补零，{时分} = HH-mm 北京时间，{季度} = Q1~Q4）；例如 {分类}/{年月} 或 资料/{上传者}；留空 = 按类型分目录"
+            text = "自定义目录模板（上面选「自定义目录」时生效）：用 / 分多级，支持 {群名} {群号} {分类}（{类型} 同义） {扩展名} {上传者} {年月} {日期} {月日} {年} {月} {日} {时} {时分} {季度} {周} {大小} {大小档} {星期} {下载次数} {MD5前8}（{月}/{日}/{时} 两位补零，{时分} = HH-mm 北京时间，{季度} = Q1~Q4，{大小} = 格式化后的文件大小如 1.50 MB）；例如 {分类}/{年月} 或 资料/{上传者}；留空 = 按类型分目录"
             textSize = 12f
             setTextColor(getColor(R.color.text_secondary))
             setPadding(0, dp(4), 0, dp(2))
@@ -4517,8 +4517,22 @@ class MainActivity : Activity() {
             }
             keywordMinHits = v
         }
-        if (keywordMinHits > 0 && etKeyword.text.toString().trim().isEmpty()) {
-            toast("填了关键词至少命中 $keywordMinHits 个，请同时填自定义名称关键词（关键词为空时这个条件不起作用）")
+        // v1.7.13 修复：关键词/排除词只有分隔符（如「，,、」）时 ScanConfig 拆不出词条，原来会被静默忽略；
+        // 构建配置时按真正拆出的词条校验（至少命中 N 个的校验也用它）。
+        val kwText = etKeyword.text.toString()
+        val kwTokens = ScanConfig.splitTokens(kwText)
+        if (kwText.isNotBlank() && kwTokens.isEmpty()) {
+            toast("自定义名称关键词只有分隔符、没有可匹配的词：请至少填一个关键词，或清空关键词")
+            return null
+        }
+        val exKwText = etExclude.text.toString()
+        val exKwTokens = ScanConfig.splitTokens(exKwText)
+        if (exKwText.isNotBlank() && exKwTokens.isEmpty()) {
+            toast("排除词只有分隔符、没有可匹配的词：请至少填一个排除词，或清空排除词")
+            return null
+        }
+        if (keywordMinHits > 0 && kwTokens.isEmpty()) {
+            toast("填了关键词至少命中 $keywordMinHits 个，请同时填至少一个有效关键词（关键词为空或只有分隔符时这个条件不起作用）")
             return null
         }
         val exKwMinHitsRaw = etExcludeKeywordMinHits.text.toString().trim()
@@ -4531,8 +4545,8 @@ class MainActivity : Activity() {
             }
             excludeKeywordMinHits = v
         }
-        if (excludeKeywordMinHits > 0 && etExclude.text.toString().trim().isEmpty()) {
-            toast("填了排除词至少命中 $excludeKeywordMinHits 个，请同时填排除词（排除词为空时这个条件不起作用）")
+        if (excludeKeywordMinHits > 0 && exKwTokens.isEmpty()) {
+            toast("填了排除词至少命中 $excludeKeywordMinHits 个，请同时填至少一个有效排除词（排除词为空或只有分隔符时这个条件不起作用）")
             return null
         }
         val exMinFolderRaw = etExcludeMinFolderDepth.text.toString().trim()

@@ -162,6 +162,14 @@ class ScanConfigTest {
         assertEquals(listOf("roblox", "脚本"), ScanConfig.splitTokens("roblox 脚本"))
     }
 
+    // v1.7.13：只有分隔符的关键词/排除词拆不出词条（界面校验据此拦截，不再静默忽略）
+    @Test
+    fun splitTokens_delimiterOnlyHasNoTokens() {
+        assertEquals(emptyList<String>(), ScanConfig.splitTokens(",,，、;;；"))
+        assertEquals(emptyList<String>(), ScanConfig.splitTokens(" \t\n\u3000,，、;；"))
+        assertEquals(listOf("数学", "期末"), ScanConfig.splitTokens("，数学、;;期末；"))
+    }
+
     @Test
     fun parseCustomExts_allowsChineseAndUnderscoreSuffix() {
         assertEquals(setOf("_v2", "合集", "2024"), ScanConfig.parseCustomExts("_v2，合集 2024"))
