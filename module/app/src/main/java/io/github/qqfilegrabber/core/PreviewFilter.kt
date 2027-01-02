@@ -86,6 +86,8 @@ object PreviewFilter {
         ANY_LETTER_COUNT, ALNUM_COUNT, MARK_COUNT, CONTROL_COUNT,
         VOWEL_COUNT, CONSONANT_COUNT, WORD_COUNT, REPEAT_COUNT,
         UNIQUE_COUNT, MAX_WORD_LEN, ASCII_COUNT, EMOJI_COUNT,
+        // v1.7.39
+        DOT_COUNT, NON_ASCII_COUNT, MIN_WORD_LEN, UTF8_LEN,
     }
 
     private data class NumCmp(
@@ -440,6 +442,11 @@ object PreviewFilter {
             "maxwordlen", "max_word_len", "maxwordlength", "max_word_length", "longestword", "longest_word", "longestwordlen", "longest_word_len", "最长词段长度", "最长词段", "词段最长长度", "最长的词段长度", "最长字母数字段长度", "文件名最长词段长度" -> Field.MAX_WORD_LEN
             "asciicount", "ascii_count", "ascii", "asciis", "asciicharcount", "ascii_char_count", "ascii字符数", "ascii字符个数", "ascii个数", "ascii字符数量", "ASCII字符数", "ASCII字符个数", "ASCII个数", "文件名ascii字符数" -> Field.ASCII_COUNT
             "emojicount", "emoji_count", "emojis", "emoji", "astralcount", "astral_count", "supplementarycount", "supplementary_count", "emoji个数", "emoji数量", "emoji数", "表情个数", "表情符号个数", "补充平面字符数", "补充平面字符个数", "扩展区字符数", "增补字符数", "文件名emoji数" -> Field.EMOJI_COUNT
+            // v1.7.39
+            "dotcount", "dot_count", "dots", "periodcount", "period_count", "periods", "点号个数", "点号数", "点号数量", "句点个数", "句点数", "句点数量", "小数点个数", "文件名点号数" -> Field.DOT_COUNT
+            "nonasciicount", "non_ascii_count", "nonascii", "non_ascii", "nonasciichars", "non_ascii_chars", "非ascii字符数", "非ascii字符个数", "非ascii个数", "非ascii字符数量", "文件名非ascii字符数" -> Field.NON_ASCII_COUNT
+            "minwordlen", "min_word_len", "minwordlength", "min_word_length", "shortestword", "shortest_word", "shortestwordlen", "shortest_word_len", "最短词段长度", "最短词段", "词段最短长度", "最短的字母数字段长度", "最短字母数字段长度", "文件名最短词段长度" -> Field.MIN_WORD_LEN
+            "utf8len", "utf8_len", "utf8length", "utf8_length", "nameutf8", "name_utf8", "nameutf8len", "name_utf8_len", "utf8bytes", "utf8_bytes", "namebytes", "name_bytes", "utf8字节数", "文件名utf8字节数", "文件名utf8长度", "utf8长度", "字节长度", "文件名字节数", "文件名字节长度" -> Field.UTF8_LEN
             else -> Field.ANY
         }
         if (field == Field.ANY) {
@@ -477,7 +484,8 @@ object PreviewFilter {
             Field.COLON_COUNT, Field.SEMICOLON_COUNT, Field.COMMA_COUNT, Field.SYMBOL_COUNT,
             Field.ANY_LETTER_COUNT, Field.ALNUM_COUNT, Field.MARK_COUNT, Field.CONTROL_COUNT,
             Field.VOWEL_COUNT, Field.CONSONANT_COUNT, Field.WORD_COUNT, Field.REPEAT_COUNT,
-            Field.UNIQUE_COUNT, Field.MAX_WORD_LEN, Field.ASCII_COUNT, Field.EMOJI_COUNT ->
+            Field.UNIQUE_COUNT, Field.MAX_WORD_LEN, Field.ASCII_COUNT, Field.EMOJI_COUNT,
+            Field.DOT_COUNT, Field.NON_ASCII_COUNT, Field.MIN_WORD_LEN, Field.UTF8_LEN ->
                 parseNumCmp(value, isSize = false)?.let { Term(Rule.Number(field, it)) }
             Field.HOUR, Field.YEAR, Field.MONTH, Field.DAY, Field.QUARTER ->
                 parseBoundedNumCmp(value, field)?.let { Term(Rule.Number(field, it)) }
@@ -591,6 +599,10 @@ object PreviewFilter {
                 Field.MAX_WORD_LEN -> maxWordSegmentLength(m.name.trim())
                 Field.ASCII_COUNT -> countAsciiCodePoints(m.name.trim())
                 Field.EMOJI_COUNT -> countEmojiCodePoints(m.name.trim())
+                Field.DOT_COUNT -> countDotCodePoints(m.name.trim())
+                Field.NON_ASCII_COUNT -> countNonAsciiCodePoints(m.name.trim())
+                Field.MIN_WORD_LEN -> minWordSegmentLength(m.name.trim())
+                Field.UTF8_LEN -> m.name.trim().toByteArray(Charsets.UTF_8).size.toLong()
                 Field.HOUR -> if (m.uploadTimeSec > 0L) ScanConfig.beijingHour(m.uploadTimeSec).toLong() else null
                 Field.YEAR -> if (m.uploadTimeSec > 0L) ScanConfig.beijingYear(m.uploadTimeSec).toLong() else null
                 Field.MONTH -> if (m.uploadTimeSec > 0L) ScanConfig.beijingMonth(m.uploadTimeSec).toLong() else null
@@ -769,6 +781,33 @@ object PreviewFilter {
     /** v1.7.37：补充平面码点个数（> U+FFFF，emoji 与扩展区汉字等；每个码点算 1 个，不按 UTF-16 代理对算 2）。 */
     private fun countEmojiCodePoints(s: String): Long =
         countCodePoints(s) { Character.isSupplementaryCodePoint(it) }
+
+    /** v1.7.39：点号个数（半角点 . / 全角点 ． / 句号 。）。 */
+    private fun countDotCodePoints(s: String): Long =
+        countCodePoints(s) { it == 0x2E || it == 0xFF0E || it == 0x3002 }
+
+    /** v1.7.39：非 ASCII 码点个数（U+0080 起；emoji 等补充平面算 1 个码点）。 */
+    private fun countNonAsciiCodePoints(s: String): Long =
+        countCodePoints(s) { it !in 0..0x7F }
+
+    /** v1.7.39：最短连续字母或数字段的码点数（断段规则同 [countWordSegments]；没有字母数字段返回 0）。 */
+    private fun minWordSegmentLength(s: String): Long {
+        var minLen = Long.MAX_VALUE
+        var curLen = 0L
+        var i = 0
+        while (i < s.length) {
+            val cp = Character.codePointAt(s, i)
+            if (Character.isLetterOrDigit(cp)) {
+                curLen++
+            } else if (curLen > 0L) {
+                if (curLen < minLen) minLen = curLen
+                curLen = 0L
+            }
+            i += Character.charCount(cp)
+        }
+        if (curLen > 0L && curLen < minLen) minLen = curLen
+        return if (minLen == Long.MAX_VALUE) 0L else minLen
+    }
 
     private inline fun countCodePoints(s: String, pred: (Int) -> Boolean): Long {
         var n = 0L

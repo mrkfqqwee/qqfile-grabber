@@ -339,7 +339,7 @@ class JobPlanningTest {
         assertEquals(SortMode.TIME_ASC, SortMode.fromKey("time_asc"))
         assertEquals("按下载次数", SortMode.labelOf("downloads_desc"))
         assertEquals("旧到新", SortMode.labelOf("time_asc"))
-        assertEquals(32, SortMode.KEYS.size)
+        assertEquals(33, SortMode.KEYS.size)
         // v1.3.5：key 前后带空格也能认
         assertEquals(SortMode.TIME_ASC, SortMode.fromKey(" time_asc "))
     }
@@ -538,7 +538,7 @@ class JobPlanningTest {
         assertEquals("自然倒序", SortMode.labelOf("name_natural_desc"))
         assertTrue(SortMode.KEYS.contains("downloads_asc"))
         assertTrue(SortMode.KEYS.contains("name_natural_desc"))
-        assertEquals(32, SortMode.KEYS.size)
+        assertEquals(33, SortMode.KEYS.size)
     }
 
     // ---------- v1.4.9 bug 修复 ----------
@@ -734,7 +734,7 @@ class JobPlanningTest {
         assertEquals(SortMode.EXT_TIME_DESC, SortMode.fromKey(" ext_time_desc "))
         assertEquals("按扩展名→新到旧", SortMode.labelOf("ext_time_desc"))
         assertTrue(SortMode.KEYS.contains("ext_time_desc"))
-        assertEquals(32, SortMode.KEYS.size)
+        assertEquals(33, SortMode.KEYS.size)
         // 不改原列表；空列表安全
         assertEquals("zip_old", list.first().fileId)
         assertTrue(JobPlanner.sort(emptyList(), "ext_time_desc").isEmpty())
@@ -771,7 +771,7 @@ class JobPlanningTest {
         assertEquals(SortMode.EXT_TIME_ASC, SortMode.fromKey(" ext_time_asc "))
         assertEquals("按扩展名→旧到新", SortMode.labelOf("ext_time_asc"))
         assertTrue(SortMode.KEYS.contains("ext_time_asc"))
-        assertEquals(32, SortMode.KEYS.size)
+        assertEquals(33, SortMode.KEYS.size)
         // 不改原列表；空列表安全
         assertEquals("zip_old", list.first().fileId)
         assertTrue(JobPlanner.sort(emptyList(), "ext_time_asc").isEmpty())
@@ -902,7 +902,7 @@ class JobPlanningTest {
         assertEquals("按大小→旧到新", SortMode.labelOf("size_time_asc"))
         assertEquals(SortMode.SIZE_TIME_ASC, SortMode.fromKey("size_time_asc"))
         assertTrue(SortMode.KEYS.contains("size_time_asc"))
-        assertEquals(32, SortMode.KEYS.size)
+        assertEquals(33, SortMode.KEYS.size)
     }
 
 
@@ -934,7 +934,7 @@ class JobPlanningTest {
         assertEquals("按上传者→旧到新", SortMode.labelOf("uploader_time_asc"))
         assertEquals(SortMode.UPLOADER_TIME_ASC, SortMode.fromKey("uploader_time_asc"))
         assertTrue(SortMode.KEYS.contains("uploader_time_asc"))
-        assertEquals(32, SortMode.KEYS.size)
+        assertEquals(33, SortMode.KEYS.size)
     }
 
     @Test
@@ -965,7 +965,7 @@ class JobPlanningTest {
         assertEquals("按类型→旧到新", SortMode.labelOf("type_time_asc"))
         assertEquals(SortMode.TYPE_TIME_ASC, SortMode.fromKey("type_time_asc"))
         assertTrue(SortMode.KEYS.contains("type_time_asc"))
-        assertEquals(32, SortMode.KEYS.size)
+        assertEquals(33, SortMode.KEYS.size)
     }
 
     @Test
@@ -997,7 +997,7 @@ class JobPlanningTest {
         assertEquals("按星期→旧到新", SortMode.labelOf("weekday_time_asc"))
         assertEquals(SortMode.WEEKDAY_TIME_ASC, SortMode.fromKey("weekday_time_asc"))
         assertTrue(SortMode.KEYS.contains("weekday_time_asc"))
-        assertEquals(32, SortMode.KEYS.size)
+        assertEquals(33, SortMode.KEYS.size)
     }
 
     @Test
@@ -1025,7 +1025,7 @@ class JobPlanningTest {
         assertEquals("按星期→类型", SortMode.labelOf("weekday_type_asc"))
         assertEquals(SortMode.WEEKDAY_TYPE_ASC, SortMode.fromKey("weekday_type_asc"))
         assertTrue(SortMode.KEYS.contains("weekday_type_asc"))
-        assertEquals(32, SortMode.KEYS.size)
+        assertEquals(33, SortMode.KEYS.size)
     }
 
 
@@ -1060,7 +1060,7 @@ class JobPlanningTest {
         assertEquals("按类型→大到小", SortMode.labelOf("type_size_desc"))
         assertEquals(SortMode.TYPE_SIZE_DESC, SortMode.fromKey("type_size_desc"))
         assertTrue(SortMode.KEYS.contains("type_size_desc"))
-        assertEquals(32, SortMode.KEYS.size)
+        assertEquals(33, SortMode.KEYS.size)
         assertEquals("vid_small", list.first().fileId) // 不改原列表
     }
 
@@ -1094,8 +1094,35 @@ class JobPlanningTest {
         assertEquals("按类型→小到大", SortMode.labelOf("type_size_asc"))
         assertEquals(SortMode.TYPE_SIZE_ASC, SortMode.fromKey("type_size_asc"))
         assertTrue(SortMode.KEYS.contains("type_size_asc"))
-        assertEquals(32, SortMode.KEYS.size)
+        assertEquals(33, SortMode.KEYS.size)
         assertEquals("vid_small", list.first().fileId) // 不改原列表
     }
 
+    @Test
+    fun v1739_extSizeDesc_extensionOrderThenSizeDescThenTimeUnknownLast() {
+        val list = listOf(
+            MatchEntry(fileId = "pdf-small", name = "a.pdf", folderPath = "", category = FileCategory.DOC, size = 10, busId = 102, uploadTimeSec = 100L),
+            MatchEntry(fileId = "pdf-big", name = "b.PDF", folderPath = "", category = FileCategory.DOC, size = 50, busId = 102, uploadTimeSec = 100L),
+            MatchEntry(fileId = "pdf-big-new", name = "c.pdf", folderPath = "", category = FileCategory.DOC, size = 50, busId = 102, uploadTimeSec = 200L),
+            MatchEntry(fileId = "pdf-big-unknown", name = "d.pdf", folderPath = "", category = FileCategory.DOC, size = 50, busId = 102, uploadTimeSec = 0L),
+            MatchEntry(fileId = "docx", name = "e.docx", folderPath = "", category = FileCategory.DOC, size = 100, busId = 102, uploadTimeSec = 50L),
+            MatchEntry(fileId = "noext", name = "README", folderPath = "", category = FileCategory.OTHER, size = 500, busId = 102, uploadTimeSec = 50L),
+        )
+        // 扩展名升序：docx → pdf（同扩展名内大小降序，同大小上传时间降序未知最后）→ 无后缀最后
+        assertEquals(
+            listOf("docx", "pdf-big-new", "pdf-big", "pdf-big-unknown", "pdf-small", "noext"),
+            JobPlanner.sort(list, SortMode.EXT_SIZE_DESC.key).map { it.fileId },
+        )
+        assertEquals(SortMode.EXT_SIZE_DESC, SortMode.fromKey("ext_size_desc"))
+        assertTrue(SortMode.KEYS.contains("ext_size_desc"))
+        assertEquals(33, SortMode.KEYS.size)
+        assertTrue(JobPlanner.sort(emptyList(), SortMode.EXT_SIZE_DESC.key).isEmpty())
+        // NFKC 开关：开启后全角 ．ＰＤＦ 按 pdf 排序，不再当无后缀排最后
+        val fw = listOf(
+            MatchEntry(fileId = "fw", name = "报告．ＰＤＦ", folderPath = "", category = FileCategory.DOC, size = 1, busId = 102),
+            MatchEntry(fileId = "png", name = "a.png", folderPath = "", category = FileCategory.IMAGE, size = 1, busId = 102),
+        )
+        assertEquals(listOf("png", "fw"), JobPlanner.sort(fw, SortMode.EXT_SIZE_DESC.key, nfkc = false).map { it.fileId })
+        assertEquals(listOf("fw", "png"), JobPlanner.sort(fw, SortMode.EXT_SIZE_DESC.key, nfkc = true).map { it.fileId })
+    }
 }

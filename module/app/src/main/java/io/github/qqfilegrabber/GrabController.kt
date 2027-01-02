@@ -7,6 +7,7 @@ import io.github.qqfilegrabber.core.CategoryMonthCsv
 import io.github.qqfilegrabber.core.CategoryQuarterCsv
 import io.github.qqfilegrabber.core.CategorySizeCsv
 import io.github.qqfilegrabber.core.CategoryExtCsv
+import io.github.qqfilegrabber.core.CategoryDownloadCsv
 import io.github.qqfilegrabber.core.DayStatsCsv
 import io.github.qqfilegrabber.core.DirLayout
 import io.github.qqfilegrabber.core.DoneCsv
@@ -44,6 +45,7 @@ import io.github.qqfilegrabber.core.GroupYearCsv
 import io.github.qqfilegrabber.core.GroupTarget
 import io.github.qqfilegrabber.core.HtmlReport
 import io.github.qqfilegrabber.core.HourStatsCsv
+import io.github.qqfilegrabber.core.HourWeekdayCsv
 import io.github.qqfilegrabber.core.LargestFilesCsv
 import io.github.qqfilegrabber.core.WeekStatsCsv
 import io.github.qqfilegrabber.core.WeekdayStatsCsv
@@ -74,6 +76,7 @@ import io.github.qqfilegrabber.core.UploaderCategoryCsv
 import io.github.qqfilegrabber.core.UploaderExtCsv
 import io.github.qqfilegrabber.core.UploaderMonthCsv
 import io.github.qqfilegrabber.core.UploaderQuarterCsv
+import io.github.qqfilegrabber.core.UploaderDownloadCsv
 import io.github.qqfilegrabber.core.UploaderSizeCsv
 import io.github.qqfilegrabber.core.UploaderStatsCsv
 import io.github.qqfilegrabber.core.UploaderWeekdayCsv
@@ -1645,6 +1648,60 @@ object GrabController {
             val rows = CategoryExtCsv.rows(list, nfkc)
             val path = sink.writeText("类型扩展名交叉统计_$ts.csv", CategoryExtCsv.build(list, nfkc))
             if (path != null) GrabLog.i("类型×扩展名交叉统计已导出：$path（${rows.size} 行 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按文件类型 × 下载次数档交叉统计 CSV（v1.7.39）：每个大类按 0次/1-5次/6-20次/21-50次/51-100次/101次以上
+     * 分档汇总文件数、总大小、类型内占比，写到 保存根目录/类型下载次数交叉统计_时间.csv；没有命中或写盘失败返回 null。
+     */
+    fun exportCategoryDownloadCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = CategoryDownloadCsv.rows(list)
+            val path = sink.writeText("类型下载次数交叉统计_$ts.csv", CategoryDownloadCsv.build(list))
+            if (path != null) GrabLog.i("类型×下载次数档交叉统计已导出：$path（${rows.size} 行 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按上传者 × 下载次数档交叉统计 CSV（v1.7.39）：每位上传者按下载次数档汇总文件数、总大小、上传者内占比，
+     * 写到 保存根目录/上传者下载次数交叉统计_时间.csv；没有命中或写盘失败返回 null。
+     */
+    fun exportUploaderDownloadCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = UploaderDownloadCsv.rows(list)
+            val path = sink.writeText("上传者下载次数交叉统计_$ts.csv", UploaderDownloadCsv.build(list))
+            if (path != null) GrabLog.i("上传者×下载次数档交叉统计已导出：$path（${rows.size} 行 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按上传时段 × 上传星期交叉统计 CSV（v1.7.39）：北京时间 0~23 点（或未知时间）按周一~周日（或未知时间）
+     * 汇总文件数、总大小、时段内占比，写到 保存根目录/时段星期交叉统计_时间.csv；没有命中或写盘失败返回 null。
+     */
+    fun exportHourWeekdayCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = HourWeekdayCsv.rows(list)
+            val path = sink.writeText("时段星期交叉统计_$ts.csv", HourWeekdayCsv.build(list))
+            if (path != null) GrabLog.i("上传时段×星期交叉统计已导出：$path（${rows.size} 行 / ${list.size} 个文件）")
             path
         }.getOrNull()
     }

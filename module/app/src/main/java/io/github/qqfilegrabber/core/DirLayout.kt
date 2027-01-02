@@ -31,6 +31,7 @@ package io.github.qqfilegrabber.core
  * - [SIZE_WEEKDAY] 按大小档 + 上传星期两级目录（v1.7.33；<小于1MB|1-10MB|10-100MB|100MB以上>/<周一~周日|未知时间>，负数大小按 0 算）
  * - [EXT_SIZE] 按扩展名 + 大小档两级目录（v1.7.35；<扩展名小写或 无后缀>/<小于1MB|1-10MB|10-100MB|100MB以上>，NFKC 开启时全角点/全角字母先归一，负数按 0 算）
  * - [TYPE_WEEKDAY] 按类型 + 上传星期两级目录（v1.7.37；<类型>/<周一~周日|未知时间>，北京时间）
+ * - [EXT_WEEKDAY] 按扩展名 + 上传星期两级目录（v1.7.39；<扩展名小写或 无后缀>/<周一~周日|未知时间>，NFKC 开启时全角点/全角字母先归一，北京时间）
  * - [FLAT] 不分目录，全部直接放在群目录下
  * - [TEMPLATE] 自定义目录模板（v1.3.4；见 Formats.relativeDirTemplate，支持 {群名} {分类} {扩展名} {上传者} {年月} {日期} {大小档} 等占位符）
  */
@@ -78,7 +79,9 @@ enum class DirLayout(val key: String, val label: String) {
     // ---- v1.7.35 新增 ----
     EXT_SIZE("ext_size", "按扩展名+大小档"),
     // ---- v1.7.37 新增 ----
-    TYPE_WEEKDAY("type_weekday", "按类型+星期");
+    TYPE_WEEKDAY("type_weekday", "按类型+星期"),
+    // ---- v1.7.39 新增 ----
+    EXT_WEEKDAY("ext_weekday", "按扩展名+星期");
 
     companion object {
         val KEYS: List<String> = values().map { it.key }

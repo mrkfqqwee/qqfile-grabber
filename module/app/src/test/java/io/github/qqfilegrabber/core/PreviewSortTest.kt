@@ -14,7 +14,7 @@ class PreviewSortTest {
 
     @Test
     fun options_andKeyFallback() {
-        assertEquals(31, PreviewSort.OPTIONS.size) // v1.7.23 新增按类型→新到旧
+        assertEquals(32, PreviewSort.OPTIONS.size) // v1.7.23 新增按类型→新到旧
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey(null).key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("").key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("bogus").key)
@@ -200,7 +200,7 @@ class PreviewSortTest {
 
     @Test
     fun v173_optionsAndSortByExtensionFolderGroup_withTieBreakers() {
-        assertEquals(31, PreviewSort.OPTIONS.size)
+        assertEquals(32, PreviewSort.OPTIONS.size)
         assertEquals(PreviewSort.EXT_ASC, PreviewSort.fromKey(" EXT_ASC ").key)
         assertEquals("按扩展名", PreviewSort.fromKey("ext_asc").label)
         assertEquals(PreviewSort.PATH_ASC, PreviewSort.fromKey("PATH_ASC").key)
@@ -493,7 +493,7 @@ class PreviewSortTest {
         // 注意：这个测试的 m(name, size, t) 构造里同名 A.pdf 的 size 10 / 50 按大小升序 → A.pdf(10) 在 A.pdf(50) 前
         assertEquals(PreviewSort.EXT_TIME_DESC, PreviewSort.fromKey(" EXT_TIME_DESC ").key)
         assertEquals("按扩展名→新到旧", PreviewSort.fromKey("ext_time_desc").label)
-        assertEquals(31, PreviewSort.OPTIONS.size)
+        assertEquals(32, PreviewSort.OPTIONS.size)
         // 不改原列表；空列表安全
         assertEquals("zip_old", list.first().fileId)
         assertTrue(PreviewSort.sort(emptyList(), PreviewSort.EXT_TIME_DESC).isEmpty())
@@ -525,7 +525,7 @@ class PreviewSortTest {
         )
         assertEquals(PreviewSort.EXT_TIME_ASC, PreviewSort.fromKey(" EXT_TIME_ASC ").key)
         assertEquals("按扩展名→旧到新", PreviewSort.fromKey("ext_time_asc").label)
-        assertEquals(31, PreviewSort.OPTIONS.size)
+        assertEquals(32, PreviewSort.OPTIONS.size)
         // 不改原列表；空列表安全
         assertEquals("zip_old", list.first().fileId)
         assertTrue(PreviewSort.sort(emptyList(), PreviewSort.EXT_TIME_ASC).isEmpty())
@@ -555,7 +555,7 @@ class PreviewSortTest {
         assertEquals(expected, PreviewSort.sort(list, PreviewSort.TYPE_TIME_DESC).map { it.fileId })
         assertEquals(PreviewSort.TYPE_TIME_DESC, PreviewSort.fromKey(" TYPE_TIME_DESC ").key)
         assertEquals("按类型→新到旧", PreviewSort.fromKey("type_time_desc").label)
-        assertEquals(31, PreviewSort.OPTIONS.size)
+        assertEquals(32, PreviewSort.OPTIONS.size)
     }
 
     @Test
@@ -581,7 +581,7 @@ class PreviewSortTest {
         assertEquals(expected, PreviewSort.sort(list, PreviewSort.SIZE_TIME_DESC).map { it.fileId })
         assertEquals(PreviewSort.SIZE_TIME_DESC, PreviewSort.fromKey(" SIZE_TIME_DESC ").key)
         assertEquals("按大小→新到旧", PreviewSort.fromKey("size_time_desc").label)
-        assertEquals(31, PreviewSort.OPTIONS.size)
+        assertEquals(32, PreviewSort.OPTIONS.size)
         assertEquals("s100_new", list.first().fileId) // 不改原列表
         assertTrue(PreviewSort.sort(emptyList(), PreviewSort.SIZE_TIME_DESC).isEmpty())
     }
@@ -609,7 +609,7 @@ class PreviewSortTest {
         assertEquals(expected, PreviewSort.sort(list, PreviewSort.SIZE_TIME_ASC).map { it.fileId })
         assertEquals(PreviewSort.SIZE_TIME_ASC, PreviewSort.fromKey(" SIZE_TIME_ASC ").key)
         assertEquals("按大小→旧到新", PreviewSort.fromKey("size_time_asc").label)
-        assertEquals(31, PreviewSort.OPTIONS.size)
+        assertEquals(32, PreviewSort.OPTIONS.size)
         assertTrue(PreviewSort.sort(emptyList(), PreviewSort.SIZE_TIME_ASC).isEmpty())
     }
 
@@ -636,7 +636,7 @@ class PreviewSortTest {
         assertEquals(expected, PreviewSort.sort(list, PreviewSort.UPLOADER_TIME_ASC).map { it.fileId })
         assertEquals(PreviewSort.UPLOADER_TIME_ASC, PreviewSort.fromKey(" UPLOADER_TIME_ASC ").key)
         assertEquals("按上传者→旧到新", PreviewSort.fromKey("uploader_time_asc").label)
-        assertEquals(31, PreviewSort.OPTIONS.size)
+        assertEquals(32, PreviewSort.OPTIONS.size)
         assertEquals("alice_new", list.first().fileId) // 不改原列表
         assertTrue(PreviewSort.sort(emptyList(), PreviewSort.UPLOADER_TIME_ASC).isEmpty())
     }
@@ -663,7 +663,7 @@ class PreviewSortTest {
         assertEquals(expected, PreviewSort.sort(list, PreviewSort.TYPE_TIME_ASC).map { it.fileId })
         assertEquals(PreviewSort.TYPE_TIME_ASC, PreviewSort.fromKey(" TYPE_TIME_ASC ").key)
         assertEquals("按类型→旧到新", PreviewSort.fromKey("type_time_asc").label)
-        assertEquals(31, PreviewSort.OPTIONS.size)
+        assertEquals(32, PreviewSort.OPTIONS.size)
         assertEquals("v", list.first().fileId) // 不改原列表
         assertTrue(PreviewSort.sort(emptyList(), PreviewSort.TYPE_TIME_ASC).isEmpty())
     }
@@ -691,7 +691,7 @@ class PreviewSortTest {
         assertEquals(expected, PreviewSort.sort(list, PreviewSort.WEEKDAY_TIME_ASC).map { it.fileId })
         assertEquals(PreviewSort.WEEKDAY_TIME_ASC, PreviewSort.fromKey(" WEEKDAY_TIME_ASC ").key)
         assertEquals("按星期→旧到新", PreviewSort.fromKey("weekday_time_asc").label)
-        assertEquals(31, PreviewSort.OPTIONS.size)
+        assertEquals(32, PreviewSort.OPTIONS.size)
         assertEquals("sun", list.first().fileId) // 不改原列表
         assertTrue(PreviewSort.sort(emptyList(), PreviewSort.WEEKDAY_TIME_ASC).isEmpty())
     }
@@ -716,7 +716,7 @@ class PreviewSortTest {
         assertEquals(expected, PreviewSort.sort(list, PreviewSort.WEEKDAY_TYPE_ASC).map { it.fileId })
         assertEquals(PreviewSort.WEEKDAY_TYPE_ASC, PreviewSort.fromKey(" WEEKDAY_TYPE_ASC ").key)
         assertEquals("按星期→类型", PreviewSort.fromKey("weekday_type_asc").label)
-        assertEquals(31, PreviewSort.OPTIONS.size)
+        assertEquals(32, PreviewSort.OPTIONS.size)
         assertEquals("sun_doc", list.first().fileId) // 不改原列表
         assertTrue(PreviewSort.sort(emptyList(), PreviewSort.WEEKDAY_TYPE_ASC).isEmpty())
     }
@@ -747,7 +747,7 @@ class PreviewSortTest {
         assertEquals(expected, PreviewSort.sort(list, PreviewSort.TYPE_SIZE_DESC).map { it.fileId })
         assertEquals(PreviewSort.TYPE_SIZE_DESC, PreviewSort.fromKey(" TYPE_SIZE_DESC ").key)
         assertEquals("按类型→大到小", PreviewSort.fromKey("type_size_desc").label)
-        assertEquals(31, PreviewSort.OPTIONS.size)
+        assertEquals(32, PreviewSort.OPTIONS.size)
         assertEquals("vid_small", list.first().fileId) // 不改原列表
         assertTrue(PreviewSort.sort(emptyList(), PreviewSort.TYPE_SIZE_DESC).isEmpty())
     }
@@ -776,9 +776,33 @@ class PreviewSortTest {
         assertEquals(expected, PreviewSort.sort(list, PreviewSort.TYPE_SIZE_ASC).map { it.fileId })
         assertEquals(PreviewSort.TYPE_SIZE_ASC, PreviewSort.fromKey(" TYPE_SIZE_ASC ").key)
         assertEquals("按类型→小到大", PreviewSort.fromKey("type_size_asc").label)
-        assertEquals(31, PreviewSort.OPTIONS.size)
+        assertEquals(32, PreviewSort.OPTIONS.size)
         assertEquals("vid_small", list.first().fileId) // 不改原列表
         assertTrue(PreviewSort.sort(emptyList(), PreviewSort.TYPE_SIZE_ASC).isEmpty())
     }
 
+    @Test
+    fun v1739_extSizeDesc_extensionOrderThenSizeDescThenTimeUnknownLast() {
+        val list = listOf(
+            MatchEntry(fileId = "pdf-small", name = "a.pdf", folderPath = "", category = FileCategory.DOC, size = 10, busId = 102, uploadTimeSec = 100L),
+            MatchEntry(fileId = "pdf-big", name = "b.PDF", folderPath = "", category = FileCategory.DOC, size = 50, busId = 102, uploadTimeSec = 100L),
+            MatchEntry(fileId = "pdf-big-new", name = "c.pdf", folderPath = "", category = FileCategory.DOC, size = 50, busId = 102, uploadTimeSec = 200L),
+            MatchEntry(fileId = "pdf-big-unknown", name = "d.pdf", folderPath = "", category = FileCategory.DOC, size = 50, busId = 102, uploadTimeSec = 0L),
+            MatchEntry(fileId = "docx", name = "e.docx", folderPath = "", category = FileCategory.DOC, size = 100, busId = 102, uploadTimeSec = 50L),
+            MatchEntry(fileId = "noext", name = "README", folderPath = "", category = FileCategory.OTHER, size = 500, busId = 102, uploadTimeSec = 50L),
+        )
+        val expected = listOf("docx", "pdf-big-new", "pdf-big", "pdf-big-unknown", "pdf-small", "noext")
+        assertEquals(expected, PreviewSort.sort(list, PreviewSort.EXT_SIZE_DESC).map { it.fileId })
+        assertEquals(PreviewSort.EXT_SIZE_DESC, PreviewSort.fromKey(" EXT_SIZE_DESC ").key)
+        assertEquals(32, PreviewSort.OPTIONS.size)
+        assertTrue(PreviewSort.OPTIONS.any { it.key == "ext_size_desc" && it.label == "按扩展名→大到小" })
+        assertTrue(PreviewSort.sort(emptyList(), PreviewSort.EXT_SIZE_DESC).isEmpty())
+        // NFKC 开关：全角 ．ＰＤＦ 开启后按 pdf 排序
+        val fw = listOf(
+            MatchEntry(fileId = "fw", name = "报告．ＰＤＦ", folderPath = "", category = FileCategory.DOC, size = 1, busId = 102),
+            MatchEntry(fileId = "png", name = "a.png", folderPath = "", category = FileCategory.IMAGE, size = 1, busId = 102),
+        )
+        assertEquals(listOf("png", "fw"), PreviewSort.sort(fw, PreviewSort.EXT_SIZE_DESC, nfkc = false).map { it.fileId })
+        assertEquals(listOf("fw", "png"), PreviewSort.sort(fw, PreviewSort.EXT_SIZE_DESC, nfkc = true).map { it.fileId })
+    }
 }

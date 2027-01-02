@@ -1080,4 +1080,53 @@ class PreviewFilterTest {
         assertEquals(all, hit("emojicount:abc"))
     }
 
+
+    @Test
+    fun v1739_dotCountNonAsciiMinWordLenUtf8Len() {
+        val items = listOf(
+            m("p1", "a.b.c.tar.gz"),        // 点 4 / 非ASCII 0 / 最短词段 1 / UTF-8 12
+            m("p2", "报告。😀．txt"),        // 点 2（。．）/ 非ASCII 5 / 最短词段 2 / UTF-8 19
+            m("p3", "第12课-数学 a_b.pdf"), // 点 1 / 非ASCII 4 / 最短词段 1 / UTF-8 23
+            m("p4", "---"),                 // 点 0 / 非ASCII 0 / 无字母数字段 0 / UTF-8 3
+        )
+        val all = items.map { it.fileId }.toSet()
+        fun hit(q: String): Set<String> = PreviewFilter.filter(items, q).map { it.fileId }.toSet()
+
+        // 点号个数（. ． 。）
+        assertEquals(setOf("p1"), hit("dotcount:4"))
+        assertEquals(setOf("p2"), hit("dot_count:2"))
+        assertEquals(setOf("p1"), hit("点号个数:4"))
+        assertEquals(setOf("p2", "p3"), hit("dots:1-2"))
+        assertEquals(setOf("p3", "p4"), hit("-dotcount:>=2"))
+        assertEquals(all, hit("dotcount:"))
+        assertEquals(all, hit("dotcount:abc"))
+
+        // 非 ASCII 码点个数（U+0080 起，emoji 算 1 个码点）
+        assertEquals(setOf("p2"), hit("nonasciicount:5"))
+        assertEquals(setOf("p3"), hit("非ascii字符数:4"))
+        assertEquals(setOf("p2", "p3"), hit("non_ascii_count:>=4"))
+        assertEquals(setOf("p1", "p4"), hit("-nonascii:>=1"))
+        assertEquals(setOf("p1", "p4"), hit("nonascii:0"))
+        assertEquals(all, hit("nonasciicount:"))
+        assertEquals(all, hit("nonasciicount:abc"))
+
+        // 最短连续字母/数字段长度（汉字算字母；没有字母数字段为 0）
+        assertEquals(setOf("p2"), hit("minwordlen:2"))
+        assertEquals(setOf("p1", "p3"), hit("最短词段长度:1"))
+        assertEquals(setOf("p4"), hit("min_word_len:0"))
+        assertEquals(setOf("p2"), hit("shortestword:>=2"))
+        assertEquals(setOf("p4"), hit("-minwordlen:>=1"))
+        assertEquals(all, hit("minwordlen:"))
+        assertEquals(all, hit("minwordlen:abc"))
+
+        // 文件名 UTF-8 字节数（trim 后含扩展名；中文 3 字节、emoji 4 字节）
+        assertEquals(setOf("p3"), hit("utf8len:23"))
+        assertEquals(setOf("p2"), hit("utf8字节数:19"))
+        assertEquals(setOf("p1"), hit("文件名utf8长度:12"))
+        assertEquals(setOf("p2", "p3"), hit("name_utf8_len:>=19"))
+        assertEquals(setOf("p1", "p4"), hit("-utf8len:>=19"))
+        assertEquals(setOf("p1", "p2", "p3"), hit("utf8len:10-23"))
+        assertEquals(all, hit("utf8len:"))
+        assertEquals(all, hit("utf8len:abc"))
+    }
 }

@@ -58,6 +58,8 @@ object PreviewSort {
     const val TYPE_SIZE_DESC = "type_size_desc"
     // v1.7.37
     const val TYPE_SIZE_ASC = "type_size_asc"
+    // v1.7.39
+    const val EXT_SIZE_DESC = "ext_size_desc"
 
     data class Option(val key: String, val label: String)
 
@@ -112,6 +114,8 @@ object PreviewSort {
         Option(TYPE_SIZE_DESC, "按类型→大到小"),
         // v1.7.37
         Option(TYPE_SIZE_ASC, "按类型→小到大"),
+        // v1.7.39
+        Option(EXT_SIZE_DESC, "按扩展名→大到小"),
     )
 
     fun fromKey(raw: String?): Option {
@@ -315,6 +319,18 @@ object PreviewSort {
             TYPE_SIZE_ASC -> matches.sortedWith(
                 compareBy<MatchEntry> { it.category.ordinal }
                     .thenBy { it.size }
+                    .thenByDescending { if (it.uploadTimeSec <= 0L) Long.MIN_VALUE else it.uploadTimeSec }
+                    .thenBy { it.name.lowercase(Locale.ROOT) }
+                    .thenBy { it.size },
+            )
+            // v1.7.39：按扩展名→大到小（扩展名小写升序、无后缀最后；同扩展名内大小降序；
+            // 同大小内上传时间降序、未知时间最后；再按名字忽略大小写、大小；NFKC 对扩展名和 EXT_ASC 同口径）
+            EXT_SIZE_DESC -> matches.sortedWith(
+                compareBy<MatchEntry> {
+                    val n = if (nfkc) Normalizer.normalize(it.name, Normalizer.Form.NFKC) else it.name
+                    FileClassifier.extensionOf(n).lowercase(Locale.ROOT).ifEmpty { "\uFFFF" }
+                }
+                    .thenByDescending { it.size }
                     .thenByDescending { if (it.uploadTimeSec <= 0L) Long.MIN_VALUE else it.uploadTimeSec }
                     .thenBy { it.name.lowercase(Locale.ROOT) }
                     .thenBy { it.size },
