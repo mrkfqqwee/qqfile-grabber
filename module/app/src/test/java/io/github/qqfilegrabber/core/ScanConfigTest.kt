@@ -831,4 +831,42 @@ class ScanConfigTest {
         assertFalse(cfg.excludeNameCjk)
         assertFalse(cfg.excludeNameDigit)
     }
+
+    // ---------- v1.4.7 修复：数字筛选按名字主体、新筛选走 NFKC 归一化 ----------
+
+    @Test
+    fun v147DigitFilters_ignoreExtensionDigits_andNameFiltersUseNfkc() {
+        // 只抓文件名含数字：按去掉扩展名后的名字主体判断，mp3/mp4/7z 扩展名里的数字不算
+        val hasDigit = ScanConfig(nameHasDigit = true)
+        assertTrue(hasDigit.matches(entry("lesson2.pdf"), now))
+        assertTrue(hasDigit.matches(entry("第3课.mp3"), now))
+        assertTrue(hasDigit.matches(entry("track05.flac"), now))
+        assertFalse(hasDigit.matches(entry("lesson.mp3"), now))
+        assertFalse(hasDigit.matches(entry("archive.7z"), now))
+        assertFalse(hasDigit.matches(entry("clip.mp4"), now))
+        // 排除文件名含数字：同样按名字主体判断，lesson.mp3 / archive.7z 不再被误排除
+        val noDigit = ScanConfig(excludeNameDigit = true)
+        assertTrue(noDigit.matches(entry("lesson.mp3"), now))
+        assertTrue(noDigit.matches(entry("archive.7z"), now))
+        assertTrue(noDigit.matches(entry("clip.mp4"), now))
+        assertFalse(noDigit.matches(entry("第3课.mp3"), now))
+        assertFalse(noDigit.matches(entry("2027期末.pdf"), now))
+        assertFalse(noDigit.matches(entry("track05.flac"), now))
+        // 两者同时为 true 在核心层按 AND 组合永远不命中（界面上 v1.4.7 起互斥，不会同时传下来）
+        val combo = ScanConfig(nameHasDigit = true, excludeNameDigit = true)
+        assertFalse(combo.matches(entry("lesson2.pdf"), now))
+        assertFalse(combo.matches(entry("lesson.pdf"), now))
+
+        // NFKC 开启：全角点被归一成扩展名分隔符，全角字母扩展名不算名字主体里的英文字母
+        val nfkcLetter = ScanConfig(nameHasLetter = true, nfkc = true)
+        assertFalse(nfkcLetter.matches(entry("数学讲义．ｐｄｆ"), now))
+        assertTrue(nfkcLetter.matches(entry("lesson．ｐｄｆ"), now))
+        assertTrue(nfkcLetter.matches(entry("ＡＢＣ.pdf"), now))
+        assertFalse(nfkcLetter.matches(entry("１２３.pdf"), now))
+        // NFKC 开启：上标数字 ² 归一成 2，也算名字主体里的数字；关闭时不等同
+        assertFalse(ScanConfig(excludeNameDigit = true, nfkc = true).matches(entry("x².pdf"), now))
+        assertTrue(ScanConfig(excludeNameDigit = true, nfkc = false).matches(entry("x².pdf"), now))
+        assertTrue(ScanConfig(nameHasDigit = true, nfkc = true).matches(entry("x².pdf"), now))
+        assertFalse(ScanConfig(nameHasDigit = true, nfkc = false).matches(entry("x².pdf"), now))
+    }
 }

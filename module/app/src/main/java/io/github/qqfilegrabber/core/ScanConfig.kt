@@ -66,13 +66,13 @@ import java.util.Locale
  * @param duplicatesOnly 只抓重复文件（v1.4.4）：扫描后仅保留出现 ≥2 次的文件（默认按文件名忽略大小写归组，或按 MD5 归组）
  * @param duplicatesByMd5 只抓重复文件时按 MD5 判定（v1.4.4；空 MD5 不参与；需同时开启 duplicatesOnly）
  * @param requireMd5 只抓带 MD5 的群文件（v1.4.4）：md5 为空的条目直接不算命中
- * @param nameHasDigit 只抓文件名含数字的文件（v1.4.4）
+ * @param nameHasDigit 只抓文件名含数字的文件（v1.4.4；v1.4.7 起按去掉扩展名后的名字主体判断，mp3/mp4/7z 扩展名里的数字不算）
  * @param nameHasCjk 只抓文件名含中文（CJK 汉字）的文件（v1.4.4）
  * @param skipRootFiles 排除根目录文件，只抓子文件夹里的（v1.4.4；根目录文件夹路径为空）
  * @param skipUnknownTime 跳过上传时间未知的文件（v1.4.4）：uploadTimeSec <= 0 的直接不算命中
  * @param nameHasLetter 只抓文件名主体含英文字母的文件（v1.4.6）：去掉扩展名后的名字里 A-Z / a-z（含全角英文字母）至少一个才算命中
  * @param excludeNameCjk 排除文件名含中文（CJK 汉字）的文件（v1.4.6）
- * @param excludeNameDigit 排除文件名含数字的文件（v1.4.6）
+ * @param excludeNameDigit 排除文件名含数字的文件（v1.4.6；v1.4.7 起按去掉扩展名后的名字主体判断，mp3/mp4/7z 扩展名里的数字不算）
  */
 data class ScanConfig(
     val groupCode: Long = 0,
@@ -227,12 +227,14 @@ data class ScanConfig(
         if (skipDead && entry.deadTime > 0) return false
         // v1.4.4：只抓带 MD5 的文件 / 文件名内容（含数字 / 含中文）/ 排除根目录 / 跳过上传时间未知
         if (requireMd5 && entry.md5.isBlank()) return false
-        if (nameHasDigit && entry.name.none { it.isDigit() }) return false
-        if (nameHasCjk && !containsCjk(entry.name)) return false
+        // v1.4.7：文件名内容筛选统一用 norm 后的 lower（NFKC 开启时全角点/全角数字/上标数字都归一），
+        // 数字按去掉扩展名后的名字主体判断——mp3 / mp4 / 7z 扩展名里的数字不算文件名的数字
+        if (nameHasDigit && baseNameWithoutExt(lower).none { it.isDigit() }) return false
+        if (nameHasCjk && !containsCjk(lower)) return false
         // v1.4.6：文件名内容筛选扩展（只抓含英文字母 / 排除含中文 / 排除含数字）
-        if (nameHasLetter && !containsLatinLetter(baseNameWithoutExt(entry.name))) return false
-        if (excludeNameCjk && containsCjk(entry.name)) return false
-        if (excludeNameDigit && entry.name.any { it.isDigit() }) return false
+        if (nameHasLetter && !containsLatinLetter(baseNameWithoutExt(lower))) return false
+        if (excludeNameCjk && containsCjk(lower)) return false
+        if (excludeNameDigit && baseNameWithoutExt(lower).any { it.isDigit() }) return false
         if (skipRootFiles && folderPath.isBlank()) return false
         if (skipUnknownTime && entry.uploadTimeSec <= 0L) return false
         // 1d) v1.4.2：文件名长度范围（按完整文件名的字符数，去首尾空白）

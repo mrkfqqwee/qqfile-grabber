@@ -105,8 +105,17 @@ object JobPlanner {
             if (c != 0) c else a.name.compareTo(b.name)
         }
         // v1.4.6 按文件名长度：按完整字符数（去首尾空白、码点计数，emoji 算 1 个字），同长度按文件名升序
-        SortMode.NAME_LEN_ASC -> matches.sortedWith(compareBy<MatchEntry> { nameLen(it) }.thenBy { it.name })
-        SortMode.NAME_LEN_DESC -> matches.sortedWith(compareByDescending<MatchEntry> { nameLen(it) }.thenBy { it.name })
+        // v1.4.7 修复：同长度并列按文件名升序时忽略大小写（和 NAME_ASC 一致，B.pdf 不再排到 a.pdf 前面）
+        SortMode.NAME_LEN_ASC -> matches.sortedWith(
+            compareBy<MatchEntry> { nameLen(it) }
+                .thenBy { it.name.lowercase(Locale.ROOT) }
+                .thenBy { it.name },
+        )
+        SortMode.NAME_LEN_DESC -> matches.sortedWith(
+            compareByDescending<MatchEntry> { nameLen(it) }
+                .thenBy { it.name.lowercase(Locale.ROOT) }
+                .thenBy { it.name },
+        )
         SortMode.DEFAULT -> matches
     }
 

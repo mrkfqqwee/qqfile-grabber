@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.4.6"
+    const val VERSION = "1.4.7"
 
     private val started = AtomicBoolean(false)
 
@@ -407,8 +407,10 @@ object GrabServer {
         } else {
             sj.put("delta", JSONObject().put("available", false))
         }
+        // v1.4.7：整段统计用同一个命中快照，避免扫描收尾/下载切换时 byType、Top、重复统计来自不同列表
+        val matchSnapshot = GrabController.matches
         val byType = JSONObject()
-        for ((cat, pair) in ScanEngine.statsByCategory(GrabController.matches)) {
+        for ((cat, pair) in ScanEngine.statsByCategory(matchSnapshot)) {
             byType.put(
                 cat.key,
                 JSONObject().put("count", pair.first).put("bytes", pair.second).put("label", cat.label),
@@ -417,29 +419,33 @@ object GrabServer {
         sj.put("byType", byType)
         // v1.2.0：命中文件扩展名 Top（最多 8 个）
         val teArr = JSONArray()
-        for ((ext, count) in ScanStats.topExtensions(GrabController.matches, 8)) {
+        for ((ext, count) in ScanStats.topExtensions(matchSnapshot, 8)) {
             teArr.put(JSONObject().put("ext", ext).put("count", count))
         }
         sj.put("topExts", teArr)
         // v1.3.0：命中文件上传者 Top（最多 8 个）
         val tuArr = JSONArray()
-        for ((name, count) in ScanStats.topUploaders(GrabController.matches, 8)) {
+        for ((name, count) in ScanStats.topUploaders(matchSnapshot, 8)) {
             tuArr.put(JSONObject().put("name", name).put("count", count))
         }
         sj.put("topUploaders", tuArr)
         // v1.4.6：扫描汇总显示重复文件统计（按文件名 / 按 MD5）+ 已下载/未下载数量
-        val dupName = ScanStats.duplicateStats(GrabController.matches, byMd5 = false)
-        val dupMd5 = ScanStats.duplicateStats(GrabController.matches, byMd5 = true)
+        val dupName = ScanStats.duplicateStats(matchSnapshot, byMd5 = false)
+        val dupMd5 = ScanStats.duplicateStats(matchSnapshot, byMd5 = true)
         sj.put(
             "duplicates",
             JSONObject()
                 .put("nameGroups", dupName.groups).put("nameFiles", dupName.files)
                 .put("md5Groups", dupMd5.groups).put("md5Files", dupMd5.files),
         )
-        val doneSinkForCount = sinkOrNull()
-        val dc = ScanStats.doneCounts(GrabController.matches) { m -> doneSinkForCount?.isDownloaded(m.fileId) == true }
-        sj.put("doneCount", dc.done)
-        sj.put("undoneCount", dc.undone)
+        // v1.4.7 修复：没有命中时不要去拿 sinkOrNull()——AndroidFileSink 构造时会 detectMode() 在 Download
+        // 建目录写 .write_probe；只打开 App / 只扫描不该碰保存目录（恢复 v1.2.1 的只读扫描行为）
+        if (matchSnapshot.isNotEmpty()) {
+            val doneSinkForCount = sinkOrNull()
+            val dc = ScanStats.doneCounts(matchSnapshot) { m -> doneSinkForCount?.isDownloaded(m.fileId) == true }
+            sj.put("doneCount", dc.done)
+            sj.put("undoneCount", dc.undone)
+        }
         j.put("scan", sj)
 
         val d = GrabController.download

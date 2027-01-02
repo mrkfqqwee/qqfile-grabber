@@ -418,6 +418,10 @@ class JobPlanningTest {
         assertTrue(SortMode.KEYS.contains("name_len_desc"))
         // 首尾空格不算长度
         assertEquals(5, JobPlanner.nameLen(m("x", 1, name = "  a.pdf  ")))
+        // v1.4.7：同长度按文件名升序时忽略大小写，a.pdf 排在 B.pdf 前面（两种长度排序一致）
+        val caseList = listOf(m("upperB", 1, name = "B.pdf"), m("lowerA", 1, name = "a.pdf"))
+        assertEquals(listOf("lowerA", "upperB"), JobPlanner.sort(caseList, SortMode.NAME_LEN_ASC.key).map { it.fileId })
+        assertEquals(listOf("lowerA", "upperB"), JobPlanner.sort(caseList, SortMode.NAME_LEN_DESC.key).map { it.fileId })
         // 空列表不炸
         assertTrue(JobPlanner.sort(emptyList(), SortMode.NAME_LEN_ASC.key).isEmpty())
     }

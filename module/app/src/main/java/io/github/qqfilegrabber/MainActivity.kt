@@ -207,6 +207,8 @@ class MainActivity : Activity() {
     private val dirLayoutButtons = LinkedHashMap<String, Button>()
     private var concurrency: Int = 2
     private val concurrencyButtons = LinkedHashMap<Int, Button>()
+    // v1.4.7：批量回填草稿/预设时暂停互斥监听，避免「先把勾打上又被旧状态的反向监听取消」
+    private var applyingDraft = false
     private lateinit var presetRow: LinearLayout
     private var presets: MutableList<FilterPreset> = ArrayList()
     private lateinit var tvJobHistory: TextView
@@ -468,9 +470,11 @@ class MainActivity : Activity() {
         // v1.4.3 修复：「空白后缀」和「排除空白后缀」同时勾选会自相矛盾（排除优先，空白后缀永远搜不到），
         // 改成互斥：勾一个自动取消另一个；恢复老草稿时如果两个都是 true，以后设置的「排除空白后缀」为准。
         cbNoExt.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
             if (checked && cbExcludeNoExt.isChecked) cbExcludeNoExt.isChecked = false
         }
         cbExcludeNoExt.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
             if (checked && cbNoExt.isChecked) cbNoExt.isChecked = false
         }
         // 常用后缀快捷词（v1.1.0）：和常用关键词一样，点一下直接填进上面的自定义后缀框，长按删除
@@ -904,9 +908,11 @@ class MainActivity : Activity() {
         c3.addView(cbDuplicatesByMd5)
         // v1.4.5：MD5 判定依赖「只抓重复文件」，自动联动——勾 MD5 就自动勾上只抓重复；取消只抓重复时顺手取消 MD5
         cbDuplicatesOnly.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
             if (!checked && cbDuplicatesByMd5.isChecked) cbDuplicatesByMd5.isChecked = false
         }
         cbDuplicatesByMd5.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
             if (checked && !cbDuplicatesOnly.isChecked) cbDuplicatesOnly.isChecked = true
         }
         cbRequireMd5 = CheckBox(this).apply {
@@ -917,7 +923,7 @@ class MainActivity : Activity() {
         }
         c3.addView(cbRequireMd5)
         cbNameHasDigit = CheckBox(this).apply {
-            text = "只抓文件名含数字的（如 第3课、2027 期末；文件名里一个数字都没有的不要）"
+            text = "只抓文件名含数字的（按去掉扩展名后的名字主体判断，mp3/mp4/7z 扩展名里的数字不算；如 第3课、2027 期末）"
             textSize = 13.5f
             isChecked = false
             setTextColor(getColor(R.color.text_primary))
@@ -932,26 +938,43 @@ class MainActivity : Activity() {
         c3.addView(cbNameHasCjk)
         // v1.4.6：只抓含英文字母 / 排除含中文 / 排除含数字
         cbNameHasLetter = CheckBox(this).apply {
-            text = "只抓文件名含英文字母的（A-Z / a-z，全角字母也算；过滤纯数字或纯中文命名，如 lesson.pdf、Unit2）"
+            text = "只抓文件名含英文字母的（按去掉扩展名后的名字主体判断，A-Z / a-z、全角字母也算；过滤纯数字或纯中文命名，如 lesson.pdf、Unit2）"
             textSize = 13.5f
             isChecked = false
             setTextColor(getColor(R.color.text_primary))
         }
         c3.addView(cbNameHasLetter)
         cbExcludeNameCjk = CheckBox(this).apply {
-            text = "排除文件名含中文的（文件名里只要有汉字就不要，用来过滤中文命名资料）"
+            text = "排除文件名含中文的（文件名里只要有汉字就不要，用来过滤中文命名资料；和「只抓文件名含中文」互斥）"
             textSize = 13.5f
             isChecked = false
             setTextColor(getColor(R.color.text_primary))
         }
         c3.addView(cbExcludeNameCjk)
         cbExcludeNameDigit = CheckBox(this).apply {
-            text = "排除文件名含数字的（文件名里只要有数字就不要，如 第3课、2027 期末）"
+            text = "排除文件名含数字的（按去掉扩展名后的名字主体判断，mp3/mp4/7z 扩展名不算；如 第3课、2027 期末 会被排除；和「只抓文件名含数字」互斥）"
             textSize = 13.5f
             isChecked = false
             setTextColor(getColor(R.color.text_primary))
         }
         c3.addView(cbExcludeNameDigit)
+        // v1.4.7：自相矛盾的勾选对互斥——勾「只抓含中文/数字」自动取消对应的「排除含中文/数字」，反之亦然
+        cbNameHasDigit.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbExcludeNameDigit.isChecked) cbExcludeNameDigit.isChecked = false
+        }
+        cbExcludeNameDigit.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbNameHasDigit.isChecked) cbNameHasDigit.isChecked = false
+        }
+        cbNameHasCjk.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbExcludeNameCjk.isChecked) cbExcludeNameCjk.isChecked = false
+        }
+        cbExcludeNameCjk.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbNameHasCjk.isChecked) cbNameHasCjk.isChecked = false
+        }
         cbSkipRootFiles = CheckBox(this).apply {
             text = "排除根目录文件（只抓子文件夹里的，群文件根目录散落的文件不算命中）"
             textSize = 13.5f
@@ -1457,6 +1480,8 @@ class MainActivity : Activity() {
 
     /** 把一份 [FilterDraft] 填回界面（上次草稿 / 套用常用预设共用）。 */
     private fun applyDraftToUi(d: FilterDraft) {
+        applyingDraft = true
+        try {
         for ((cat, cb) in typeChecks) cb.isChecked = cat in d.types
         etCustomExt.setText(d.customExts)
         cbNoExt.isChecked = d.noExt
@@ -1531,6 +1556,15 @@ class MainActivity : Activity() {
         cbNameHasLetter.isChecked = d.nameHasLetter
         cbExcludeNameCjk.isChecked = d.excludeNameCjk
         cbExcludeNameDigit.isChecked = d.excludeNameDigit
+        } finally {
+            applyingDraft = false
+        }
+        // v1.4.7 修复：老草稿/旧预设若同时含互斥项，批量回填后统一收口（排除优先，MD5 判定自动带上只抓重复），
+        // 不能依赖监听器在设置顺序里互相改状态，否则套用预设后可能把该保留的勾选误清掉。
+        if (cbNoExt.isChecked && cbExcludeNoExt.isChecked) cbNoExt.isChecked = false
+        if (cbNameHasCjk.isChecked && cbExcludeNameCjk.isChecked) cbNameHasCjk.isChecked = false
+        if (cbNameHasDigit.isChecked && cbExcludeNameDigit.isChecked) cbNameHasDigit.isChecked = false
+        if (cbDuplicatesByMd5.isChecked && !cbDuplicatesOnly.isChecked) cbDuplicatesOnly.isChecked = true
         refreshSortButtons()
         refreshDirLayoutButtons()
         refreshConcurrencyButtons()
@@ -3383,8 +3417,10 @@ class MainActivity : Activity() {
                             .append(dup.optInt("nameFiles")).append(" 个 · 按 MD5 ")
                             .append(dup.optInt("md5Groups")).append(" 组 / ").append(dup.optInt("md5Files")).append(" 个")
                     }
-                    sb.append("\n下载状态：已下载 ").append(scan.optInt("doneCount"))
-                        .append(" 个 · 未下载 ").append(scan.optInt("undoneCount")).append(" 个")
+                    if (scan.has("doneCount")) {
+                        sb.append("\n下载状态：已下载 ").append(scan.optInt("doneCount"))
+                            .append(" 个 · 未下载 ").append(scan.optInt("undoneCount")).append(" 个")
+                    }
                 }
                 val errs = scan.optJSONArray("errors")
                 if (errs != null && errs.length() > 0) {
