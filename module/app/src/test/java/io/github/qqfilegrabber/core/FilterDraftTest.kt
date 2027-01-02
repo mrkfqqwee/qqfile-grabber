@@ -348,4 +348,48 @@ class FilterDraftTest {
         assertFalse(bad.autoCleanParts)
         assertFalse(bad.onlyAdded)
     }
+
+    // ---------- v1.4.4 新增 7 个字段 ----------
+
+    @Test
+    fun v144Fields_roundTrip_and_oldDraftDefaults() {
+        val d = FilterDraft(
+            duplicatesOnly = true,
+            duplicatesByMd5 = true,
+            requireMd5 = true,
+            nameHasDigit = true,
+            nameHasCjk = true,
+            skipRootFiles = true,
+            skipUnknownTime = true,
+        )
+        assertEquals(d, FilterDraft.decode(d.encode()))
+        // 默认值
+        val def = FilterDraft()
+        assertFalse(def.duplicatesOnly)
+        assertFalse(def.duplicatesByMd5)
+        assertFalse(def.requireMd5)
+        assertFalse(def.nameHasDigit)
+        assertFalse(def.nameHasCjk)
+        assertFalse(def.skipRootFiles)
+        assertFalse(def.skipUnknownTime)
+        // 老草稿（没有 v1.4.4 的 key）：走默认值
+        val old = FilterDraft.decode("types=doc\nonlyAdded=true\nexcludeNoExt=true\nkeyword=讲义\n")
+        assertEquals("讲义", old.keyword)
+        assertFalse(old.duplicatesOnly)
+        assertFalse(old.duplicatesByMd5)
+        assertFalse(old.requireMd5)
+        assertFalse(old.nameHasDigit)
+        assertFalse(old.nameHasCjk)
+        assertFalse(old.skipRootFiles)
+        assertFalse(old.skipUnknownTime)
+        // 非法布尔值按 false
+        val bad = FilterDraft.decode("duplicatesOnly=yes\nduplicatesByMd5=1\nrequireMd5=bogus\nnameHasDigit=bogus\nnameHasCjk=yes\nskipRootFiles=1\nskipUnknownTime=bogus\n")
+        assertFalse(bad.duplicatesOnly)
+        assertFalse(bad.duplicatesByMd5)
+        assertFalse(bad.requireMd5)
+        assertFalse(bad.nameHasDigit)
+        assertFalse(bad.nameHasCjk)
+        assertFalse(bad.skipRootFiles)
+        assertFalse(bad.skipUnknownTime)
+    }
 }

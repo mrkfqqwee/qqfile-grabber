@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.4.3"
+    const val VERSION = "1.4.4"
 
     private val started = AtomicBoolean(false)
 
@@ -131,6 +131,17 @@ object GrabServer {
             val path = GrabController.exportHtmlReport()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("没有可导出的扫描结果，或写不进保存目录")
+        }
+        "exportNames" -> {
+            val path = GrabController.exportNameList()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的扫描结果，或写不进保存目录")
+        }
+        "resetBaseline" -> try {
+            GrabController.resetScanBaseline()
+            JSONObject().put("ok", true)
+        } catch (t: Throwable) {
+            err(t.message ?: t.javaClass.simpleName)
         }
         "clearLedger" -> JSONObject().put("ok", true).put("cleared", GrabController.clearLedger())
         "cleanParts" -> try {
@@ -321,6 +332,14 @@ object GrabServer {
             dedupeByName = c.optBoolean("dedupeByName", false),
             autoCleanParts = c.optBoolean("autoCleanParts", false),
             onlyAdded = c.optBoolean("onlyAdded", false),
+            // ---- v1.4.4 新增 ----
+            duplicatesOnly = c.optBoolean("duplicatesOnly", false),
+            duplicatesByMd5 = c.optBoolean("duplicatesByMd5", false),
+            requireMd5 = c.optBoolean("requireMd5", false),
+            nameHasDigit = c.optBoolean("nameHasDigit", false),
+            nameHasCjk = c.optBoolean("nameHasCjk", false),
+            skipRootFiles = c.optBoolean("skipRootFiles", false),
+            skipUnknownTime = c.optBoolean("skipUnknownTime", false),
         )
     }
 

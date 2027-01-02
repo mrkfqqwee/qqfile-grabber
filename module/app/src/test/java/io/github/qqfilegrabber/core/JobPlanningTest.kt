@@ -408,4 +408,41 @@ class JobPlanningTest {
         // 保留最大的：diff（300 字节）胜出
         assertEquals(listOf("diff", "other"), JobPlanner.dedupe(list, DedupeKeep.LARGEST.key, byNameOnly = true).map { it.fileId })
     }
+
+    // ---------- v1.4.4 新增 ----------
+
+    @Test
+    fun keepDuplicates_byNameKeepsGroupsWithTwoOrMore() {
+        val list = listOf(
+            m("a", 10, name = "讲义.pdf"),
+            m("b", 20, name = "其他.pdf"),
+            m("c", 30, name = "讲义.PDF"),   // 同名（忽略大小写）
+            m("d", 40, name = " 讲义.pdf "), // 去首尾空白后同名
+            m("e", 50, name = "独一无二.pdf"),
+            m("f", 60, name = "讲义.pdf "),  // 同上，同名组共 4 条
+        )
+        assertEquals(listOf("a", "c", "d", "f"), JobPlanner.keepDuplicates(list).map { it.fileId })
+        // 空列表 / 没有重复 → 空
+        assertTrue(JobPlanner.keepDuplicates(emptyList()).isEmpty())
+        assertEquals(emptyList<String>(), JobPlanner.keepDuplicates(listOf(m("x", 1, name = "x.pdf"))).map { it.fileId })
+        // 空文件名不参与重复（不会把一堆空名字当成重复）
+        val blankNames = listOf(m("p", 1, name = " "), m("q", 1, name = ""), m("r", 1, name = "a.pdf"))
+        assertTrue(JobPlanner.keepDuplicates(blankNames).isEmpty())
+    }
+
+    @Test
+    fun keepDuplicates_byMd5IgnoresBlankMd5_andPreservesOrder() {
+        val list = listOf(
+            m("a", 10, md5 = "AAA", name = "x.pdf"),
+            m("b", 20, md5 = "", name = "y.pdf"),
+            m("c", 30, md5 = "aaa", name = "z.pdf"), // 同 MD5（忽略大小写）但文件名不同
+            m("d", 40, md5 = " ", name = "w.pdf"),   // 空白 MD5 不参与
+            m("e", 50, md5 = "BBB", name = "v.pdf"),
+            m("f", 60, md5 = "AAA", name = "u.pdf"),
+        )
+        assertEquals(listOf("a", "c", "f"), JobPlanner.keepDuplicates(list, byMd5 = true).map { it.fileId })
+        // 没有 MD5 的文件即使同名也不算重复
+        val noMd5 = listOf(m("p", 1, name = "同名.pdf"), m("q", 2, name = "同名.pdf"))
+        assertTrue(JobPlanner.keepDuplicates(noMd5, byMd5 = true).isEmpty())
+    }
 }

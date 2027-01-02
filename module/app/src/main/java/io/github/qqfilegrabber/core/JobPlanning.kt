@@ -142,6 +142,29 @@ object JobPlanner {
     }
 
     /**
+     * 只抓重复文件（v1.4.4）：仅保留「重复出现 ≥2 次」的条目，保持原顺序。
+     * [byMd5] = false 按文件名（去首尾空白、忽略大小写）归组；= true 按 MD5（去首尾空白、忽略大小写）归组，
+     * MD5 为空的条目不参与重复判定（不会因为一堆空 MD5 被当成重复）。
+     */
+    fun keepDuplicates(matches: List<MatchEntry>, byMd5: Boolean = false): List<MatchEntry> {
+        if (matches.isEmpty()) return emptyList()
+        fun keyOf(m: MatchEntry): String? = if (byMd5) {
+            m.md5.trim().lowercase(Locale.ROOT).ifEmpty { null }
+        } else {
+            m.name.trim().lowercase(Locale.ROOT).ifEmpty { null }
+        }
+        val counts = HashMap<String, Int>()
+        for (m in matches) {
+            val k = keyOf(m) ?: continue
+            counts[k] = (counts[k] ?: 0) + 1
+        }
+        return matches.filter { m ->
+            val k = keyOf(m)
+            k != null && (counts[k] ?: 0) >= 2
+        }
+    }
+
+    /**
      * 重复文件去重：有 MD5 按 MD5（忽略大小写）；没 MD5 按「文件名(忽略大小写)+大小」。
      * [keep] 决定同一组重复里保留哪一条（v1.3.4，见 [DedupeKeep]）：
      * - first（默认，老行为）：保留先出现的那一条；

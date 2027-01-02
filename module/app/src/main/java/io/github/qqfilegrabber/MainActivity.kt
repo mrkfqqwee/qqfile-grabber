@@ -51,6 +51,7 @@ import io.github.qqfilegrabber.core.JobHistoryCsv
 import io.github.qqfilegrabber.core.JobRecord
 import io.github.qqfilegrabber.core.KeywordFavorites
 import io.github.qqfilegrabber.core.NameMatchMode
+import io.github.qqfilegrabber.core.PathFavorites
 import io.github.qqfilegrabber.core.QuickFilters
 import io.github.qqfilegrabber.core.SortMode
 import io.github.qqfilegrabber.core.UploaderFavorites
@@ -173,6 +174,16 @@ class MainActivity : Activity() {
     private lateinit var cbOnlyAdded: CheckBox
     private lateinit var cbDedupeByName: CheckBox
     private lateinit var cbAutoCleanParts: CheckBox
+    // ---- v1.4.4 新增控件 ----
+    private lateinit var cbDuplicatesOnly: CheckBox
+    private lateinit var cbDuplicatesByMd5: CheckBox
+    private lateinit var cbRequireMd5: CheckBox
+    private lateinit var cbNameHasDigit: CheckBox
+    private lateinit var cbNameHasCjk: CheckBox
+    private lateinit var cbSkipRootFiles: CheckBox
+    private lateinit var cbSkipUnknownTime: CheckBox
+    private lateinit var pathFavRow: LinearLayout
+    private var favPaths: MutableList<String> = ArrayList()
     private var keywordMode: String = NameMatchMode.CONTAINS.key
     private val keywordModeButtons = LinkedHashMap<String, Button>()
     private var dedupeKeep: String = DedupeKeep.FIRST.key
@@ -612,6 +623,28 @@ class MainActivity : Activity() {
         loadFavExcludeKeywords()
         rebuildFavExcludeChips()
         etPathKeyword = edit(c3, "路径关键词：只抓所在文件夹路径包含这些词的（如 资料 2024；多个词命中任意一个；空 = 不限）", InputType.TYPE_CLASS_TEXT)
+        // v1.4.4：常用路径关键词（作用于上面的路径关键词框）
+        c3.addView(TextView(this).apply {
+            text = "常用路径（点一下直接填进上面的路径关键词框；长按某个删除；最多 ${PathFavorites.MAX_COUNT} 个）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        val rowPathFavOps = row(c3)
+        val btnSavePathFav = button(rowPathFavOps, "＋ 把路径框里的词存为常用路径", primary = false)
+        btnSavePathFav.setOnClickListener { saveCurrentPathAsFav() }
+        val pathFavScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        pathFavRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        pathFavScroll.addView(pathFavRow)
+        c3.addView(pathFavScroll)
+        loadFavPaths()
+        rebuildFavPathChips()
         etUploader = edit(c3, "上传者关键词：只抓上传人名字包含这些词的（空 = 不限）", InputType.TYPE_CLASS_TEXT)
         // v1.4.0：常用上传者（和常用关键词一样的用法，作用于上面的上传者框）
         c3.addView(TextView(this).apply {
@@ -775,6 +808,56 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c3.addView(cbOnlyAdded)
+        // v1.4.4：只抓重复文件 / 只抓带 MD5 / 文件名含数字或中文 / 排除根目录 / 跳过上传时间未知
+        cbDuplicatesOnly = CheckBox(this).apply {
+            text = "只抓重复文件（扫描后只留出现 ≥2 次的文件：默认按文件名忽略大小写归组，群里同名多版本/多人传同一份时用）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbDuplicatesOnly)
+        cbDuplicatesByMd5 = CheckBox(this).apply {
+            text = "重复文件按 MD5 判定（需同时勾上面「只抓重复文件」；MD5 相同的算同一份，空 MD5 不参与；不勾则按文件名）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbDuplicatesByMd5)
+        cbRequireMd5 = CheckBox(this).apply {
+            text = "只抓带 MD5 的群文件（群文件条目的 MD5 为空就不算命中；配合 MD5 校验/去重时可用）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbRequireMd5)
+        cbNameHasDigit = CheckBox(this).apply {
+            text = "只抓文件名含数字的（如 第3课、2027 期末；文件名里一个数字都没有的不要）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbNameHasDigit)
+        cbNameHasCjk = CheckBox(this).apply {
+            text = "只抓文件名含中文的（文件名里没有汉字的不要，过滤纯英文/数字命名资料）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbNameHasCjk)
+        cbSkipRootFiles = CheckBox(this).apply {
+            text = "排除根目录文件（只抓子文件夹里的，群文件根目录散落的文件不算命中）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbSkipRootFiles)
+        cbSkipUnknownTime = CheckBox(this).apply {
+            text = "跳过上传时间未知的文件（群文件条目没有上传时间的不算命中，配合日期/最近 N 天筛选更干净）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbSkipUnknownTime)
 
         // ---- 4. 操作 ----
         val c4 = card(root, "4. 扫描 / 抓取")
@@ -1028,6 +1111,12 @@ class MainActivity : Activity() {
         val rowTools3 = row(c4)
         val btnExportHtml = button(rowTools3, "导出 HTML 报告（网页版，可搜索/排序）", primary = false)
         btnExportHtml.setOnClickListener { exportHtmlReport() }
+        // v1.4.4：导出纯文件名 TXT / 重置上次扫描对比基准
+        val rowTools4 = row(c4)
+        val btnExportNames = button(rowTools4, "导出纯文件名 TXT", primary = false)
+        btnExportNames.setOnClickListener { exportNames() }
+        val btnResetBaseline = button(rowTools4, "重置扫描基准", primary = false)
+        btnResetBaseline.setOnClickListener { resetBaseline() }
 
         // ---- 5. 命中预览 ----
         val c5 = card(root, "5. 命中文件预览（最多 200 个）")
@@ -1226,6 +1315,14 @@ class MainActivity : Activity() {
             dedupeByName = cbDedupeByName.isChecked,
             autoCleanParts = cbAutoCleanParts.isChecked,
             onlyAdded = cbOnlyAdded.isChecked,
+            // v1.4.4 新字段
+            duplicatesOnly = cbDuplicatesOnly.isChecked,
+            duplicatesByMd5 = cbDuplicatesByMd5.isChecked,
+            requireMd5 = cbRequireMd5.isChecked,
+            nameHasDigit = cbNameHasDigit.isChecked,
+            nameHasCjk = cbNameHasCjk.isChecked,
+            skipRootFiles = cbSkipRootFiles.isChecked,
+            skipUnknownTime = cbSkipUnknownTime.isChecked,
         )
     }
 
@@ -1306,6 +1403,14 @@ class MainActivity : Activity() {
         cbOnlyAdded.isChecked = d.onlyAdded
         cbDedupeByName.isChecked = d.dedupeByName
         cbAutoCleanParts.isChecked = d.autoCleanParts
+        // v1.4.4 新字段
+        cbDuplicatesOnly.isChecked = d.duplicatesOnly
+        cbDuplicatesByMd5.isChecked = d.duplicatesByMd5
+        cbRequireMd5.isChecked = d.requireMd5
+        cbNameHasDigit.isChecked = d.nameHasDigit
+        cbNameHasCjk.isChecked = d.nameHasCjk
+        cbSkipRootFiles.isChecked = d.skipRootFiles
+        cbSkipUnknownTime.isChecked = d.skipUnknownTime
         refreshSortButtons()
         refreshDirLayoutButtons()
         refreshConcurrencyButtons()
@@ -1554,6 +1659,87 @@ class MainActivity : Activity() {
         persistFavUploaders()
         rebuildFavUploaderChips()
         toast("已删除常用上传者：$name")
+    }
+
+    // ---- 常用路径关键词（v1.4.4：作用于「路径关键词」输入框） ----
+
+    private fun loadFavPaths() {
+        val raw = getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE)
+            .getString(PathFavorites.PREFS_KEY, "")
+        favPaths = PathFavorites.parse(raw).toMutableList()
+    }
+
+    private fun persistFavPaths() {
+        getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(PathFavorites.PREFS_KEY, PathFavorites.serialize(favPaths))
+            .apply()
+    }
+
+    private fun rebuildFavPathChips() {
+        pathFavRow.removeAllViews()
+        if (favPaths.isEmpty()) {
+            pathFavRow.addView(TextView(this).apply {
+                text = "（还没有常用路径：在路径关键词框填好词，再点「＋ 把路径框里的词存为常用路径」）"
+                textSize = 12f
+                setTextColor(getColor(R.color.text_secondary))
+                setPadding(0, dp(4), 0, dp(4))
+            })
+            return
+        }
+        for (path in favPaths) {
+            val chip = TextView(this).apply {
+                text = path
+                textSize = 13f
+                setTextColor(getColor(R.color.brand_primary))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                maxWidth = dp(220)
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(Color.parseColor("#E8F0FE"))
+                    setStroke(dp(1), getColor(R.color.brand_primary))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { rightMargin = dp(6); topMargin = dp(4); bottomMargin = dp(4) }
+                setOnClickListener {
+                    etPathKeyword.setText(path)
+                    etPathKeyword.setSelection(etPathKeyword.text.length)
+                    toast("已填入路径关键词框：$path")
+                }
+                setOnLongClickListener {
+                    deleteFavPath(path)
+                    true
+                }
+            }
+            pathFavRow.addView(chip)
+        }
+    }
+
+    private fun saveCurrentPathAsFav() {
+        val path = etPathKeyword.text.toString().trim()
+        if (path.isEmpty()) {
+            toast("先在「路径关键词」输入框里输入内容，再点保存")
+            return
+        }
+        if (PathFavorites.contains(favPaths, path)) {
+            toast("已经在常用路径里了：$path")
+            return
+        }
+        val full = favPaths.size >= PathFavorites.MAX_COUNT
+        favPaths = PathFavorites.add(favPaths, path).toMutableList()
+        persistFavPaths()
+        rebuildFavPathChips()
+        toast(if (full) "已存为常用路径：$path（最多 ${PathFavorites.MAX_COUNT} 个，最旧的已挤掉）" else "已存为常用路径：$path")
+    }
+
+    private fun deleteFavPath(path: String) {
+        favPaths = PathFavorites.remove(favPaths, path).toMutableList()
+        persistFavPaths()
+        rebuildFavPathChips()
+        toast("已删除常用路径：$path")
     }
 
     // ---- 筛选口令（v1.3.2：复制 / 导入整页筛选条件） ----
@@ -2402,9 +2588,11 @@ class MainActivity : Activity() {
         if (types.length() == 0 && etCustomExt.text.isBlank() && !cbNoExt.isChecked && etKeyword.text.isBlank() &&
             etPathKeyword.text.isBlank() && etUploader.text.isBlank() && afterDate.isEmpty() && beforeDate.isEmpty() &&
             minDownloadTimes == 0 && maxDownloadTimes == 0 && recentHours == 0 &&
-            minNameLen == 0 && maxNameLen == 0 && !cbExcludeNoExt.isChecked
+            minNameLen == 0 && maxNameLen == 0 && !cbExcludeNoExt.isChecked &&
+            !cbDuplicatesOnly.isChecked && !cbRequireMd5.isChecked && !cbNameHasDigit.isChecked &&
+            !cbNameHasCjk.isChecked && !cbSkipRootFiles.isChecked && !cbSkipUnknownTime.isChecked
         ) {
-            toast("至少勾选一种文件类型，或填/勾任意一个筛选条件（自定义后缀、空白后缀、名称/路径/上传者关键词、上传日期、热门/冷门下载次数、最近 N 小时、文件名长度、排除空白后缀）")
+            toast("至少勾选一种文件类型，或填/勾任意一个筛选条件（自定义后缀、空白后缀、名称/路径/上传者关键词、上传日期、热门/冷门下载次数、最近 N 小时、文件名长度、排除空白后缀、只抓重复、带 MD5、文件名含数字/中文、排除根目录、跳过时间未知）")
             return null
         }
         fun sentName(g: GroupItem): String = if (g.name.isBlank() && g.remark.isBlank()) "" else g.display
@@ -2478,6 +2666,14 @@ class MainActivity : Activity() {
             put("dedupeByName", cbDedupeByName.isChecked)
             put("autoCleanParts", cbAutoCleanParts.isChecked)
             put("onlyAdded", cbOnlyAdded.isChecked)
+            // v1.4.4 新增
+            put("duplicatesOnly", cbDuplicatesOnly.isChecked)
+            put("duplicatesByMd5", cbDuplicatesByMd5.isChecked)
+            put("requireMd5", cbRequireMd5.isChecked)
+            put("nameHasDigit", cbNameHasDigit.isChecked)
+            put("nameHasCjk", cbNameHasCjk.isChecked)
+            put("skipRootFiles", cbSkipRootFiles.isChecked)
+            put("skipUnknownTime", cbSkipUnknownTime.isChecked)
         }
     }
 
@@ -2545,6 +2741,22 @@ class MainActivity : Activity() {
         asyncCall(JSONObject().put("cmd", "exportReport"), 8000) { r ->
             if (r != null && r.optBoolean("ok")) toast("HTML 报告已导出：${r.optString("path")}")
             else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.4.4：导出纯文件名列表 TXT（每行一个文件名）。 */
+    private fun exportNames() {
+        asyncCall(JSONObject().put("cmd", "exportNames"), 6000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("纯文件名列表已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.4.4：重置上次扫描对比基准（下次扫描重新当作第一次扫描）。 */
+    private fun resetBaseline() {
+        asyncCall(JSONObject().put("cmd", "resetBaseline"), 4000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("已重置上次扫描对比基准（下次扫描重新作为首次扫描）")
+            else toast("重置失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }
 

@@ -68,6 +68,14 @@ data class FilterDraft(
     val dedupeByName: Boolean = false,
     val autoCleanParts: Boolean = false,
     val onlyAdded: Boolean = false,
+    // ---- v1.4.4 新增字段（老草稿里没有这些 key 时走默认值） ----
+    val duplicatesOnly: Boolean = false,
+    val duplicatesByMd5: Boolean = false,
+    val requireMd5: Boolean = false,
+    val nameHasDigit: Boolean = false,
+    val nameHasCjk: Boolean = false,
+    val skipRootFiles: Boolean = false,
+    val skipUnknownTime: Boolean = false,
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -125,6 +133,13 @@ data class FilterDraft(
         append("dedupeByName=").append(dedupeByName).append('\n')
         append("autoCleanParts=").append(autoCleanParts).append('\n')
         append("onlyAdded=").append(onlyAdded).append('\n')
+        append("duplicatesOnly=").append(duplicatesOnly).append('\n')
+        append("duplicatesByMd5=").append(duplicatesByMd5).append('\n')
+        append("requireMd5=").append(requireMd5).append('\n')
+        append("nameHasDigit=").append(nameHasDigit).append('\n')
+        append("nameHasCjk=").append(nameHasCjk).append('\n')
+        append("skipRootFiles=").append(skipRootFiles).append('\n')
+        append("skipUnknownTime=").append(skipUnknownTime).append('\n')
     }
 
     companion object {
@@ -198,6 +213,13 @@ data class FilterDraft(
                     "dedupeByName" -> d.copy(dedupeByName = v.toBoolean())
                     "autoCleanParts" -> d.copy(autoCleanParts = v.toBoolean())
                     "onlyAdded" -> d.copy(onlyAdded = v.toBoolean())
+                    "duplicatesOnly" -> d.copy(duplicatesOnly = v.toBoolean())
+                    "duplicatesByMd5" -> d.copy(duplicatesByMd5 = v.toBoolean())
+                    "requireMd5" -> d.copy(requireMd5 = v.toBoolean())
+                    "nameHasDigit" -> d.copy(nameHasDigit = v.toBoolean())
+                    "nameHasCjk" -> d.copy(nameHasCjk = v.toBoolean())
+                    "skipRootFiles" -> d.copy(skipRootFiles = v.toBoolean())
+                    "skipUnknownTime" -> d.copy(skipUnknownTime = v.toBoolean())
                     else -> d
                 }
             }

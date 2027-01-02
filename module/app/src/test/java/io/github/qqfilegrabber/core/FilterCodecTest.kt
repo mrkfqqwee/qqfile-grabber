@@ -68,6 +68,14 @@ class FilterCodecTest {
         dedupeByName = true,
         autoCleanParts = true,
         onlyAdded = true,
+        // v1.4.4
+        duplicatesOnly = true,
+        duplicatesByMd5 = true,
+        requireMd5 = true,
+        nameHasDigit = true,
+        nameHasCjk = true,
+        skipRootFiles = true,
+        skipUnknownTime = true,
     )
 
     @Test
@@ -144,6 +152,13 @@ class FilterCodecTest {
         assertTrue(back.dedupeByName)
         assertTrue(back.autoCleanParts)
         assertTrue(back.onlyAdded)
+        assertTrue(back.duplicatesOnly)
+        assertTrue(back.duplicatesByMd5)
+        assertTrue(back.requireMd5)
+        assertTrue(back.nameHasDigit)
+        assertTrue(back.nameHasCjk)
+        assertTrue(back.skipRootFiles)
+        assertTrue(back.skipUnknownTime)
     }
 
     @Test

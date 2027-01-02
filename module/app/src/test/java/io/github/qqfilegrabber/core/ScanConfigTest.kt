@@ -14,6 +14,7 @@ class ScanConfigTest {
         uploader: String = "u",
         downloadTimes: Int = 0,
         deadTime: Int = 0,
+        md5: String = "",
     ) = FileEntry(
         fileId = "fid-" + name,
         name = name,
@@ -22,6 +23,7 @@ class ScanConfigTest {
         busId = 102,
         uploader = uploader,
         uploadTimeSec = uploadTimeSec,
+        md5 = md5,
         downloadTimes = downloadTimes,
         deadTime = deadTime,
     )
@@ -714,5 +716,61 @@ class ScanConfigTest {
         assertFalse(cfg.dedupeByName)
         assertFalse(cfg.autoCleanParts)
         assertFalse(cfg.onlyAdded)
+    }
+
+    // ---------- v1.4.4 新增 ----------
+
+    @Test
+    fun v144Md5_nameContent_rootAndUnknownTimeFilters() {
+        // 只抓带 MD5
+        val md5Cfg = ScanConfig(requireMd5 = true)
+        assertTrue(md5Cfg.matches(entry("a.pdf", md5 = "ABC123"), now))
+        assertFalse(md5Cfg.matches(entry("b.pdf"), now))
+        assertFalse(md5Cfg.matches(entry("c.pdf", md5 = "   "), now))
+        assertTrue(ScanConfig(requireMd5 = false).matches(entry("b.pdf"), now))
+
+        // 文件名含数字 / 含中文
+        val digit = ScanConfig(nameHasDigit = true)
+        assertTrue(digit.matches(entry("第3课.pdf"), now))
+        assertTrue(digit.matches(entry("2027期末.PDF"), now))
+        assertFalse(digit.matches(entry("讲义.pdf"), now))
+        val cjk = ScanConfig(nameHasCjk = true)
+        assertTrue(cjk.matches(entry("数学讲义.pdf"), now))
+        assertTrue(cjk.matches(entry("English_物理.pdf"), now))
+        assertFalse(cjk.matches(entry("math_notes_2027.pdf"), now))
+        assertTrue(cjk.matches(entry("日本語だけ.pdf"), now)) // 汉字也在 CJK 区间，算含中文
+        assertFalse(cjk.matches(entry("ひらがなだけ.pdf"), now)) // 纯假名不算
+        // 组合：既含中文又含数字
+        val both = ScanConfig(nameHasDigit = true, nameHasCjk = true)
+        assertTrue(both.matches(entry("第3课.pdf"), now))
+        assertFalse(both.matches(entry("数学讲义.pdf"), now))
+        assertFalse(both.matches(entry("lesson3.pdf"), now))
+
+        // 排除根目录文件（根目录 folderPath = ""；子目录路径非空才命中）
+        val noRoot = ScanConfig(skipRootFiles = true)
+        assertFalse(noRoot.matches(entry("a.pdf"), now, folderPath = ""))
+        assertFalse(noRoot.matches(entry("a.pdf"), now, folderPath = "   "))
+        assertTrue(noRoot.matches(entry("a.pdf"), now, folderPath = "/资料"))
+        assertTrue(noRoot.matches(entry("a.pdf"), now, folderPath = "/资料/子目录"))
+        assertTrue(ScanConfig(skipRootFiles = false).matches(entry("a.pdf"), now, folderPath = ""))
+
+        // 跳过上传时间未知的文件
+        val known = ScanConfig(skipUnknownTime = true)
+        assertTrue(known.matches(entry("a.pdf", uploadTimeSec = now), now))
+        assertFalse(known.matches(entry("b.pdf", uploadTimeSec = 0L), now))
+        assertFalse(known.matches(entry("c.pdf", uploadTimeSec = -1L), now))
+        assertTrue(ScanConfig(skipUnknownTime = false).matches(entry("b.pdf", uploadTimeSec = 0L), now))
+    }
+
+    @Test
+    fun v144Fields_defaultValues() {
+        val cfg = ScanConfig()
+        assertFalse(cfg.duplicatesOnly)
+        assertFalse(cfg.duplicatesByMd5)
+        assertFalse(cfg.requireMd5)
+        assertFalse(cfg.nameHasDigit)
+        assertFalse(cfg.nameHasCjk)
+        assertFalse(cfg.skipRootFiles)
+        assertFalse(cfg.skipUnknownTime)
     }
 }

@@ -63,6 +63,13 @@ import java.util.Locale
  * @param dedupeByName 同名去重（v1.4.2）：去重时按文件名（忽略大小写）归组，不看 MD5/大小；dedupe = true 时生效
  * @param autoCleanParts 任务结束后自动清理残留 .part 临时文件（v1.4.2；下载/重试完成、取消后自动清）
  * @param onlyAdded 只抓较上次扫描新增的文件（v1.4.2；首次扫描没有对比基准不剔除；和只抓新文件可叠加）
+ * @param duplicatesOnly 只抓重复文件（v1.4.4）：扫描后仅保留出现 ≥2 次的文件（默认按文件名忽略大小写归组，或按 MD5 归组）
+ * @param duplicatesByMd5 只抓重复文件时按 MD5 判定（v1.4.4；空 MD5 不参与；需同时开启 duplicatesOnly）
+ * @param requireMd5 只抓带 MD5 的群文件（v1.4.4）：md5 为空的条目直接不算命中
+ * @param nameHasDigit 只抓文件名含数字的文件（v1.4.4）
+ * @param nameHasCjk 只抓文件名含中文（CJK 汉字）的文件（v1.4.4）
+ * @param skipRootFiles 排除根目录文件，只抓子文件夹里的（v1.4.4；根目录文件夹路径为空）
+ * @param skipUnknownTime 跳过上传时间未知的文件（v1.4.4）：uploadTimeSec <= 0 的直接不算命中
  */
 data class ScanConfig(
     val groupCode: Long = 0,
@@ -128,6 +135,14 @@ data class ScanConfig(
     val dedupeByName: Boolean = false,
     val autoCleanParts: Boolean = false,
     val onlyAdded: Boolean = false,
+    // ---- v1.4.4 新增 ----
+    val duplicatesOnly: Boolean = false,
+    val duplicatesByMd5: Boolean = false,
+    val requireMd5: Boolean = false,
+    val nameHasDigit: Boolean = false,
+    val nameHasCjk: Boolean = false,
+    val skipRootFiles: Boolean = false,
+    val skipUnknownTime: Boolean = false,
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
@@ -203,6 +218,12 @@ data class ScanConfig(
         if (minDownloadTimes > 0 && entry.downloadTimes < minDownloadTimes) return false
         if (maxDownloadTimes > 0 && entry.downloadTimes > maxDownloadTimes) return false
         if (skipDead && entry.deadTime > 0) return false
+        // v1.4.4：只抓带 MD5 的文件 / 文件名内容（含数字 / 含中文）/ 排除根目录 / 跳过上传时间未知
+        if (requireMd5 && entry.md5.isBlank()) return false
+        if (nameHasDigit && entry.name.none { it.isDigit() }) return false
+        if (nameHasCjk && !containsCjk(entry.name)) return false
+        if (skipRootFiles && folderPath.isBlank()) return false
+        if (skipUnknownTime && entry.uploadTimeSec <= 0L) return false
         // 1d) v1.4.2：文件名长度范围（按完整文件名的字符数，去首尾空白）
         // v1.4.3 修复：按码点数（emoji 等代理对算 1 个字），之前用 String.length 会把 emoji 算成 2 个字
         if (minNameLen > 0 || maxNameLen > 0) {
@@ -298,6 +319,15 @@ data class ScanConfig(
             if (lowerName.endsWith(token)) return true
             val base = if (lowerName.contains('.')) lowerName.substringBeforeLast('.') else lowerName
             return base.endsWith(token)
+        }
+
+        /** 是否包含中文（CJK 统一表意文字：基本区 4E00-9FFF、扩展 A 3400-4DBF、兼容表意 F900-FAFF）。 */
+        fun containsCjk(s: String): Boolean {
+            for (ch in s) {
+                val c = ch.code
+                if (c in 0x4E00..0x9FFF || c in 0x3400..0x4DBF || c in 0xF900..0xFAFF) return true
+            }
+            return false
         }
 
         /** 把「数学, 答案 讲稿」这类输入拆成小写词列表：按空格/逗号/顿号/分号切分，去重。 */

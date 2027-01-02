@@ -20,6 +20,7 @@ import io.github.qqfilegrabber.core.LogExport
 import io.github.qqfilegrabber.core.ManifestCsv
 import io.github.qqfilegrabber.core.ManifestRow
 import io.github.qqfilegrabber.core.MatchEntry
+import io.github.qqfilegrabber.core.NameList
 import io.github.qqfilegrabber.core.PartCleaner
 import io.github.qqfilegrabber.core.ScanConfig
 import io.github.qqfilegrabber.core.ScanDelta
@@ -273,6 +274,22 @@ object GrabController {
                     } else {
                         GrabLog.i("只抓新增：第一次扫描还没有对比基准，本次不剔除（从下次扫描起生效）")
                     }
+                }
+            }
+            // v1.4.4：只抓重复文件——按文件名（默认）或按 MD5 归组，只保留出现 ≥2 次的条目；放在只抓新增之后、只抓新文件之前。
+            if (cfg.duplicatesOnly && effective.isNotEmpty()) {
+                val dup = JobPlanner.keepDuplicates(effective, byMd5 = cfg.duplicatesByMd5)
+                val removed = effective.size - dup.size
+                if (removed > 0) {
+                    effective = dup
+                    matches = effective
+                    groupStats = GroupBatch.recountStats(groupStats, effective)
+                    scan = scan.copy(
+                        matched = effective.size,
+                        matchedBytes = effective.sumOf { it.size.coerceAtLeast(0) },
+                    )
+                    val byWhat = if (cfg.duplicatesByMd5) "MD5" else "文件名"
+                    GrabLog.i("只抓重复文件：非重复的 $removed 个已剔除，剩 ${effective.size} 个（按${byWhat}判定）")
                 }
             }
             // 只抓新文件（v1.2.0）：把本地已经有的（台账/文件在盘）从命中里剔除，预览 / 统计 / 下载计划都用剔除后的结果。
@@ -607,6 +624,36 @@ object GrabController {
             if (path != null) GrabLog.i("HTML 报告已导出：$path")
             path
         }.getOrNull()
+    }
+
+    /**
+     * 导出纯文件名列表 TXT（v1.4.4）：把当前扫描命中的文件名每行一个写到 保存根目录/文件名列表_时间.txt。
+     * 没有命中或写盘失败返回 null。
+     */
+    fun exportNameList(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val path = sink.writeText("文件名列表_$ts.txt", NameList.build(list))
+            if (path != null) GrabLog.i("文件名列表已导出：$path")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 重置「上次扫描对比」基准（v1.4.4）：清掉 previousScanMatches 和 scanDelta，
+     * 下一次扫描会重新当作第一次扫描（只抓新增不剔除、扫描对比无可用基准）。任务运行中拒绝。
+     */
+    fun resetScanBaseline() {
+        synchronized(jobLock) {
+            if (isBusy()) throw IllegalStateException("已有任务在运行，请先停止或等待结束")
+            previousScanMatches = null
+            scanDelta = null
+            GrabLog.i("已重置上次扫描对比基准（下次扫描重新作为首次扫描）")
+        }
     }
 
     /** v1.3.2：自动导出失败清单——下载/重试有失败项且勾了「自动导出失败清单」时，写一份 失败清单_时间.csv 到保存根目录。 */
