@@ -76,6 +76,10 @@ class FilterCodecTest {
         nameHasCjk = true,
         skipRootFiles = true,
         skipUnknownTime = true,
+        // v1.4.6
+        nameHasLetter = true,
+        excludeNameCjk = true,
+        excludeNameDigit = true,
     )
 
     @Test
@@ -159,6 +163,9 @@ class FilterCodecTest {
         assertTrue(back.nameHasCjk)
         assertTrue(back.skipRootFiles)
         assertTrue(back.skipUnknownTime)
+        assertTrue(back.nameHasLetter)
+        assertTrue(back.excludeNameCjk)
+        assertTrue(back.excludeNameDigit)
     }
 
     @Test

@@ -775,4 +775,60 @@ class ScanConfigTest {
         assertFalse(cfg.skipRootFiles)
         assertFalse(cfg.skipUnknownTime)
     }
+
+    // ---------- v1.4.6 新增：只抓含英文字母 / 排除含中文 / 排除含数字 ----------
+
+    @Test
+    fun v146NameLetterAndExcludeCjkDigitFilters() {
+        // 只抓含英文字母
+        val letter = ScanConfig(nameHasLetter = true)
+        assertTrue(letter.matches(entry("lesson.pdf"), now))
+        assertTrue(letter.matches(entry("Unit2.PDF"), now))
+        assertTrue(letter.matches(entry("2027期末_English.pdf"), now))
+        assertTrue(letter.matches(entry("ＡＢＣ.pdf"), now)) // 全角字母也算
+        assertFalse(letter.matches(entry("数学讲义.pdf"), now))
+        assertFalse(letter.matches(entry("12345.pdf"), now))
+        assertFalse(letter.matches(entry("题目_（1）.pdf"), now))
+        assertTrue(ScanConfig(nameHasLetter = false).matches(entry("数学讲义.pdf"), now))
+        assertTrue(ScanConfig.containsLatinLetter("abc"))
+        assertTrue(ScanConfig.containsLatinLetter("ｂ"))
+        assertFalse(ScanConfig.containsLatinLetter("汉字123"))
+        // 扩展名不算进「名字主体」：12345.pdf 的主体是 12345，不是英文命名
+        assertEquals("12345", ScanConfig.baseNameWithoutExt("  12345.pdf  "))
+        assertEquals("README", ScanConfig.baseNameWithoutExt("README"))
+        assertEquals(".hidden", ScanConfig.baseNameWithoutExt(".hidden"))
+
+        // 排除文件名含中文
+        val noCjk = ScanConfig(excludeNameCjk = true)
+        assertFalse(noCjk.matches(entry("数学讲义.pdf"), now))
+        assertFalse(noCjk.matches(entry("English_物理.pdf"), now))
+        assertFalse(noCjk.matches(entry("𠮷野家.pdf"), now)) // 扩展 B 汉字也排除
+        assertTrue(noCjk.matches(entry("math_notes_2027.pdf"), now))
+        assertTrue(noCjk.matches(entry("ひらがなだけ.pdf"), now)) // 纯假名不算中文
+        assertTrue(ScanConfig(excludeNameCjk = false).matches(entry("数学讲义.pdf"), now))
+
+        // 排除文件名含数字
+        val noDigit = ScanConfig(excludeNameDigit = true)
+        assertFalse(noDigit.matches(entry("第3课.pdf"), now))
+        assertFalse(noDigit.matches(entry("2027期末.pdf"), now))
+        assertTrue(noDigit.matches(entry("数学讲义.pdf"), now))
+        assertTrue(noDigit.matches(entry("lesson.pdf"), now))
+        assertTrue(ScanConfig(excludeNameDigit = false).matches(entry("第3课.pdf"), now))
+
+        // 组合：只抓含字母 + 排除含数字（英文命名且不带数字）
+        val combo = ScanConfig(nameHasLetter = true, excludeNameDigit = true, excludeNameCjk = true)
+        assertTrue(combo.matches(entry("lesson.pdf"), now))
+        assertFalse(combo.matches(entry("lesson2.pdf"), now))
+        assertFalse(combo.matches(entry("第3课English.pdf"), now))
+        assertFalse(combo.matches(entry("中文English.pdf"), now))
+        assertFalse(combo.matches(entry("123.pdf"), now))
+    }
+
+    @Test
+    fun v146Fields_defaultValues() {
+        val cfg = ScanConfig()
+        assertFalse(cfg.nameHasLetter)
+        assertFalse(cfg.excludeNameCjk)
+        assertFalse(cfg.excludeNameDigit)
+    }
 }

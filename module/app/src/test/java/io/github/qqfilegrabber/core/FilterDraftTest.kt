@@ -392,4 +392,25 @@ class FilterDraftTest {
         assertFalse(bad.skipRootFiles)
         assertFalse(bad.skipUnknownTime)
     }
+
+    // ---------- v1.4.6 新增 3 个字段 ----------
+
+    @Test
+    fun v146Fields_roundTrip_and_oldDraftDefaults() {
+        val d = FilterDraft(nameHasLetter = true, excludeNameCjk = true, excludeNameDigit = true)
+        assertEquals(d, FilterDraft.decode(d.encode()))
+        val def = FilterDraft()
+        assertFalse(def.nameHasLetter)
+        assertFalse(def.excludeNameCjk)
+        assertFalse(def.excludeNameDigit)
+        val old = FilterDraft.decode("types=doc\nskipUnknownTime=true\nkeyword=讲义\n")
+        assertEquals("讲义", old.keyword)
+        assertFalse(old.nameHasLetter)
+        assertFalse(old.excludeNameCjk)
+        assertFalse(old.excludeNameDigit)
+        val bad = FilterDraft.decode("nameHasLetter=yes\nexcludeNameCjk=1\nexcludeNameDigit=bogus\n")
+        assertFalse(bad.nameHasLetter)
+        assertFalse(bad.excludeNameCjk)
+        assertFalse(bad.excludeNameDigit)
+    }
 }

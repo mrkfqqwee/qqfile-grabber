@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.4.5"
+    const val VERSION = "1.4.6"
 
     private val started = AtomicBoolean(false)
 
@@ -136,6 +136,12 @@ object GrabServer {
             val path = GrabController.exportNameList()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("没有可导出的扫描结果，或写不进保存目录")
+        }
+        // v1.4.6：导出还没下载的文件名 TXT（跳过本地已下载）
+        "exportUndoneNames" -> {
+            val path = GrabController.exportUndoneNameList()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有未下载的命中文件，或写不进保存目录")
         }
         "resetBaseline" -> try {
             GrabController.resetScanBaseline()
@@ -340,6 +346,10 @@ object GrabServer {
             nameHasCjk = c.optBoolean("nameHasCjk", false),
             skipRootFiles = c.optBoolean("skipRootFiles", false),
             skipUnknownTime = c.optBoolean("skipUnknownTime", false),
+            // ---- v1.4.6 新增 ----
+            nameHasLetter = c.optBoolean("nameHasLetter", false),
+            excludeNameCjk = c.optBoolean("excludeNameCjk", false),
+            excludeNameDigit = c.optBoolean("excludeNameDigit", false),
         )
     }
 
@@ -417,6 +427,19 @@ object GrabServer {
             tuArr.put(JSONObject().put("name", name).put("count", count))
         }
         sj.put("topUploaders", tuArr)
+        // v1.4.6：扫描汇总显示重复文件统计（按文件名 / 按 MD5）+ 已下载/未下载数量
+        val dupName = ScanStats.duplicateStats(GrabController.matches, byMd5 = false)
+        val dupMd5 = ScanStats.duplicateStats(GrabController.matches, byMd5 = true)
+        sj.put(
+            "duplicates",
+            JSONObject()
+                .put("nameGroups", dupName.groups).put("nameFiles", dupName.files)
+                .put("md5Groups", dupMd5.groups).put("md5Files", dupMd5.files),
+        )
+        val doneSinkForCount = sinkOrNull()
+        val dc = ScanStats.doneCounts(GrabController.matches) { m -> doneSinkForCount?.isDownloaded(m.fileId) == true }
+        sj.put("doneCount", dc.done)
+        sj.put("undoneCount", dc.undone)
         j.put("scan", sj)
 
         val d = GrabController.download

@@ -2,6 +2,12 @@ package io.github.qqfilegrabber.core
 
 import java.util.Locale
 
+/** 重复文件统计结果（v1.4.6）：[groups] 重复组数（组内 ≥2 条），[files] 这些重复组里的文件总数。 */
+data class DuplicateStats(val groups: Int = 0, val files: Int = 0)
+
+/** 已下载 / 未下载数量统计（v1.4.6）。 */
+data class DoneCounts(val done: Int = 0, val undone: Int = 0)
+
 /** 扫描命中结果的补充统计（v1.2.0）：纯字符串逻辑，不碰 Android。 */
 object ScanStats {
     /** 没有扩展名（如 README、Makefile）统一记成这个标签。 */
@@ -49,4 +55,38 @@ object ScanStats {
      */
     fun onlyUndone(matches: List<MatchEntry>, isDone: (MatchEntry) -> Boolean): List<MatchEntry> =
         matches.filter { !isDone(it) }
+
+    /**
+     * 重复文件统计（v1.4.6）：和「只抓重复文件」同一套归组口径——
+     * [byMd5] = false 按文件名（去首尾空白、忽略大小写）；= true 按 MD5（空 MD5 不参与）。
+     * 只统计出现 ≥2 次的组；空列表/没有重复返回 (0, 0)。
+     */
+    fun duplicateStats(matches: List<MatchEntry>, byMd5: Boolean = false): DuplicateStats {
+        if (matches.isEmpty()) return DuplicateStats()
+        val counts = HashMap<String, Int>()
+        for (m in matches) {
+            val key = (if (byMd5) m.md5 else m.name).trim().lowercase(Locale.ROOT)
+            if (key.isEmpty()) continue
+            counts[key] = (counts[key] ?: 0) + 1
+        }
+        var groups = 0
+        var files = 0
+        for (c in counts.values) {
+            if (c >= 2) {
+                groups++
+                files += c
+            }
+        }
+        return DuplicateStats(groups, files)
+    }
+
+    /**
+     * 已下载 / 未下载数量统计（v1.4.6）：对每条命中调一次 [isDone]，保持和预览「已下载」标记同一口径。
+     * undone = 总数 - done，空列表返回 (0, 0)。
+     */
+    fun doneCounts(matches: List<MatchEntry>, isDone: (MatchEntry) -> Boolean): DoneCounts {
+        var done = 0
+        for (m in matches) if (isDone(m)) done++
+        return DoneCounts(done, matches.size - done)
+    }
 }

@@ -108,7 +108,64 @@ object PathFavorites {
     fun remove(items: List<String>, path: String): List<String> = ChipList.remove(items, path)
 }
 
-/** 常用词条（一行一个）的通用逻辑：常用关键词 / 常用后缀 / 常用排除词 / 常用上传者 / 常用路径共用。 */
+/**
+ * 常用排除后缀（v1.4.6）：作用于「排除后缀」输入框——把常用的排除后缀组合（如 `png, jpg`、`_tmp`）
+ * 存起来，点一下直接填进排除后缀框，长按删除。单独 key（[PREFS_KEY]），最多 [MAX_COUNT] 个。
+ */
+object ExcludeExtFavorites {
+    const val MAX_COUNT = 20
+    const val PREFS_KEY = "fav_exclude_exts"
+
+    fun parse(raw: String?): List<String> = ChipList.parse(raw, MAX_COUNT)
+
+    fun serialize(items: List<String>): String = ChipList.serialize(items)
+
+    fun contains(items: List<String>, ext: String): Boolean = ChipList.contains(items, ext)
+
+    fun add(items: List<String>, ext: String): List<String> = ChipList.add(items, ext, MAX_COUNT)
+
+    fun remove(items: List<String>, ext: String): List<String> = ChipList.remove(items, ext)
+}
+
+/**
+ * 常用排除路径（v1.4.6）：作用于「排除路径」输入框——把常排除的目录词（如 `旧版`, `备份/2024`）
+ * 存起来，点一下直接填进排除路径框，长按删除。单独 key（[PREFS_KEY]），最多 [MAX_COUNT] 个。
+ */
+object ExcludePathFavorites {
+    const val MAX_COUNT = 30
+    const val PREFS_KEY = "fav_exclude_paths"
+
+    fun parse(raw: String?): List<String> = ChipList.parse(raw, MAX_COUNT)
+
+    fun serialize(items: List<String>): String = ChipList.serialize(items)
+
+    fun contains(items: List<String>, path: String): Boolean = ChipList.contains(items, path)
+
+    fun add(items: List<String>, path: String): List<String> = ChipList.add(items, path, MAX_COUNT)
+
+    fun remove(items: List<String>, path: String): List<String> = ChipList.remove(items, path)
+}
+
+/**
+ * 常用排除上传者（v1.4.6）：作用于「排除上传者」输入框——把常排除的上传人名字（如 `广告号`, `搬运`）
+ * 存起来，点一下直接填进排除上传者框，长按删除。单独 key（[PREFS_KEY]），最多 [MAX_COUNT] 个。
+ */
+object ExcludeUploaderFavorites {
+    const val MAX_COUNT = 30
+    const val PREFS_KEY = "fav_exclude_uploaders"
+
+    fun parse(raw: String?): List<String> = ChipList.parse(raw, MAX_COUNT)
+
+    fun serialize(items: List<String>): String = ChipList.serialize(items)
+
+    fun contains(items: List<String>, uploader: String): Boolean = ChipList.contains(items, uploader)
+
+    fun add(items: List<String>, uploader: String): List<String> = ChipList.add(items, uploader, MAX_COUNT)
+
+    fun remove(items: List<String>, uploader: String): List<String> = ChipList.remove(items, uploader)
+}
+
+/** 常用词条（一行一个）的通用逻辑：常用关键词 / 常用后缀 / 常用排除词 / 常用上传者 / 常用路径 / 常用排除后缀/路径/上传者共用。 */
 internal object ChipList {
     fun parse(raw: String?, max: Int): List<String> {
         if (raw.isNullOrBlank()) return emptyList()

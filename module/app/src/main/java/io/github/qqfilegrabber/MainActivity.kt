@@ -31,7 +31,10 @@ import android.widget.TextView
 import android.widget.Toast
 import io.github.qqfilegrabber.core.DedupeKeep
 import io.github.qqfilegrabber.core.DirLayout
+import io.github.qqfilegrabber.core.ExcludeExtFavorites
 import io.github.qqfilegrabber.core.ExcludeFavorites
+import io.github.qqfilegrabber.core.ExcludePathFavorites
+import io.github.qqfilegrabber.core.ExcludeUploaderFavorites
 import io.github.qqfilegrabber.core.ExtFavorites
 import io.github.qqfilegrabber.core.FailureCsv
 import io.github.qqfilegrabber.core.FavoriteGroups
@@ -184,6 +187,16 @@ class MainActivity : Activity() {
     private lateinit var cbSkipUnknownTime: CheckBox
     private lateinit var pathFavRow: LinearLayout
     private var favPaths: MutableList<String> = ArrayList()
+    // ---- v1.4.6 新增控件 ----
+    private lateinit var cbNameHasLetter: CheckBox
+    private lateinit var cbExcludeNameCjk: CheckBox
+    private lateinit var cbExcludeNameDigit: CheckBox
+    private lateinit var excludeExtFavRow: LinearLayout
+    private var favExcludeExts: MutableList<String> = ArrayList()
+    private lateinit var excludeUploaderFavRow: LinearLayout
+    private var favExcludeUploaders: MutableList<String> = ArrayList()
+    private lateinit var excludePathFavRow: LinearLayout
+    private var favExcludePaths: MutableList<String> = ArrayList()
     private var keywordMode: String = NameMatchMode.CONTAINS.key
     private val keywordModeButtons = LinkedHashMap<String, Button>()
     private var dedupeKeep: String = DedupeKeep.FIRST.key
@@ -489,6 +502,28 @@ class MainActivity : Activity() {
             setPadding(0, dp(6), 0, dp(2))
         })
         etExcludeExt = edit(c2, "排除后缀：例如 png, jpg, zip（空 = 不排除）", InputType.TYPE_CLASS_TEXT)
+        // v1.4.6：常用排除后缀（作用于上面的排除后缀框）
+        c2.addView(TextView(this).apply {
+            text = "常用排除后缀（点一下直接填进上面的排除后缀框；长按某个删除；最多 ${ExcludeExtFavorites.MAX_COUNT} 个）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        val rowExcludeExtFavOps = row(c2)
+        val btnSaveExcludeExtFav = button(rowExcludeExtFavOps, "＋ 把排除后缀框里的内容存为常用排除后缀", primary = false)
+        btnSaveExcludeExtFav.setOnClickListener { saveCurrentExcludeExtAsFav() }
+        val excludeExtFavScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        excludeExtFavRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        excludeExtFavScroll.addView(excludeExtFavRow)
+        c2.addView(excludeExtFavScroll)
+        loadFavExcludeExts()
+        rebuildFavExcludeExtChips()
 
         // ---- 3. 自定义名称 / 过滤条件 ----
         val c3 = card(root, "3. 自定义名称（搜索关键词）/ 过滤条件（都可留空）")
@@ -669,7 +704,51 @@ class MainActivity : Activity() {
         loadFavUploaders()
         rebuildFavUploaderChips()
         etExcludeUploader = edit(c3, "排除上传者：上传人名字包含这些词就不要（空 = 不排除）", InputType.TYPE_CLASS_TEXT)
+        // v1.4.6：常用排除上传者（作用于上面的排除上传者框）
+        c3.addView(TextView(this).apply {
+            text = "常用排除上传者（点一下直接填进上面的排除上传者框；长按某个删除；最多 ${ExcludeUploaderFavorites.MAX_COUNT} 个）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        val rowExcludeUploaderFavOps = row(c3)
+        val btnSaveExcludeUploaderFav = button(rowExcludeUploaderFavOps, "＋ 把排除上传者框里的词存为常用", primary = false)
+        btnSaveExcludeUploaderFav.setOnClickListener { saveCurrentExcludeUploaderAsFav() }
+        val excludeUploaderFavScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        excludeUploaderFavRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        excludeUploaderFavScroll.addView(excludeUploaderFavRow)
+        c3.addView(excludeUploaderFavScroll)
+        loadFavExcludeUploaders()
+        rebuildFavExcludeUploaderChips()
         etExcludePath = edit(c3, "排除路径：所在文件夹路径包含这些词就不要（如 旧版 备份；空 = 不排除）", InputType.TYPE_CLASS_TEXT)
+        // v1.4.6：常用排除路径（作用于上面的排除路径框）
+        c3.addView(TextView(this).apply {
+            text = "常用排除路径（点一下直接填进上面的排除路径框；长按某个删除；最多 ${ExcludePathFavorites.MAX_COUNT} 个）"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        val rowExcludePathFavOps = row(c3)
+        val btnSaveExcludePathFav = button(rowExcludePathFavOps, "＋ 把排除路径框里的词存为常用", primary = false)
+        btnSaveExcludePathFav.setOnClickListener { saveCurrentExcludePathAsFav() }
+        val excludePathFavScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        excludePathFavRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        excludePathFavScroll.addView(excludePathFavRow)
+        c3.addView(excludePathFavScroll)
+        loadFavExcludePaths()
+        rebuildFavExcludePathChips()
         c3.addView(TextView(this).apply {
             text = "提示：只填自定义名称、并把上面类型「全不选」且后缀留空 = 不限类型，纯按文件名搜（扫描后看「命中文件预览」就知道有没有命中）。"
             textSize = 12f
@@ -851,6 +930,28 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c3.addView(cbNameHasCjk)
+        // v1.4.6：只抓含英文字母 / 排除含中文 / 排除含数字
+        cbNameHasLetter = CheckBox(this).apply {
+            text = "只抓文件名含英文字母的（A-Z / a-z，全角字母也算；过滤纯数字或纯中文命名，如 lesson.pdf、Unit2）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbNameHasLetter)
+        cbExcludeNameCjk = CheckBox(this).apply {
+            text = "排除文件名含中文的（文件名里只要有汉字就不要，用来过滤中文命名资料）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbExcludeNameCjk)
+        cbExcludeNameDigit = CheckBox(this).apply {
+            text = "排除文件名含数字的（文件名里只要有数字就不要，如 第3课、2027 期末）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbExcludeNameDigit)
         cbSkipRootFiles = CheckBox(this).apply {
             text = "排除根目录文件（只抓子文件夹里的，群文件根目录散落的文件不算命中）"
             textSize = 13.5f
@@ -1124,6 +1225,10 @@ class MainActivity : Activity() {
         btnExportNames.setOnClickListener { exportNames() }
         val btnResetBaseline = button(rowTools4, "重置扫描基准", primary = false)
         btnResetBaseline.setOnClickListener { resetBaseline() }
+        // v1.4.6：导出未下载文件名 TXT（跳过本地已下载）
+        val rowTools5 = row(c4)
+        val btnExportUndoneNames = button(rowTools5, "导出未下载文件名 TXT（跳过本地已有）", primary = false)
+        btnExportUndoneNames.setOnClickListener { exportUndoneNames() }
 
         // ---- 5. 命中预览 ----
         val c5 = card(root, "5. 命中文件预览（最多 200 个）")
@@ -1330,6 +1435,10 @@ class MainActivity : Activity() {
             nameHasCjk = cbNameHasCjk.isChecked,
             skipRootFiles = cbSkipRootFiles.isChecked,
             skipUnknownTime = cbSkipUnknownTime.isChecked,
+            // v1.4.6 新字段
+            nameHasLetter = cbNameHasLetter.isChecked,
+            excludeNameCjk = cbExcludeNameCjk.isChecked,
+            excludeNameDigit = cbExcludeNameDigit.isChecked,
         )
     }
 
@@ -1418,6 +1527,10 @@ class MainActivity : Activity() {
         cbNameHasCjk.isChecked = d.nameHasCjk
         cbSkipRootFiles.isChecked = d.skipRootFiles
         cbSkipUnknownTime.isChecked = d.skipUnknownTime
+        // v1.4.6 新字段
+        cbNameHasLetter.isChecked = d.nameHasLetter
+        cbExcludeNameCjk.isChecked = d.excludeNameCjk
+        cbExcludeNameDigit.isChecked = d.excludeNameDigit
         refreshSortButtons()
         refreshDirLayoutButtons()
         refreshConcurrencyButtons()
@@ -1868,6 +1981,249 @@ class MainActivity : Activity() {
         persistFavExts()
         rebuildFavExtChips()
         toast("已删除常用后缀：$ex")
+    }
+
+    // ---- 常用排除后缀（v1.4.6：作用于「排除后缀」输入框） ----
+
+    private fun loadFavExcludeExts() {
+        val raw = getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE)
+            .getString(ExcludeExtFavorites.PREFS_KEY, "")
+        favExcludeExts = ExcludeExtFavorites.parse(raw).toMutableList()
+    }
+
+    private fun persistFavExcludeExts() {
+        getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(ExcludeExtFavorites.PREFS_KEY, ExcludeExtFavorites.serialize(favExcludeExts))
+            .apply()
+    }
+
+    private fun rebuildFavExcludeExtChips() {
+        excludeExtFavRow.removeAllViews()
+        if (favExcludeExts.isEmpty()) {
+            excludeExtFavRow.addView(TextView(this).apply {
+                text = "（还没有常用排除后缀：在排除后缀框填好后缀，再点「＋ 把排除后缀框里的内容存为常用排除后缀」）"
+                textSize = 12f
+                setTextColor(getColor(R.color.text_secondary))
+                setPadding(0, dp(4), 0, dp(4))
+            })
+            return
+        }
+        for (ex in favExcludeExts) {
+            val chip = TextView(this).apply {
+                text = ex
+                textSize = 13f
+                setTextColor(getColor(R.color.brand_primary))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                maxWidth = dp(220)
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(Color.parseColor("#E8F0FE"))
+                    setStroke(dp(1), getColor(R.color.brand_primary))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { rightMargin = dp(6); topMargin = dp(4); bottomMargin = dp(4) }
+                setOnClickListener {
+                    etExcludeExt.setText(ex)
+                    etExcludeExt.setSelection(etExcludeExt.text.length)
+                    toast("已填入排除后缀框：$ex")
+                }
+                setOnLongClickListener {
+                    deleteFavExcludeExt(ex)
+                    true
+                }
+            }
+            excludeExtFavRow.addView(chip)
+        }
+    }
+
+    private fun saveCurrentExcludeExtAsFav() {
+        val ex = etExcludeExt.text.toString().trim()
+        if (ex.isEmpty()) {
+            toast("先在「排除后缀」输入框里填好后缀（如 png, jpg 或 _tmp），再点保存")
+            return
+        }
+        if (ExcludeExtFavorites.contains(favExcludeExts, ex)) {
+            toast("已经在常用排除后缀里了：$ex")
+            return
+        }
+        val full = favExcludeExts.size >= ExcludeExtFavorites.MAX_COUNT
+        favExcludeExts = ExcludeExtFavorites.add(favExcludeExts, ex).toMutableList()
+        persistFavExcludeExts()
+        rebuildFavExcludeExtChips()
+        toast(if (full) "已存为常用排除后缀：$ex（最多 ${ExcludeExtFavorites.MAX_COUNT} 个，最旧的已挤掉）" else "已存为常用排除后缀：$ex")
+    }
+
+    private fun deleteFavExcludeExt(ex: String) {
+        favExcludeExts = ExcludeExtFavorites.remove(favExcludeExts, ex).toMutableList()
+        persistFavExcludeExts()
+        rebuildFavExcludeExtChips()
+        toast("已删除常用排除后缀：$ex")
+    }
+
+    // ---- 常用排除上传者（v1.4.6：作用于「排除上传者」输入框） ----
+
+    private fun loadFavExcludeUploaders() {
+        val raw = getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE)
+            .getString(ExcludeUploaderFavorites.PREFS_KEY, "")
+        favExcludeUploaders = ExcludeUploaderFavorites.parse(raw).toMutableList()
+    }
+
+    private fun persistFavExcludeUploaders() {
+        getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(ExcludeUploaderFavorites.PREFS_KEY, ExcludeUploaderFavorites.serialize(favExcludeUploaders))
+            .apply()
+    }
+
+    private fun rebuildFavExcludeUploaderChips() {
+        excludeUploaderFavRow.removeAllViews()
+        if (favExcludeUploaders.isEmpty()) {
+            excludeUploaderFavRow.addView(TextView(this).apply {
+                text = "（还没有常用排除上传者：在排除上传者框填好名字，再点「＋ 把排除上传者框里的词存为常用」）"
+                textSize = 12f
+                setTextColor(getColor(R.color.text_secondary))
+                setPadding(0, dp(4), 0, dp(4))
+            })
+            return
+        }
+        for (name in favExcludeUploaders) {
+            val chip = TextView(this).apply {
+                text = name
+                textSize = 13f
+                setTextColor(getColor(R.color.brand_primary))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                maxWidth = dp(220)
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(Color.parseColor("#E8F0FE"))
+                    setStroke(dp(1), getColor(R.color.brand_primary))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { rightMargin = dp(6); topMargin = dp(4); bottomMargin = dp(4) }
+                setOnClickListener {
+                    etExcludeUploader.setText(name)
+                    etExcludeUploader.setSelection(etExcludeUploader.text.length)
+                    toast("已填入排除上传者框：$name")
+                }
+                setOnLongClickListener {
+                    deleteFavExcludeUploader(name)
+                    true
+                }
+            }
+            excludeUploaderFavRow.addView(chip)
+        }
+    }
+
+    private fun saveCurrentExcludeUploaderAsFav() {
+        val name = etExcludeUploader.text.toString().trim()
+        if (name.isEmpty()) {
+            toast("先在「排除上传者」输入框里输入名字，再点保存")
+            return
+        }
+        if (ExcludeUploaderFavorites.contains(favExcludeUploaders, name)) {
+            toast("已经在常用排除上传者里了：$name")
+            return
+        }
+        val full = favExcludeUploaders.size >= ExcludeUploaderFavorites.MAX_COUNT
+        favExcludeUploaders = ExcludeUploaderFavorites.add(favExcludeUploaders, name).toMutableList()
+        persistFavExcludeUploaders()
+        rebuildFavExcludeUploaderChips()
+        toast(if (full) "已存为常用排除上传者：$name（最多 ${ExcludeUploaderFavorites.MAX_COUNT} 个，最旧的已挤掉）" else "已存为常用排除上传者：$name")
+    }
+
+    private fun deleteFavExcludeUploader(name: String) {
+        favExcludeUploaders = ExcludeUploaderFavorites.remove(favExcludeUploaders, name).toMutableList()
+        persistFavExcludeUploaders()
+        rebuildFavExcludeUploaderChips()
+        toast("已删除常用排除上传者：$name")
+    }
+
+    // ---- 常用排除路径（v1.4.6：作用于「排除路径」输入框） ----
+
+    private fun loadFavExcludePaths() {
+        val raw = getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE)
+            .getString(ExcludePathFavorites.PREFS_KEY, "")
+        favExcludePaths = ExcludePathFavorites.parse(raw).toMutableList()
+    }
+
+    private fun persistFavExcludePaths() {
+        getSharedPreferences(KeywordFavorites.PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(ExcludePathFavorites.PREFS_KEY, ExcludePathFavorites.serialize(favExcludePaths))
+            .apply()
+    }
+
+    private fun rebuildFavExcludePathChips() {
+        excludePathFavRow.removeAllViews()
+        if (favExcludePaths.isEmpty()) {
+            excludePathFavRow.addView(TextView(this).apply {
+                text = "（还没有常用排除路径：在排除路径框填好词，再点「＋ 把排除路径框里的词存为常用」）"
+                textSize = 12f
+                setTextColor(getColor(R.color.text_secondary))
+                setPadding(0, dp(4), 0, dp(4))
+            })
+            return
+        }
+        for (path in favExcludePaths) {
+            val chip = TextView(this).apply {
+                text = path
+                textSize = 13f
+                setTextColor(getColor(R.color.brand_primary))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                maxWidth = dp(220)
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(Color.parseColor("#E8F0FE"))
+                    setStroke(dp(1), getColor(R.color.brand_primary))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { rightMargin = dp(6); topMargin = dp(4); bottomMargin = dp(4) }
+                setOnClickListener {
+                    etExcludePath.setText(path)
+                    etExcludePath.setSelection(etExcludePath.text.length)
+                    toast("已填入排除路径框：$path")
+                }
+                setOnLongClickListener {
+                    deleteFavExcludePath(path)
+                    true
+                }
+            }
+            excludePathFavRow.addView(chip)
+        }
+    }
+
+    private fun saveCurrentExcludePathAsFav() {
+        val path = etExcludePath.text.toString().trim()
+        if (path.isEmpty()) {
+            toast("先在「排除路径」输入框里输入内容，再点保存")
+            return
+        }
+        if (ExcludePathFavorites.contains(favExcludePaths, path)) {
+            toast("已经在常用排除路径里了：$path")
+            return
+        }
+        val full = favExcludePaths.size >= ExcludePathFavorites.MAX_COUNT
+        favExcludePaths = ExcludePathFavorites.add(favExcludePaths, path).toMutableList()
+        persistFavExcludePaths()
+        rebuildFavExcludePathChips()
+        toast(if (full) "已存为常用排除路径：$path（最多 ${ExcludePathFavorites.MAX_COUNT} 个，最旧的已挤掉）" else "已存为常用排除路径：$path")
+    }
+
+    private fun deleteFavExcludePath(path: String) {
+        favExcludePaths = ExcludePathFavorites.remove(favExcludePaths, path).toMutableList()
+        persistFavExcludePaths()
+        rebuildFavExcludePathChips()
+        toast("已删除常用排除路径：$path")
     }
 
     // ---- 常用筛选预设（v1.0.8：整页筛选条件命名保存 / 一键套用 / 长按删除） ----
@@ -2606,7 +2962,8 @@ class MainActivity : Activity() {
             cbSkipEmpty.isChecked || cbSkipDead.isChecked || cbExcludeNoExt.isChecked ||
             cbOnlyNew.isChecked || cbOnlyAdded.isChecked ||
             cbDuplicatesOnly.isChecked || cbDuplicatesByMd5.isChecked || cbRequireMd5.isChecked ||
-            cbNameHasDigit.isChecked || cbNameHasCjk.isChecked ||
+            cbNameHasDigit.isChecked || cbNameHasCjk.isChecked || cbNameHasLetter.isChecked ||
+            cbExcludeNameCjk.isChecked || cbExcludeNameDigit.isChecked ||
             cbSkipRootFiles.isChecked || cbSkipUnknownTime.isChecked ||
             etPrune.text.isNotBlank() || maxResults > 0 || perGroupLimit > 0 ||
             etMaxTotalMb.text.toString().trim().toDoubleOrNull()?.let { it > 0.0 } == true ||
@@ -2696,6 +3053,10 @@ class MainActivity : Activity() {
             put("nameHasCjk", cbNameHasCjk.isChecked)
             put("skipRootFiles", cbSkipRootFiles.isChecked)
             put("skipUnknownTime", cbSkipUnknownTime.isChecked)
+            // v1.4.6 新增
+            put("nameHasLetter", cbNameHasLetter.isChecked)
+            put("excludeNameCjk", cbExcludeNameCjk.isChecked)
+            put("excludeNameDigit", cbExcludeNameDigit.isChecked)
         }
     }
 
@@ -2770,6 +3131,14 @@ class MainActivity : Activity() {
     private fun exportNames() {
         asyncCall(JSONObject().put("cmd", "exportNames"), 6000) { r ->
             if (r != null && r.optBoolean("ok")) toast("纯文件名列表已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.4.6：导出还没下载的文件名列表 TXT（跳过本地已有，每行一个文件名）。 */
+    private fun exportUndoneNames() {
+        asyncCall(JSONObject().put("cmd", "exportUndoneNames"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("未下载文件名列表已导出：${r.optString("path")}")
             else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }
@@ -3005,6 +3374,17 @@ class MainActivity : Activity() {
                         parts.add("${o.optString("name")} ${o.optInt("count")}")
                     }
                     if (parts.isNotEmpty()) sb.append("\n上传者 Top：").append(parts.joinToString(" · "))
+                }
+                // v1.4.6：重复文件统计（按文件名 / 按 MD5）+ 已下载/未下载数量
+                if (matched > 0) {
+                    val dup = scan.optJSONObject("duplicates")
+                    if (dup != null) {
+                        sb.append("\n重复文件：按文件名 ").append(dup.optInt("nameGroups")).append(" 组 / ")
+                            .append(dup.optInt("nameFiles")).append(" 个 · 按 MD5 ")
+                            .append(dup.optInt("md5Groups")).append(" 组 / ").append(dup.optInt("md5Files")).append(" 个")
+                    }
+                    sb.append("\n下载状态：已下载 ").append(scan.optInt("doneCount"))
+                        .append(" 个 · 未下载 ").append(scan.optInt("undoneCount")).append(" 个")
                 }
                 val errs = scan.optJSONArray("errors")
                 if (errs != null && errs.length() > 0) {

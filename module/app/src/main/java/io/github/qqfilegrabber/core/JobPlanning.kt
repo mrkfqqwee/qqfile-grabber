@@ -4,7 +4,8 @@ import java.util.Locale
 
 /**
  * 下载顺序（v1.0.8；v1.3.0 新增按类型 / 按上传者；v1.3.2 新增按扩展名 / 按文件夹；
- * v1.3.4 新增文件名升序 / 降序 / 按群聊；v1.4.0 新增按下载次数 / 旧到新；v1.4.2 新增文件名自然序）。
+ * v1.3.4 新增文件名升序 / 降序 / 按群聊；v1.4.0 新增按下载次数 / 旧到新；v1.4.2 新增文件名自然序；
+ * v1.4.6 新增按文件名长度升序 / 降序）。
  */
 enum class SortMode(val key: String, val label: String) {
     DEFAULT("", "默认顺序"),
@@ -20,7 +21,9 @@ enum class SortMode(val key: String, val label: String) {
     GROUP("group", "按群聊"),
     DOWNLOAD_DESC("downloads_desc", "按下载次数"),
     TIME_ASC("time_asc", "旧到新"),
-    NAME_NATURAL("name_natural", "自然排序");
+    NAME_NATURAL("name_natural", "自然排序"),
+    NAME_LEN_ASC("name_len_asc", "名字短到长"),
+    NAME_LEN_DESC("name_len_desc", "名字长到短");
 
     companion object {
         val KEYS: List<String> = values().map { it.key }
@@ -101,7 +104,16 @@ object JobPlanner {
             val c = naturalCompare(a.name, b.name)
             if (c != 0) c else a.name.compareTo(b.name)
         }
+        // v1.4.6 按文件名长度：按完整字符数（去首尾空白、码点计数，emoji 算 1 个字），同长度按文件名升序
+        SortMode.NAME_LEN_ASC -> matches.sortedWith(compareBy<MatchEntry> { nameLen(it) }.thenBy { it.name })
+        SortMode.NAME_LEN_DESC -> matches.sortedWith(compareByDescending<MatchEntry> { nameLen(it) }.thenBy { it.name })
         SortMode.DEFAULT -> matches
+    }
+
+    /** 文件名完整字符数（v1.4.6）：去首尾空白后按码点计数，emoji 等代理对只算 1 个字。 */
+    internal fun nameLen(m: MatchEntry): Int {
+        val s = m.name.trim()
+        return s.codePointCount(0, s.length)
     }
 
     /**

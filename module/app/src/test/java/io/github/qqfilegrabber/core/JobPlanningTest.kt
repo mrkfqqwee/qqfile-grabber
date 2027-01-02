@@ -339,7 +339,7 @@ class JobPlanningTest {
         assertEquals(SortMode.TIME_ASC, SortMode.fromKey("time_asc"))
         assertEquals("按下载次数", SortMode.labelOf("downloads_desc"))
         assertEquals("旧到新", SortMode.labelOf("time_asc"))
-        assertEquals(14, SortMode.KEYS.size)
+        assertEquals(16, SortMode.KEYS.size)
         // v1.3.5：key 前后带空格也能认
         assertEquals(SortMode.TIME_ASC, SortMode.fromKey(" time_asc "))
     }
@@ -389,6 +389,37 @@ class JobPlanningTest {
         assertTrue(SortMode.KEYS.contains("name_natural"))
         // key 前后带空格也能认
         assertEquals(SortMode.NAME_NATURAL, SortMode.fromKey(" name_natural "))
+    }
+
+    @Test
+    fun sort_nameLengthAscAndDesc_usesCodePointsThenName() {
+        val list = listOf(
+            m("long", 1, name = "verylongname.pdf"),
+            m("short", 1, name = "a"),
+            m("midB", 1, name = "b.pdf"),
+            m("midA", 1, name = "a.pdf"),
+            m("emoji", 1, name = "😀.txt"),
+        )
+        // 名字短到长：a(1) < a.pdf/b.pdf/😀.txt(5，按名字升序) < verylongname.pdf(16)
+        assertEquals(
+            listOf("short", "midA", "midB", "emoji", "long"),
+            JobPlanner.sort(list, SortMode.NAME_LEN_ASC.key).map { it.fileId },
+        )
+        // 名字长到短：同长度仍按名字升序，不是倒序
+        assertEquals(
+            listOf("long", "midA", "midB", "emoji", "short"),
+            JobPlanner.sort(list, SortMode.NAME_LEN_DESC.key).map { it.fileId },
+        )
+        assertEquals(SortMode.NAME_LEN_ASC, SortMode.fromKey("name_len_asc"))
+        assertEquals(SortMode.NAME_LEN_DESC, SortMode.fromKey(" name_len_desc "))
+        assertEquals("名字短到长", SortMode.labelOf("name_len_asc"))
+        assertEquals("名字长到短", SortMode.labelOf("name_len_desc"))
+        assertTrue(SortMode.KEYS.contains("name_len_asc"))
+        assertTrue(SortMode.KEYS.contains("name_len_desc"))
+        // 首尾空格不算长度
+        assertEquals(5, JobPlanner.nameLen(m("x", 1, name = "  a.pdf  ")))
+        // 空列表不炸
+        assertTrue(JobPlanner.sort(emptyList(), SortMode.NAME_LEN_ASC.key).isEmpty())
     }
 
     @Test

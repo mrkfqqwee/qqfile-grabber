@@ -86,4 +86,49 @@ class ScanStatsTest {
         assertEquals(list, ScanStats.onlyUndone(list) { false })
         assertTrue(ScanStats.onlyUndone(emptyList()) { true }.isEmpty())
     }
+
+    // ---------- v1.4.6：重复文件统计 + 已下载/未下载数量 ----------
+
+    private fun dup(name: String, md5: String = "") = MatchEntry(
+        fileId = "id-$name-$md5", name = name, folderPath = "", category = FileCategory.OTHER,
+        size = 1, busId = 102, uploader = "u", md5 = md5,
+    )
+
+    @Test
+    fun duplicateStats_byNameIgnoresCaseAndWhitespace() {
+        val list = listOf(
+            dup("讲义.pdf"), dup(" 讲义.PDF "), dup("讲义.pdf"),
+            dup("独一份.txt"),
+            dup("  "), dup(""),
+        )
+        val s = ScanStats.duplicateStats(list, byMd5 = false)
+        // 1 组重复（讲义，3 条）；独一份不算；空名字不参与
+        assertEquals(DuplicateStats(groups = 1, files = 3), s)
+        assertEquals(DuplicateStats(), ScanStats.duplicateStats(emptyList()))
+        assertEquals(DuplicateStats(), ScanStats.duplicateStats(listOf(dup("a"), dup("b"))))
+    }
+
+    @Test
+    fun duplicateStats_byMd5SkipsEmptyMd5() {
+        val list = listOf(
+            dup("a.pdf", "AAA"), dup("b.pdf", "aaa"), dup("c.pdf", " AAA "),
+            dup("d.pdf", "BBB"), dup("e.pdf", "CCC"),
+            dup("f.pdf", ""), dup("g.pdf", "   "),
+        )
+        val s = ScanStats.duplicateStats(list, byMd5 = true)
+        assertEquals(DuplicateStats(groups = 1, files = 3), s)
+        // 空 MD5 两条不算一组重复
+        val onlyEmpty = listOf(dup("a.pdf", ""), dup("b.pdf", "  "))
+        assertEquals(DuplicateStats(), ScanStats.duplicateStats(onlyEmpty, byMd5 = true))
+    }
+
+    @Test
+    fun doneCounts_countsDoneAndUndone() {
+        val list = listOf(up("a.pdf", "x"), up("b.pdf", "x"), up("c.pdf", "x"))
+        val done = setOf("id-a.pdf", "id-c.pdf")
+        assertEquals(DoneCounts(done = 2, undone = 1), ScanStats.doneCounts(list) { it.fileId in done })
+        assertEquals(DoneCounts(0, 3), ScanStats.doneCounts(list) { false })
+        assertEquals(DoneCounts(3, 0), ScanStats.doneCounts(list) { true })
+        assertEquals(DoneCounts(0, 0), ScanStats.doneCounts(emptyList()) { true })
+    }
 }

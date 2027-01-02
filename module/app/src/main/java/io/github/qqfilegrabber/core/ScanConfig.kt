@@ -70,6 +70,9 @@ import java.util.Locale
  * @param nameHasCjk 只抓文件名含中文（CJK 汉字）的文件（v1.4.4）
  * @param skipRootFiles 排除根目录文件，只抓子文件夹里的（v1.4.4；根目录文件夹路径为空）
  * @param skipUnknownTime 跳过上传时间未知的文件（v1.4.4）：uploadTimeSec <= 0 的直接不算命中
+ * @param nameHasLetter 只抓文件名主体含英文字母的文件（v1.4.6）：去掉扩展名后的名字里 A-Z / a-z（含全角英文字母）至少一个才算命中
+ * @param excludeNameCjk 排除文件名含中文（CJK 汉字）的文件（v1.4.6）
+ * @param excludeNameDigit 排除文件名含数字的文件（v1.4.6）
  */
 data class ScanConfig(
     val groupCode: Long = 0,
@@ -143,6 +146,10 @@ data class ScanConfig(
     val nameHasCjk: Boolean = false,
     val skipRootFiles: Boolean = false,
     val skipUnknownTime: Boolean = false,
+    // ---- v1.4.6 新增 ----
+    val nameHasLetter: Boolean = false,
+    val excludeNameCjk: Boolean = false,
+    val excludeNameDigit: Boolean = false,
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
@@ -222,6 +229,10 @@ data class ScanConfig(
         if (requireMd5 && entry.md5.isBlank()) return false
         if (nameHasDigit && entry.name.none { it.isDigit() }) return false
         if (nameHasCjk && !containsCjk(entry.name)) return false
+        // v1.4.6：文件名内容筛选扩展（只抓含英文字母 / 排除含中文 / 排除含数字）
+        if (nameHasLetter && !containsLatinLetter(baseNameWithoutExt(entry.name))) return false
+        if (excludeNameCjk && containsCjk(entry.name)) return false
+        if (excludeNameDigit && entry.name.any { it.isDigit() }) return false
         if (skipRootFiles && folderPath.isBlank()) return false
         if (skipUnknownTime && entry.uploadTimeSec <= 0L) return false
         // 1d) v1.4.2：文件名长度范围（按完整文件名的字符数，去首尾空白）
@@ -333,6 +344,24 @@ data class ScanConfig(
                     cp in 0x20000..0x2A6DF || cp in 0x2A700..0x2B73F || cp in 0x2B740..0x2B81F ||
                     cp in 0x2B820..0x2CEAF || cp in 0x2CEB0..0x2EBEF || cp in 0x30000..0x3134F
                 ) return true
+                i += Character.charCount(cp)
+            }
+            return false
+        }
+
+        /** 文件名主体（v1.4.6）：去掉最后一个点后面的扩展名；没有点或点在开头时原样返回（已去首尾空白）。 */
+        fun baseNameWithoutExt(name: String): String {
+            val trimmed = name.trim()
+            val dot = trimmed.lastIndexOf('.')
+            return if (dot > 0) trimmed.substring(0, dot) else trimmed
+        }
+
+        /** 是否包含英文字母（v1.4.6）：A-Z / a-z，全角英文字母（Ａ-Ｚ / ａ-ｚ）也算。 */
+        fun containsLatinLetter(s: String): Boolean {
+            var i = 0
+            while (i < s.length) {
+                val cp = Character.codePointAt(s, i)
+                if (cp in 0x41..0x5A || cp in 0x61..0x7A || cp in 0xFF21..0xFF3A || cp in 0xFF41..0xFF5A) return true
                 i += Character.charCount(cp)
             }
             return false

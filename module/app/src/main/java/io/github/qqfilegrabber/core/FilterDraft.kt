@@ -76,6 +76,10 @@ data class FilterDraft(
     val nameHasCjk: Boolean = false,
     val skipRootFiles: Boolean = false,
     val skipUnknownTime: Boolean = false,
+    // ---- v1.4.6 新增字段（老草稿里没有这些 key 时走默认值） ----
+    val nameHasLetter: Boolean = false,
+    val excludeNameCjk: Boolean = false,
+    val excludeNameDigit: Boolean = false,
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -140,6 +144,9 @@ data class FilterDraft(
         append("nameHasCjk=").append(nameHasCjk).append('\n')
         append("skipRootFiles=").append(skipRootFiles).append('\n')
         append("skipUnknownTime=").append(skipUnknownTime).append('\n')
+        append("nameHasLetter=").append(nameHasLetter).append('\n')
+        append("excludeNameCjk=").append(excludeNameCjk).append('\n')
+        append("excludeNameDigit=").append(excludeNameDigit).append('\n')
     }
 
     companion object {
@@ -220,6 +227,9 @@ data class FilterDraft(
                     "nameHasCjk" -> d.copy(nameHasCjk = v.toBoolean())
                     "skipRootFiles" -> d.copy(skipRootFiles = v.toBoolean())
                     "skipUnknownTime" -> d.copy(skipUnknownTime = v.toBoolean())
+                    "nameHasLetter" -> d.copy(nameHasLetter = v.toBoolean())
+                    "excludeNameCjk" -> d.copy(excludeNameCjk = v.toBoolean())
+                    "excludeNameDigit" -> d.copy(excludeNameDigit = v.toBoolean())
                     else -> d
                 }
             }

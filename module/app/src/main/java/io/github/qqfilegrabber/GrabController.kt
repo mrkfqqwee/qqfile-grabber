@@ -24,6 +24,7 @@ import io.github.qqfilegrabber.core.NameList
 import io.github.qqfilegrabber.core.PartCleaner
 import io.github.qqfilegrabber.core.ScanConfig
 import io.github.qqfilegrabber.core.ScanDelta
+import io.github.qqfilegrabber.core.ScanStats
 import io.github.qqfilegrabber.core.SortMode
 import io.github.qqfilegrabber.core.SpaceGuard
 import io.github.qqfilegrabber.core.SummaryCsv
@@ -660,6 +661,29 @@ object GrabController {
             val path = sink.writeText("文件名列表_$ts.txt", NameList.build(list))
             if (path != null) GrabLog.i("文件名列表已导出：$path")
             path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出还没下载的文件名 TXT（v1.4.6）：和「预览只看还没下载」同一套已下载判定，
+     * 过滤掉本地已有的命中后写到 保存根目录/未下载文件名_时间.txt，每行一个文件名。
+     * 没有命中、全部已下载或写盘失败返回 null。
+     */
+    fun exportUndoneNameList(): String? {
+        val all = matches
+        if (all.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val undone = ScanStats.onlyUndone(all) { m -> sink.isDownloaded(m.fileId) }
+            if (undone.isEmpty()) {
+                null
+            } else {
+                val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                val path = sink.writeText("未下载文件名_$ts.txt", NameList.build(undone))
+                if (path != null) GrabLog.i("未下载文件名列表已导出：$path（${undone.size} 个）")
+                path
+            }
         }.getOrNull()
     }
 
