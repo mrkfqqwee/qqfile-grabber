@@ -878,5 +878,64 @@ class PreviewFilterTest {
         assertEquals(all, hit("symbolcount:abc"))
     }
 
+    @Test
+    fun v1732_malformedThousandsCommasIgnored_validGroupingAndNewAliasesStillWork() {
+        val items = listOf(
+            m("a", "会议：纪要:第1版;重点；备注,附件，.pdf"),
+            m("b", "预算+补贴$100★.xlsx"),
+            rich("c", "一页.pdf", size = 1000L * 1024, downloads = 1000),
+            rich("d", "两页.pdf", size = 15_000L * 1024, downloads = 12),
+            rich("e", "三页.pdf", size = 1_264_128L, downloads = 3),
+        )
+        val hit = { q: String -> PreviewFilter.filter(items, q).map { it.fileId }.toSet() }
+        val all = setOf("a", "b", "c", "d", "e")
+
+        // v1.7.32 修复：非法千分位逗号（1,2 / 1,5）以前被直接删掉拼成 12 / 15，整条条件静默变成别的值
+        assertEquals(all, hit("coloncount:1,2"))
+        assertEquals(all, hit("commacount:1,2"))
+        assertEquals(all, hit("dl:1,2"))
+        assertEquals(all, hit("len:1,2"))
+        assertEquals(all, hit("size:1,5mb"))
+        assertEquals(all, hit("size:1,5-2,5mb"))
+        // 合法千分位仍照常识别：1,000 = 1000 次 / 1000 KB；15,000 KB = 15,000*1024 字节
+        assertEquals(setOf("c"), hit("dl:1,000"))
+        assertEquals(setOf("c"), hit("dl:1，000"))
+        assertEquals(setOf("c"), hit("size:1,000kb"))
+        assertEquals(setOf("d"), hit("size:15,000kb"))
+        assertEquals(setOf("e"), hit("size:1,234.5kb"))
+        assertEquals(setOf("c"), hit("下载次数:1000"))
+        // v1.7.31 的 symbolcount 漏了「特殊符号数量 / 文件名符号数量」两个中文别名，v1.7.32 补齐
+        assertEquals(setOf("b"), hit("特殊符号数量:3"))
+        assertEquals(setOf("b"), hit("文件名符号数量:3"))
+    }
+
+    @Test
+    fun v1733_anyLetterAlnumMarkControlCounts() {
+        val items = listOf(
+            m("l1", "abc123中"),
+            m("m1", "e\u0301中１"),
+            m("c1", "a\u200Db"),
+        )
+        val hit = { q: String -> PreviewFilter.filter(items, q).map { it.fileId }.toSet() }
+        val all = setOf("l1", "m1", "c1")
+        // Unicode 字母含中文与全角；l1: 字母 4（abc中）/ 字母数字 7
+        assertEquals(setOf("l1"), hit("anylettercount:4"))
+        assertEquals(setOf("l1"), hit("任意字母个数:4"))
+        assertEquals(setOf("l1"), hit("alnumcount:7"))
+        assertEquals(setOf("l1"), hit("字母数字个数:7"))
+        // 组合记号 U+0301 (Mn)；全角数字 １ 计入字母数字但不计入字母：m1 字母 2 / 字母数字 3 / 记号 1；c1 字母 2
+        assertEquals(setOf("m1"), hit("markcount:1"))
+        assertEquals(setOf("m1"), hit("组合记号个数:1"))
+        assertEquals(setOf("m1", "c1"), hit("anylettercount:2"))
+        assertEquals(setOf("m1"), hit("alnumcount:3"))
+        // 零宽连接符 U+200D (Cf)：c1 控制字符 1
+        assertEquals(setOf("c1"), hit("controlcount:1"))
+        assertEquals(setOf("c1"), hit("控制字符个数:1"))
+        assertEquals(setOf("l1", "m1"), hit("controlcount:0"))
+        assertEquals(all, hit("anylettercount:2-4"))
+        assertEquals(all, hit("anylettercount:abc"))
+        assertEquals(all, hit("markcount:"))
+        assertEquals(setOf("l1"), hit("anylettercount:>=4"))
+    }
 
 }

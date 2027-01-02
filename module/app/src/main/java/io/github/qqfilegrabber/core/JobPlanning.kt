@@ -52,7 +52,9 @@ enum class SortMode(val key: String, val label: String) {
     // ---- v1.7.29 新增 ----
     TYPE_TIME_ASC("type_time_asc", "按类型→旧到新"),
     // ---- v1.7.31 新增 ----
-    WEEKDAY_TIME_ASC("weekday_time_asc", "按星期→旧到新");
+    WEEKDAY_TIME_ASC("weekday_time_asc", "按星期→旧到新"),
+    // ---- v1.7.33 新增 ----
+    WEEKDAY_TYPE_ASC("weekday_type_asc", "按星期→类型");
 
     companion object {
         val KEYS: List<String> = values().map { it.key }
@@ -252,6 +254,16 @@ object JobPlanner {
                 if (it.uploadTimeSec <= 0L) 8 else ScanConfig.beijingWeekday(it.uploadTimeSec).coerceIn(1, 7)
             }
                 .thenBy { if (it.uploadTimeSec <= 0L) Long.MAX_VALUE else it.uploadTimeSec }
+                .thenBy { it.name.lowercase(Locale.ROOT) }
+                .thenBy { it.size },
+        )
+        // v1.7.33 按星期→类型：北京时间周一→周日（未知时间最后）；同星期内按类型枚举顺序；
+        // 同类型按文件名忽略大小写，再按大小
+        SortMode.WEEKDAY_TYPE_ASC -> matches.sortedWith(
+            compareBy<MatchEntry> {
+                if (it.uploadTimeSec <= 0L) 8 else ScanConfig.beijingWeekday(it.uploadTimeSec).coerceIn(1, 7)
+            }
+                .thenBy { it.category.ordinal }
                 .thenBy { it.name.lowercase(Locale.ROOT) }
                 .thenBy { it.size },
         )

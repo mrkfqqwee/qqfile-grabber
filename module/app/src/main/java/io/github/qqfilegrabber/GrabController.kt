@@ -4,6 +4,7 @@ import io.github.qqfilegrabber.core.CategoryStatsCsv
 import io.github.qqfilegrabber.core.CategoryWeekdayCsv
 import io.github.qqfilegrabber.core.CategoryYearCsv
 import io.github.qqfilegrabber.core.CategoryMonthCsv
+import io.github.qqfilegrabber.core.CategoryQuarterCsv
 import io.github.qqfilegrabber.core.CategorySizeCsv
 import io.github.qqfilegrabber.core.DayStatsCsv
 import io.github.qqfilegrabber.core.DirLayout
@@ -20,6 +21,7 @@ import io.github.qqfilegrabber.core.DuplicateCsv
 import io.github.qqfilegrabber.core.ExtStatsCsv
 import io.github.qqfilegrabber.core.ExtSizeCsv
 import io.github.qqfilegrabber.core.ExtMonthCsv
+import io.github.qqfilegrabber.core.ExtQuarterCsv
 import io.github.qqfilegrabber.core.ExtWeekdayCsv
 import io.github.qqfilegrabber.core.ExtYearCsv
 import io.github.qqfilegrabber.core.FolderStatsCsv
@@ -57,6 +59,7 @@ import io.github.qqfilegrabber.core.QuarterStatsCsv
 import io.github.qqfilegrabber.core.ScanConfig
 import io.github.qqfilegrabber.core.ScanDelta
 import io.github.qqfilegrabber.core.ScanStats
+import io.github.qqfilegrabber.core.SizeQuarterCsv
 import io.github.qqfilegrabber.core.SizeStatsCsv
 import io.github.qqfilegrabber.core.SizeWeekdayCsv
 import io.github.qqfilegrabber.core.SortMode
@@ -1472,6 +1475,61 @@ object GrabController {
             val rows = SizeWeekdayCsv.rows(list)
             val path = sink.writeText("大小档星期交叉统计_$ts.csv", SizeWeekdayCsv.build(list))
             if (path != null) GrabLog.i("大小档×星期交叉统计已导出：$path（${rows.size} 行 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按文件类型 × 季度交叉统计 CSV（v1.7.33）：每个大类按上传季度（Q1~Q4 或未知时间）的文件数、总大小、
+     * 类型内占比写到 保存根目录/类型季度交叉统计_时间.csv；没有命中或写盘失败返回 null。
+     */
+    fun exportCategoryQuarterCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = CategoryQuarterCsv.rows(list)
+            val path = sink.writeText("类型季度交叉统计_$ts.csv", CategoryQuarterCsv.build(list))
+            if (path != null) GrabLog.i("类型×季度交叉统计已导出：$path（${rows.size} 行 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按扩展名 × 季度交叉统计 CSV（v1.7.33）：每种扩展名各上传季度（Q1~Q4 或未知时间）的文件数、总大小、
+     * 扩展名内占比写到 保存根目录/扩展名季度交叉统计_时间.csv；NFKC 跟随上次扫描，没有命中或写盘失败返回 null。
+     */
+    fun exportExtQuarterCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val nfkc = lastConfig?.nfkc == true
+            val rows = ExtQuarterCsv.rows(list, nfkc)
+            val path = sink.writeText("扩展名季度交叉统计_$ts.csv", ExtQuarterCsv.build(list, nfkc))
+            if (path != null) GrabLog.i("扩展名×季度交叉统计已导出：$path（${rows.size} 行 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按大小档 × 季度交叉统计 CSV（v1.7.33）：四个大小档按上传季度（Q1~Q4 或未知时间）的文件数、总大小、
+     * 大小档内占比写到 保存根目录/大小档季度交叉统计_时间.csv；没有命中或写盘失败返回 null。
+     */
+    fun exportSizeQuarterCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = SizeQuarterCsv.rows(list)
+            val path = sink.writeText("大小档季度交叉统计_$ts.csv", SizeQuarterCsv.build(list))
+            if (path != null) GrabLog.i("大小档×季度交叉统计已导出：$path（${rows.size} 行 / ${list.size} 个文件）")
             path
         }.getOrNull()
     }

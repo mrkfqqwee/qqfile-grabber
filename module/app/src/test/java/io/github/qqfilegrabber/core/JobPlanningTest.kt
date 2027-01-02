@@ -339,7 +339,7 @@ class JobPlanningTest {
         assertEquals(SortMode.TIME_ASC, SortMode.fromKey("time_asc"))
         assertEquals("按下载次数", SortMode.labelOf("downloads_desc"))
         assertEquals("旧到新", SortMode.labelOf("time_asc"))
-        assertEquals(29, SortMode.KEYS.size)
+        assertEquals(30, SortMode.KEYS.size)
         // v1.3.5：key 前后带空格也能认
         assertEquals(SortMode.TIME_ASC, SortMode.fromKey(" time_asc "))
     }
@@ -538,7 +538,7 @@ class JobPlanningTest {
         assertEquals("自然倒序", SortMode.labelOf("name_natural_desc"))
         assertTrue(SortMode.KEYS.contains("downloads_asc"))
         assertTrue(SortMode.KEYS.contains("name_natural_desc"))
-        assertEquals(29, SortMode.KEYS.size)
+        assertEquals(30, SortMode.KEYS.size)
     }
 
     // ---------- v1.4.9 bug 修复 ----------
@@ -734,7 +734,7 @@ class JobPlanningTest {
         assertEquals(SortMode.EXT_TIME_DESC, SortMode.fromKey(" ext_time_desc "))
         assertEquals("按扩展名→新到旧", SortMode.labelOf("ext_time_desc"))
         assertTrue(SortMode.KEYS.contains("ext_time_desc"))
-        assertEquals(29, SortMode.KEYS.size)
+        assertEquals(30, SortMode.KEYS.size)
         // 不改原列表；空列表安全
         assertEquals("zip_old", list.first().fileId)
         assertTrue(JobPlanner.sort(emptyList(), "ext_time_desc").isEmpty())
@@ -771,7 +771,7 @@ class JobPlanningTest {
         assertEquals(SortMode.EXT_TIME_ASC, SortMode.fromKey(" ext_time_asc "))
         assertEquals("按扩展名→旧到新", SortMode.labelOf("ext_time_asc"))
         assertTrue(SortMode.KEYS.contains("ext_time_asc"))
-        assertEquals(29, SortMode.KEYS.size)
+        assertEquals(30, SortMode.KEYS.size)
         // 不改原列表；空列表安全
         assertEquals("zip_old", list.first().fileId)
         assertTrue(JobPlanner.sort(emptyList(), "ext_time_asc").isEmpty())
@@ -902,7 +902,7 @@ class JobPlanningTest {
         assertEquals("按大小→旧到新", SortMode.labelOf("size_time_asc"))
         assertEquals(SortMode.SIZE_TIME_ASC, SortMode.fromKey("size_time_asc"))
         assertTrue(SortMode.KEYS.contains("size_time_asc"))
-        assertEquals(29, SortMode.KEYS.size)
+        assertEquals(30, SortMode.KEYS.size)
     }
 
 
@@ -934,7 +934,7 @@ class JobPlanningTest {
         assertEquals("按上传者→旧到新", SortMode.labelOf("uploader_time_asc"))
         assertEquals(SortMode.UPLOADER_TIME_ASC, SortMode.fromKey("uploader_time_asc"))
         assertTrue(SortMode.KEYS.contains("uploader_time_asc"))
-        assertEquals(29, SortMode.KEYS.size)
+        assertEquals(30, SortMode.KEYS.size)
     }
 
     @Test
@@ -965,7 +965,7 @@ class JobPlanningTest {
         assertEquals("按类型→旧到新", SortMode.labelOf("type_time_asc"))
         assertEquals(SortMode.TYPE_TIME_ASC, SortMode.fromKey("type_time_asc"))
         assertTrue(SortMode.KEYS.contains("type_time_asc"))
-        assertEquals(29, SortMode.KEYS.size)
+        assertEquals(30, SortMode.KEYS.size)
     }
 
     @Test
@@ -997,7 +997,35 @@ class JobPlanningTest {
         assertEquals("按星期→旧到新", SortMode.labelOf("weekday_time_asc"))
         assertEquals(SortMode.WEEKDAY_TIME_ASC, SortMode.fromKey("weekday_time_asc"))
         assertTrue(SortMode.KEYS.contains("weekday_time_asc"))
-        assertEquals(29, SortMode.KEYS.size)
+        assertEquals(30, SortMode.KEYS.size)
+    }
+
+    @Test
+    fun v1733_weekdayTypeAsc_weekdayOrderThenCategoryOrder() {
+        fun me(id: String, name: String, t: Long, size: Long = 10) = MatchEntry(
+            fileId = id, name = name, folderPath = "", category = FileClassifier.categoryOf(name),
+            size = size, busId = 102, uploadTimeSec = t,
+        )
+        val mon = java.time.LocalDateTime.of(2027, 1, 4, 8, 0)
+            .toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        val list = listOf(
+            me("sun_doc", "a.pdf", mon + 6 * 86400),
+            me("unk_img", "b.jpg", 0L),
+            me("mon_img", "c.jpg", mon + 100),
+            me("mon_doc_b", "B.PDF", mon + 200),
+            me("mon_doc_a", "a.pdf", mon + 200),
+            me("tue_vid", "d.mp4", mon + 86400),
+        )
+        // 周一→周日（未知时间最后）；同星期内按类型枚举顺序（文档→图片→视频）；同类型按文件名忽略大小写、大小
+        val expected = listOf(
+            "mon_doc_a", "mon_doc_b", "mon_img", "tue_vid", "sun_doc", "unk_img",
+        )
+        assertEquals(expected, JobPlanner.sort(list, SortMode.WEEKDAY_TYPE_ASC.key).map { it.fileId })
+        assertEquals(expected, JobPlanner.sort(list, " weekday_type_asc ").map { it.fileId })
+        assertEquals("按星期→类型", SortMode.labelOf("weekday_type_asc"))
+        assertEquals(SortMode.WEEKDAY_TYPE_ASC, SortMode.fromKey("weekday_type_asc"))
+        assertTrue(SortMode.KEYS.contains("weekday_type_asc"))
+        assertEquals(30, SortMode.KEYS.size)
     }
 
 

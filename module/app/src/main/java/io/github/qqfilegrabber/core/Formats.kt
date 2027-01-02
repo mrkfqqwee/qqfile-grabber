@@ -212,6 +212,9 @@ object Formats {
             // v1.7.31：按上传者 + 星期两级目录（<上传者|未知上传者>/<周一~周日|未知时间>）
             DirLayout.UPLOADER_WEEKDAY ->
                 "$group/${pathSegment(uploader.ifBlank { "未知上传者" }, "未知上传者")}/${weekdayOf(uploadTimeSec)}"
+            // v1.7.33：按大小档 + 星期两级目录（<大小档>/<周一~周日|未知时间>；负数按 0 算）
+            DirLayout.SIZE_WEEKDAY ->
+                "$group/${sizeBucket(sizeBytes)}/${weekdayOf(uploadTimeSec)}"
             DirLayout.FLAT -> group
             DirLayout.TEMPLATE -> relativeDirTemplate(
                 groupName, groupCode, category, uploader, uploadTimeSec, effName, sizeBytes, dirTemplate,

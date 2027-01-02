@@ -49,8 +49,12 @@ import java.util.Locale
  *   v1.7.31：`coloncount:>=1` / `冒号个数:` / `冒号数:` 按文件名冒号个数（`:` 与全角 `：`）；
  *   `semicoloncount:1` / `分号个数:` / `分号数:` 按文件名分号个数（`;` 与全角 `；`）；
  *   `commacount:1` / `逗号个数:` / `逗号数:` 按文件名逗号个数（`,` 与全角 `，`）；
- *   `symbolcount:>=1` / `符号个数:` / `特殊符号个数:` 按文件名 Unicode 符号字符个数（数学符号 +、货币符号 $/￥、修饰符号、其他符号 ★/😀 等；标点、字母、数字不算）；
+ *   `symbolcount:>=1` / `符号个数:` / `特殊符号个数:` / `特殊符号数量:` 按文件名 Unicode 符号字符个数（数学符号 +、货币符号 $/￥、修饰符号、其他符号 ★/😀 等；标点、字母、数字不算）；
  *   四个字段都支持比较符、区间和 `-` 排除（按文件名去首尾空白后、逐码点统计，含扩展名；数字字段不按 `|` 拆）；
+ *   v1.7.32 修复：数字字段的千分位逗号只接受标准分组（如 `1,234`、`12,345,678`），`1,2` / `1,5` 这类非法写法整体按忽略处理，不再删掉逗号拼成 12 / 15。
+ *   v1.7.33：`anylettercount:` / `任意字母个数:` 按 Unicode 字母个数（Character.isLetter，含中文/扩展区字母）；
+ *   `alnumcount:` / `字母数字个数:` 按 Unicode 字母或数字个数；`markcount:` / `组合记号个数:` 按 Unicode 组合记号（Mn/Mc/Me，如重音、变音符、emoji 组合记号）；
+ *   `controlcount:` / `控制字符个数:` 按 Unicode 控制/格式字符（Cc/Cf，如零宽连接符、BOM、换行）；均支持比较符、区间、`-` 排除。
  *   `time:7d` / `日期:` / `时间:` / `上传时间:` 按上传时间筛：`7d` / `24h` = 最近 N 天/小时，`unknown` = 时间未知，
  *     `>2026-01-01` / `>=` / `<` / `<=` / `=2026-01-01`（整天）或区间 `2026-01-01..2026-12-31`（含起止当天）；
  *   `re:^第\\d+课` / `正则:` 文件名正则（忽略大小写；语法不对按忽略这个词处理，不会把列表清空）。
@@ -70,6 +74,7 @@ object PreviewFilter {
         PUNCT_COUNT, FULLWIDTH_COUNT, UPPER_COUNT, LOWER_COUNT,
         UNDERSCORE_COUNT, HYPHEN_COUNT, QUESTION_COUNT, BRACKET_COUNT,
         COLON_COUNT, SEMICOLON_COUNT, COMMA_COUNT, SYMBOL_COUNT,
+        ANY_LETTER_COUNT, ALNUM_COUNT, MARK_COUNT, CONTROL_COUNT,
     }
 
     private data class NumCmp(
@@ -156,7 +161,7 @@ object PreviewFilter {
         raw.split('|', '｜').map { typeKeyOf(it) }.filterNotNull().distinct()
 
     private fun parseSizeBytes(raw: String): Long? {
-        val s = raw.trim().lowercase(Locale.ROOT).replace(" ", "").replace(",", "").replace("，", "")
+        val s = normalizedSizeText(raw)
         val m = Regex("^(\\d+(?:\\.\\d+)?)(b|byte|bytes|字节|k|kb|kib|千字节|m|mb|mib|兆|g|gb|gib|吉|t|tb|tib|太)?$")
             .matchEntire(s) ?: return null
         val num = m.groupValues[1].toDoubleOrNull() ?: return null
@@ -174,8 +179,33 @@ object PreviewFilter {
         return v.toLong()
     }
 
+    /**
+     * v1.7.32 修复：数字里的逗号只按标准千分位（`1,234` / `12,345,678` / `1,000.5`）接受；
+     * `1,2` / `12,34` / 全半角混用等非法写法返回 null，让整个条件按非法忽略，
+     * 不再把 `coloncount:1,2` / `commacount:1,2` / `size:1,5mb` 静默拼成 12 / 15MB。
+     */
+    private fun normalizeThousandsNumber(raw: String): String? {
+        val s = raw.trim()
+        if (s.isEmpty()) return null
+        if (!s.contains(',') && !s.contains('，')) return s
+        if (s.contains(',') && s.contains('，')) return null
+        val sep = if (s.contains(',')) ',' else '，'
+        val dot = s.indexOf('.')
+        if (dot >= 0 && s.indexOf('.', dot + 1) >= 0) return null
+        val intPart = if (dot >= 0) s.substring(0, dot) else s
+        val fracPart = if (dot >= 0) s.substring(dot + 1) else ""
+        if (fracPart.any { it !in '0'..'9' }) return null
+        val parts = intPart.split(sep)
+        if (parts.size < 2) return null
+        val head = parts[0]
+        if (head.isEmpty() || head.length > 3 || head.any { it !in '0'..'9' }) return null
+        if (parts.drop(1).any { it.length != 3 || it.any { c -> c !in '0'..'9' } }) return null
+        val grouped = parts.joinToString("")
+        return if (dot >= 0) "$grouped.$fracPart" else grouped
+    }
+
     private fun parseDl(raw: String): Long? {
-        val s = raw.trim().replace(",", "").replace("，", "")
+        val s = normalizeThousandsNumber(raw) ?: return null
         if (s.isEmpty() || s.any { it !in '0'..'9' }) return null
         return s.toLongOrNull()
     }
@@ -186,8 +216,18 @@ object PreviewFilter {
         "^\\d+(?:\\.\\d+)?(b|byte|bytes|字节|k|kb|kib|千字节|m|mb|mib|兆|g|gb|gib|吉|t|tb|tib|太)$",
     )
 
-    private fun normalizedSizeText(raw: String): String =
-        raw.trim().lowercase(Locale.ROOT).replace(" ", "").replace(",", "").replace("，", "")
+    private fun normalizedSizeText(raw: String): String {
+        val s = raw.trim().lowercase(Locale.ROOT).replace(" ", "")
+        // 数字部分到单位前为止；非法千分位逗号原样保留，让后面的 SIZE_* 正则直接判失败
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            if (c in '0'..'9' || c == '.' || c == ',' || c == '，') i++ else break
+        }
+        if (i == 0) return s
+        val num = normalizeThousandsNumber(s.substring(0, i)) ?: return s
+        return num + s.substring(i)
+    }
 
     private fun sizeUnitOf(raw: String): String? =
         SIZE_WITH_UNIT.matchEntire(normalizedSizeText(raw))?.groupValues?.get(1)
@@ -370,7 +410,12 @@ object PreviewFilter {
             "coloncount", "colon_count", "colons", "冒号个数", "冒号数量", "冒号数", "文件名冒号数" -> Field.COLON_COUNT
             "semicoloncount", "semicolon_count", "semicolons", "分号个数", "分号数量", "分号数", "文件名分号数" -> Field.SEMICOLON_COUNT
             "commacount", "comma_count", "commas", "逗号个数", "逗号数量", "逗号数", "文件名逗号数" -> Field.COMMA_COUNT
-            "symbolcount", "symbol_count", "symbols", "符号个数", "符号数量", "符号数", "特殊符号个数", "特殊符号数", "文件名符号数" -> Field.SYMBOL_COUNT
+            "symbolcount", "symbol_count", "symbols", "符号个数", "符号数量", "符号数", "特殊符号个数", "特殊符号数量", "特殊符号数", "文件名符号数", "文件名符号数量" -> Field.SYMBOL_COUNT
+            // v1.7.33
+            "anylettercount", "any_letter_count", "alllettercount", "all_letter_count", "unicodelettercount", "unicode_letter_count", "任意字母个数", "任意字母数量", "任意字母数", "Unicode字母个数", "全字母个数", "文件名任意字母数" -> Field.ANY_LETTER_COUNT
+            "alnumcount", "alnum_count", "alnum", "letterdigitcount", "letter_digit_count", "字母数字个数", "字母数字数量", "字母数字数", "字母和数字个数", "字母或数字个数", "文件名字母数字数" -> Field.ALNUM_COUNT
+            "markcount", "mark_count", "marks", "combiningmarkcount", "combining_mark_count", "组合记号个数", "组合记号数量", "组合记号数", "组合符号个数", "变音符个数", "文件名组合记号数" -> Field.MARK_COUNT
+            "controlcount", "control_count", "controls", "formatcount", "format_count", "控制字符个数", "控制字符数量", "控制字符数", "格式字符个数", "不可见字符个数", "文件名控制字符数" -> Field.CONTROL_COUNT
             else -> Field.ANY
         }
         if (field == Field.ANY) {
@@ -405,7 +450,8 @@ object PreviewFilter {
             Field.DIGIT_COUNT, Field.LETTER_COUNT, Field.CJK_COUNT, Field.SPACE_COUNT,
             Field.PUNCT_COUNT, Field.FULLWIDTH_COUNT, Field.UPPER_COUNT, Field.LOWER_COUNT,
             Field.UNDERSCORE_COUNT, Field.HYPHEN_COUNT, Field.QUESTION_COUNT, Field.BRACKET_COUNT,
-            Field.COLON_COUNT, Field.SEMICOLON_COUNT, Field.COMMA_COUNT, Field.SYMBOL_COUNT ->
+            Field.COLON_COUNT, Field.SEMICOLON_COUNT, Field.COMMA_COUNT, Field.SYMBOL_COUNT,
+            Field.ANY_LETTER_COUNT, Field.ALNUM_COUNT, Field.MARK_COUNT, Field.CONTROL_COUNT ->
                 parseNumCmp(value, isSize = false)?.let { Term(Rule.Number(field, it)) }
             Field.HOUR, Field.YEAR, Field.MONTH, Field.DAY, Field.QUARTER ->
                 parseBoundedNumCmp(value, field)?.let { Term(Rule.Number(field, it)) }
@@ -499,6 +545,18 @@ object PreviewFilter {
                 Field.SEMICOLON_COUNT -> countCodePoints(m.name.trim()) { it == 0x3B || it == 0xFF1B }
                 Field.COMMA_COUNT -> countCodePoints(m.name.trim()) { it == 0x2C || it == 0xFF0C }
                 Field.SYMBOL_COUNT -> countCodePoints(m.name.trim()) { isSymbolCodePoint(it) }
+                Field.ANY_LETTER_COUNT -> countCodePoints(m.name.trim()) { Character.isLetter(it) }
+                Field.ALNUM_COUNT -> countCodePoints(m.name.trim()) { Character.isLetterOrDigit(it) }
+                Field.MARK_COUNT -> countCodePoints(m.name.trim()) {
+                    val t = Character.getType(it)
+                    t == Character.NON_SPACING_MARK.toInt() ||
+                        t == Character.COMBINING_SPACING_MARK.toInt() ||
+                        t == Character.ENCLOSING_MARK.toInt()
+                }
+                Field.CONTROL_COUNT -> countCodePoints(m.name.trim()) {
+                    val t = Character.getType(it)
+                    t == Character.CONTROL.toInt() || t == Character.FORMAT.toInt()
+                }
                 Field.HOUR -> if (m.uploadTimeSec > 0L) ScanConfig.beijingHour(m.uploadTimeSec).toLong() else null
                 Field.YEAR -> if (m.uploadTimeSec > 0L) ScanConfig.beijingYear(m.uploadTimeSec).toLong() else null
                 Field.MONTH -> if (m.uploadTimeSec > 0L) ScanConfig.beijingMonth(m.uploadTimeSec).toLong() else null

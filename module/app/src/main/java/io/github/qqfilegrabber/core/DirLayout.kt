@@ -69,7 +69,9 @@ enum class DirLayout(val key: String, val label: String) {
     // ---- v1.7.29 新增 ----
     WEEKDAY_TYPE("weekday_type", "按上传星期+类型"),
     // ---- v1.7.31 新增 ----
-    UPLOADER_WEEKDAY("uploader_weekday", "按上传者+星期");
+    UPLOADER_WEEKDAY("uploader_weekday", "按上传者+星期"),
+    // ---- v1.7.33 新增 ----
+    SIZE_WEEKDAY("size_weekday", "按大小档+星期");
 
     companion object {
         val KEYS: List<String> = values().map { it.key }
