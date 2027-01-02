@@ -1,0 +1,48 @@
+name: sync-v1.4.6
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync146.yml'
+permissions:
+  contents: write
+concurrency:
+  group: sync-v146
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Fetch verify and commit v1.4.6 artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/qfg146
+          curl -fsSL --retry 3 --retry-delay 2 --max-time 300 -o /tmp/qfg146/app.apk 'https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/00b322c273bc4b6ba051b442125807d5.apk?lk3s=8e244e95&rcl=021798849800657fdbddc0100290109ff2000000000008c4aee12&rrcfp=cb23d0ed&x-expires=1799455545&x-signature=ATV0aSVoLyGZFZFQrwwc6XKhWaE%3D'
+          curl -fsSL --retry 3 --retry-delay 2 --max-time 300 -o /tmp/qfg146/src.zip 'https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/6427d70f11ce49f8acbfa7295ff5bfb1.zip?lk3s=8e244e95&rcl=021798849800657fdbddc0100290109ff2000000000008c4aee12&rrcfp=cb23d0ed&x-expires=1799455545&x-signature=dCCF0DtP1vZOmINGEPm0AW6qliI%3D'
+          curl -fsSL --retry 3 --retry-delay 2 --max-time 300 -o /tmp/qfg146/guide.md 'https://p26-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/9f16ed9f851e4aa59e8d947d175b82ad.md?lk3s=8e244e95&rcl=021798849800657fdbddc0100290109ff2000000000008c4aee12&rrcfp=cb23d0ed&x-expires=1799455545&x-signature=n6Wj4gwG2Nz3QmlTv%2FzWjWfXhXE%3D'
+          curl -fsSL --retry 3 --retry-delay 2 --max-time 300 -o /tmp/qfg146/verify.md 'https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/e45f9f2efaf4484f95f3ce9770bf5f86.md?lk3s=8e244e95&rcl=021798849800657fdbddc0100290109ff2000000000008c4aee12&rrcfp=cb23d0ed&x-expires=1799455545&x-signature=qEjuBByRDoeS3tpR2SkDd%2FlYyqQ%3D'
+          curl -fsSL --retry 3 --retry-delay 2 --max-time 300 -o /tmp/qfg146/README.md 'https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/5cdbaf5b37404e79af3e51c2df4cc230.md?lk3s=8e244e95&rcl=021798849800657fdbddc0100290109ff2000000000008c4aee12&rrcfp=cb23d0ed&x-expires=1799455576&x-signature=eMR%2BVtGO%2Br7CTZjCtbEirGmHwZQ%3D'
+          test "$(sha256sum /tmp/qfg146/app.apk | cut -d' ' -f1)" = "44d9863b2a96afc1cc9f407517fef59047bb359a2bacc8db2d2c00d3afdf9f24"
+          test "$(sha256sum /tmp/qfg146/src.zip | cut -d' ' -f1)" = "48eeb6345b7efd30a80a174c29f71c1a01391c4b31796d5abc4d6ba32cb82a1f"
+          test "$(sha256sum /tmp/qfg146/guide.md | cut -d' ' -f1)" = "56906cafd03d7046f1d886c7666e8f7a748c22d29ed17ff92d555762330340f9"
+          test "$(sha256sum /tmp/qfg146/verify.md | cut -d' ' -f1)" = "cd02210ef6c0729d258340f76dc06480363cb1d6d26b22fde61b77301db6f069"
+          test "$(sha256sum /tmp/qfg146/README.md | cut -d' ' -f1)" = "e40ff35d2391f6eafb26b4218ad328503fdb0414e00cae30d0ea9cb5608c9ad8"
+          cp /tmp/qfg146/app.apk QQ群文件抓取器-v1.4.6.apk
+          cp /tmp/qfg146/src.zip QQ群文件抓取器-v1.4.6-source.zip
+          cp /tmp/qfg146/guide.md 使用说明.md
+          cp /tmp/qfg146/verify.md 验证记录.md
+          cp /tmp/qfg146/README.md README.md
+          rm -rf module
+          unzip -q /tmp/qfg146/src.zip -d /tmp/qfg146/src
+          cp -a "/tmp/qfg146/src/QQ群文件抓取器-v1.4.6/module" module
+          rm -f module/local.properties module/keystore.properties
+          rm -rf module/keystore
+          rm -f .github/workflows/sync146.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "release: v1.4.6 artifacts + module source"
+          git push origin main
