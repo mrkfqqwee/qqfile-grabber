@@ -439,10 +439,16 @@ object Formats {
         return if (!hasExtToken && ext.isNotEmpty() && !alreadyHasExt) "$resolved.$ext" else resolved
     }
 
-    /** v1.7.3：上传时间 → 4 位年份（yyyy）；缺失/失败返回「未知时间」。 */
+    /** v1.7.38：从 dateOf 文本里按完整年份拆出 年 / 月 / 日；日期未知或格式异常返回 null。 */
+    private val DATE_PREFIX = Regex("^(\\d+)-(\\d{2})-(\\d{2})")
+    private fun datePartsOf(uploadTimeSec: Long): List<String>? {
+        val m = DATE_PREFIX.find(dateOf(uploadTimeSec)) ?: return null
+        return listOf(m.groupValues[1], m.groupValues[2], m.groupValues[3])
+    }
+
+    /** v1.7.3：上传时间 → 年份（正常 4 位 yyyy；v1.7.38：年份超过 4 位时保留完整年份，不再截成前 4 位）；缺失/失败返回「未知时间」。 */
     fun yearOf(uploadTimeSec: Long): String {
-        val d = dateOf(uploadTimeSec)
-        return if (d == "未知时间") d else d.take(4)
+        return datePartsOf(uploadTimeSec)?.get(0) ?: "未知时间"
     }
 
     /**
@@ -466,17 +472,14 @@ object Formats {
         return if (y > 0 && m in 1..12) String.format(Locale.US, "%04d-%02d", y, m) else "未知时间"
     }
 
-    /** v1.7.3：上传时间 → 两位月份（01~12）；缺失/失败返回「未知时间」。 */
+    /** v1.7.3：上传时间 → 两位月份（01~12）；v1.7.38：按完整年份后解析，不再固定截下标 5..7；缺失/失败返回「未知时间」。 */
     fun monthNumOf(uploadTimeSec: Long): String {
-        val d = dateOf(uploadTimeSec)
-        return if (d == "未知时间") d else d.substring(5, 7)
+        return datePartsOf(uploadTimeSec)?.get(1) ?: "未知时间"
     }
 
-    /** v1.7.5：上传时间 → 季度 Q1~Q4（按本地时区上传月份，和 {月} 同一口径）；缺失/失败返回「未知时间」。 */
+    /** v1.7.5：上传时间 → 季度 Q1~Q4（按本地时区上传月份，和 {月} 同一口径）；v1.7.38：按完整年份后的月份解析；缺失/失败返回「未知时间」。 */
     fun quarterOf(uploadTimeSec: Long): String {
-        val m = monthOf(uploadTimeSec)
-        if (m == "未知时间" || m.length < 7) return "未知时间"
-        val month = m.substring(5, 7).toIntOrNull() ?: return "未知时间"
+        val month = datePartsOf(uploadTimeSec)?.get(1)?.toIntOrNull() ?: return "未知时间"
         if (month !in 1..12) return "未知时间"
         return "Q${(month - 1) / 3 + 1}"
     }
@@ -492,10 +495,9 @@ object Formats {
         return if (q in 1..4) "Q$q" else "未知时间"
     }
 
-    /** v1.7.3：上传时间 → 两位日期（01~31）；缺失/失败返回「未知时间」。 */
+    /** v1.7.3：上传时间 → 两位日期（01~31）；v1.7.38：按完整年份后解析，不再固定截下标 8..10；缺失/失败返回「未知时间」。 */
     fun dayOf(uploadTimeSec: Long): String {
-        val d = dateOf(uploadTimeSec)
-        return if (d == "未知时间") d else d.substring(8, 10)
+        return datePartsOf(uploadTimeSec)?.get(2) ?: "未知时间"
     }
 
     /** v1.7.3：上传时间 → 两位小时（00~23，按北京时间 UTC+8）；缺失/失败返回「未知时间」。 */
@@ -546,10 +548,10 @@ object Formats {
         }.getOrDefault("未知时间")
     }
 
-    /** v1.7.8：上传时间（秒）→ 月日 MM-dd（两位补零，如 01-07）；缺失/失败返回「未知时间」。 */
+    /** v1.7.8：上传时间（秒）→ 月日 MM-dd（两位补零，如 01-07）；v1.7.38：按完整年份后解析，不再固定截下标 5..10；缺失/失败返回「未知时间」。 */
     fun monthDayOf(uploadTimeSec: Long): String {
-        val d = dateOf(uploadTimeSec)
-        return if (d == "未知时间" || d.length < 10) "未知时间" else d.substring(5, 10)
+        val p = datePartsOf(uploadTimeSec) ?: return "未知时间"
+        return p[1] + "-" + p[2]
     }
 
     /** v1.7.10：上传时间（秒）→ 时分 HH-mm（按北京时间 UTC+8，两位补零，如 09-05）；缺失/失败返回「未知时间」。 */

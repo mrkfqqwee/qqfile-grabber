@@ -79,4 +79,25 @@ class ExtremeTimestampTest {
         assertEquals("未知时间", DoneCsv.rows(listOf(item)) { true }.single().uploadTime)
         assertEquals("未知时间", UndoneCsv.rows(listOf(item)) { false }.single().uploadTime)
     }
+
+    @Test
+    fun largeValidTimestamp_datePartsUseFullYear() {
+        // v1.7.38：超大但仍在可表示范围内的合法时间戳（12345-06-15 12:00 UTC），年份有 5 位，
+        // 原来 yearOf take(4) / monthNumOf substring(5,7) / dayOf substring(8,10) / monthDayOf substring(5,10) 会错位。
+        val t = 327417681600L
+        assertTrue(Formats.dateOf(t).startsWith("12345-06-"))
+        assertEquals("12345", Formats.yearOf(t))
+        assertEquals("06", Formats.monthNumOf(t))
+        assertEquals("Q2", Formats.quarterOf(t))
+        val d = Formats.dateOf(t)
+        val day = d.substringAfter("12345-06-").take(2)
+        assertTrue(day == "14" || day == "15" || day == "16")
+        assertEquals(day, Formats.dayOf(t))
+        assertEquals("06-$day", Formats.monthDayOf(t))
+        // 模板占位符也同步修复（走 yearOf/monthNumOf/dayOf/monthDayOf/quarterOf）
+        assertEquals(
+            "12345-06-$day" + "_06-$day" + "_Q2_a.pdf",
+            Formats.fileNameFromTemplate("{年}-{月}-{日}_{月日}_{季度}_{原名}", "a.pdf", uploadTimeSec = t),
+        )
+    }
 }
