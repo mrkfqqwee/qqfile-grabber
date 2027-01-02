@@ -13,20 +13,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Download and sync v1.4.4 files
+      - name: Prepare dir
+        run: mkdir -p /tmp/qfg_sync144
+      - name: Download APK
+        run: curl -4 -sS -L -f --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 300 -A "Mozilla/5.0" -o /tmp/qfg_sync144/QQ群文件抓取器-v1.4.4.apk "https://p26-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/8849003305ba41a1a1f73f3303a645d9.apk?lk3s=8e244e95&rcl=021798847031816fdbddc01000c040eff2c00000000008d2eb037&rrcfp=cb23d0ed&x-expires=1799452370&x-signature=r7IH%2FvADK4C6uXKmNl0qPnBf9SU%3D"
+      - name: Download ZIP
+        run: curl -4 -sS -L -f --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 300 -A "Mozilla/5.0" -o /tmp/qfg_sync144/QQ群文件抓取器-v1.4.4-source.zip "https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/54ad402095104cdfb42664e16d219004.zip?lk3s=8e244e95&rcl=021798847031816fdbddc01000c040eff2c00000000008d2eb037&rrcfp=cb23d0ed&x-expires=1799452370&x-signature=wy00rcIqlY%2BGXXj0014k6xP7poA%3D"
+      - name: Download manual
+        run: curl -4 -sS -L -f --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 300 -A "Mozilla/5.0" -o /tmp/qfg_sync144/使用说明.md "https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/cd60e5d793654b29be2c5d5b053fd181.md?lk3s=8e244e95&rcl=021798847031816fdbddc01000c040eff2c00000000008d2eb037&rrcfp=cb23d0ed&x-expires=1799452370&x-signature=HgwBOoPWYfMin6ItITxRbY8sJqQ%3D"
+      - name: Download record
+        run: curl -4 -sS -L -f --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 300 -A "Mozilla/5.0" -o /tmp/qfg_sync144/验证记录.md "https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/6b05a1bf7f704e879f89a801b2b65614.md?lk3s=8e244e95&rcl=021798847031816fdbddc01000c040eff2c00000000008d2eb037&rrcfp=cb23d0ed&x-expires=1799452370&x-signature=XCMDqPhrcOW42ldvRtGCIKQv0nA%3D"
+      - name: Download readme
+        run: curl -4 -sS -L -f --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 300 -A "Mozilla/5.0" -o /tmp/qfg_sync144/README.md "https://p26-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/b2161877131d4806b0130019c0b2995e.md?lk3s=8e244e95&rcl=021798847031816fdbddc01000c040eff2c00000000008d2eb037&rrcfp=cb23d0ed&x-expires=1799452414&x-signature=IhaHYSOo1gbkk5M1izhQ%2FkOVFEg%3D"
+      - name: Verify sha256
         run: |
           set -euo pipefail
-          mkdir -p /tmp/qfg_sync144
-          curl -4 -sS -L -f --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 300 -A "Mozilla/5.0" -o /tmp/qfg_sync144/QQ群文件抓取器-v1.4.4.apk "https://p26-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/8849003305ba41a1a1f73f3303a645d9.apk?lk3s=8e244e95&rcl=021798847031816fdbddc01000c040eff2c00000000008d2eb037&rrcfp=cb23d0ed&x-expires=1799452370&x-signature=r7IH%2FvADK4C6uXKmNl0qPnBf9SU%3D"
-          curl -4 -sS -L -f --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 300 -A "Mozilla/5.0" -o /tmp/qfg_sync144/QQ群文件抓取器-v1.4.4-source.zip "https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/54ad402095104cdfb42664e16d219004.zip?lk3s=8e244e95&rcl=021798847031816fdbddc01000c040eff2c00000000008d2eb037&rrcfp=cb23d0ed&x-expires=1799452370&x-signature=wy00rcIqlY%2BGXXj0014k6xP7poA%3D"
-          curl -4 -sS -L -f --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 300 -A "Mozilla/5.0" -o /tmp/qfg_sync144/使用说明.md "https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/cd60e5d793654b29be2c5d5b053fd181.md?lk3s=8e244e95&rcl=021798847031816fdbddc01000c040eff2c00000000008d2eb037&rrcfp=cb23d0ed&x-expires=1799452370&x-signature=HgwBOoPWYfMin6ItITxRbY8sJqQ%3D"
-          curl -4 -sS -L -f --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 300 -A "Mozilla/5.0" -o /tmp/qfg_sync144/验证记录.md "https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/6b05a1bf7f704e879f89a801b2b65614.md?lk3s=8e244e95&rcl=021798847031816fdbddc01000c040eff2c00000000008d2eb037&rrcfp=cb23d0ed&x-expires=1799452370&x-signature=XCMDqPhrcOW42ldvRtGCIKQv0nA%3D"
-          curl -4 -sS -L -f --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 300 -A "Mozilla/5.0" -o /tmp/qfg_sync144/README.md "https://p26-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/b2161877131d4806b0130019c0b2995e.md?lk3s=8e244e95&rcl=021798847031816fdbddc01000c040eff2c00000000008d2eb037&rrcfp=cb23d0ed&x-expires=1799452414&x-signature=IhaHYSOo1gbkk5M1izhQ%2FkOVFEg%3D"
           echo "d1dce9f73525c64fd446d3e2058e91fbafc2d9aede5d6139ec196019f20677  /tmp/qfg_sync144/QQ群文件抓取器-v1.4.4.apk" | sha256sum -c -
           echo "0621fd04c1682aec13feddc6c2727722177b1051bde079033a443504e0175be8  /tmp/qfg_sync144/QQ群文件抓取器-v1.4.4-source.zip" | sha256sum -c -
           echo "fdf00a128ede3866bc7cbdeed727bdc0a30690ace3d2f3073d4273fdcb8b6cfa  /tmp/qfg_sync144/使用说明.md" | sha256sum -c -
           echo "5f3fe907ae2d4f04cf3d7e9e3e99cc167238d72a81dc6aa3dc1dc4f54321b9b1  /tmp/qfg_sync144/验证记录.md" | sha256sum -c -
           echo "cb3811cbb37fd238dcf09ff58732f8d931b8a45bfac3208d4279e8ec6f7a0055  /tmp/qfg_sync144/README.md" | sha256sum -c -
+      - name: Apply and push
+        run: |
+          set -euo pipefail
           cp /tmp/qfg_sync144/QQ群文件抓取器-v1.4.4.apk .
           cp /tmp/qfg_sync144/QQ群文件抓取器-v1.4.4-source.zip .
           cp /tmp/qfg_sync144/使用说明.md 使用说明.md
