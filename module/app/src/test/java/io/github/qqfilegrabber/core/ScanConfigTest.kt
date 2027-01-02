@@ -2156,6 +2156,67 @@ class ScanConfigTest {
     }
 
     @Test
+    fun v1724_nameBaseAllCjk_onlyExcludeEmptyAndPunct() {
+        val only = ScanConfig(types = emptySet(), nameBaseAllCjk = true)
+        assertTrue(only.matches(entry("会议纪要.pdf"), now))
+        assertTrue(only.matches(entry(" 学习 "), now)) // 无后缀、首尾空白去掉后纯中文
+        assertTrue(only.matches(entry("𠮷野家.pdf"), now)) // 扩展 B 生僻字也是中文汉字
+        assertFalse(only.matches(entry("会议纪要2.pdf"), now)) // 含数字
+        assertFalse(only.matches(entry("会议纪要（终稿）.pdf"), now)) // 含括号标点
+        assertFalse(only.matches(entry("report.pdf"), now))
+        assertFalse(only.matches(entry(".pdf"), now)) // 空主体不算命中
+        // 全角点/全角字母：NFKC 开启时归一去掉扩展名后是纯中文；关闭时整段含全角字母不算
+        assertTrue(ScanConfig(types = emptySet(), nameBaseAllCjk = true, nfkc = true).matches(entry("会议纪要．ＰＤＦ"), now))
+        assertFalse(ScanConfig(types = emptySet(), nameBaseAllCjk = true).matches(entry("会议纪要．ＰＤＦ"), now))
+        // 结尾孤点按无后缀口径：整个名字是主体，含点不算纯中文
+        assertFalse(only.matches(entry("纪要."), now))
+        // 排除模式：纯中文的不要，其他照常保留（空主体不排除）
+        val exc = ScanConfig(types = emptySet(), excludeNameBaseAllCjk = true)
+        assertFalse(exc.matches(entry("会议纪要.pdf"), now))
+        assertTrue(exc.matches(entry("会议纪要2.pdf"), now))
+        assertTrue(exc.matches(entry("report.pdf"), now))
+        assertTrue(exc.matches(entry(".pdf"), now))
+        assertTrue(exc.matches(entry("纪要."), now))
+        // 两侧同时开：纯中文被排除、非纯中文过不了只抓 → 全部不命中
+        val both = ScanConfig(types = emptySet(), nameBaseAllCjk = true, excludeNameBaseAllCjk = true)
+        assertFalse(both.matches(entry("会议纪要.pdf"), now))
+        assertFalse(both.matches(entry("report.pdf"), now))
+        assertFalse(ScanConfig().nameBaseAllCjk)
+        assertFalse(ScanConfig().excludeNameBaseAllCjk)
+    }
+
+    @Test
+    fun v1724_nameBaseAllLetter_onlyExcludeEmptyAndDigit() {
+        val only = ScanConfig(types = emptySet(), nameBaseAllLetter = true)
+        assertTrue(only.matches(entry("Notes.pdf"), now))
+        assertTrue(only.matches(entry("ABC"), now)) // 无后缀
+        assertTrue(only.matches(entry("ＡＢＣ.pdf"), now)) // 全角字母也算英文字母
+        assertFalse(only.matches(entry("Notes2.pdf"), now)) // 含数字
+        assertFalse(only.matches(entry("My Notes.pdf"), now)) // 含空格
+        assertFalse(only.matches(entry("Notes_2.pdf"), now)) // 含下划线
+        assertFalse(only.matches(entry("报告.pdf"), now))
+        assertFalse(only.matches(entry(".pdf"), now)) // 空主体不算命中
+        // 全角点/全角字母：NFKC 开启时归一后是纯英文字母；关闭时整段含全角点不算
+        assertTrue(ScanConfig(types = emptySet(), nameBaseAllLetter = true, nfkc = true).matches(entry("Notes．ＰＤＦ"), now))
+        assertFalse(ScanConfig(types = emptySet(), nameBaseAllLetter = true).matches(entry("Notes．ＰＤＦ"), now))
+        // 结尾孤点按无后缀口径：整个名字是主体，含点不算纯英文字母
+        assertFalse(only.matches(entry("Notes."), now))
+        // 排除模式：纯英文字母的不要，其他照常保留（空主体不排除）
+        val exc = ScanConfig(types = emptySet(), excludeNameBaseAllLetter = true)
+        assertFalse(exc.matches(entry("Notes.pdf"), now))
+        assertTrue(exc.matches(entry("Notes2.pdf"), now))
+        assertTrue(exc.matches(entry("报告.pdf"), now))
+        assertTrue(exc.matches(entry(".pdf"), now))
+        assertTrue(exc.matches(entry("Notes."), now))
+        // 两侧同时开：纯英文字母被排除、非纯英文字母过不了只抓 → 全部不命中
+        val both = ScanConfig(types = emptySet(), nameBaseAllLetter = true, excludeNameBaseAllLetter = true)
+        assertFalse(both.matches(entry("Notes.pdf"), now))
+        assertFalse(both.matches(entry("Notes2.pdf"), now))
+        assertFalse(ScanConfig().nameBaseAllLetter)
+        assertFalse(ScanConfig().excludeNameBaseAllLetter)
+    }
+
+    @Test
     fun v1723_beijingDayAndQuarter() {
         fun ts(y: Int, mo: Int, d: Int, h: Int = 12): Long =
             java.time.LocalDateTime.of(y, mo, d, h, 0).toEpochSecond(java.time.ZoneOffset.ofHours(8))

@@ -165,6 +165,11 @@ data class FilterDraft(
     // ---- v1.7.23 新增 ----
     val nameBaseAllDigits: Boolean = false,
     val excludeNameBaseAllDigits: Boolean = false,
+    // ---- v1.7.24 新增 ----
+    val nameBaseAllCjk: Boolean = false,
+    val excludeNameBaseAllCjk: Boolean = false,
+    val nameBaseAllLetter: Boolean = false,
+    val excludeNameBaseAllLetter: Boolean = false,
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -315,6 +320,11 @@ data class FilterDraft(
         // v1.7.23
         append("nameBaseAllDigits=").append(nameBaseAllDigits).append('\n')
         append("excludeNameBaseAllDigits=").append(excludeNameBaseAllDigits).append('\n')
+        // v1.7.24
+        append("nameBaseAllCjk=").append(nameBaseAllCjk).append('\n')
+        append("excludeNameBaseAllCjk=").append(excludeNameBaseAllCjk).append('\n')
+        append("nameBaseAllLetter=").append(nameBaseAllLetter).append('\n')
+        append("excludeNameBaseAllLetter=").append(excludeNameBaseAllLetter).append('\n')
     }
 
     companion object {
@@ -466,6 +476,10 @@ data class FilterDraft(
                     "excludeNameContainsGroupCode" -> d.copy(excludeNameContainsGroupCode = v.toBoolean())
                     "nameBaseAllDigits" -> d.copy(nameBaseAllDigits = v.toBoolean())
                     "excludeNameBaseAllDigits" -> d.copy(excludeNameBaseAllDigits = v.toBoolean())
+                    "nameBaseAllCjk" -> d.copy(nameBaseAllCjk = v.toBoolean())
+                    "excludeNameBaseAllCjk" -> d.copy(excludeNameBaseAllCjk = v.toBoolean())
+                    "nameBaseAllLetter" -> d.copy(nameBaseAllLetter = v.toBoolean())
+                    "excludeNameBaseAllLetter" -> d.copy(excludeNameBaseAllLetter = v.toBoolean())
                     else -> d
                 }
             }

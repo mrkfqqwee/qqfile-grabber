@@ -117,6 +117,10 @@ import java.util.TimeZone
  * @param excludeNameContainsGroupCode 排除文件名（含扩展名）包含所在群号的文件（v1.7.21）；群号 <= 0 时不排除
  * @param nameBaseAllDigits 只抓文件名主体（去掉扩展名、忽略首尾空白）全是数字的文件（v1.7.23）；空主体不算
  * @param excludeNameBaseAllDigits 排除文件名主体全是数字的文件（v1.7.23）；空主体不排除
+ * @param nameBaseAllCjk 只抓文件名主体（去掉扩展名、忽略首尾空白）全是中文汉字的文件（v1.7.24）；空主体/含标点字母数字不算
+ * @param excludeNameBaseAllCjk 排除文件名主体全是中文汉字的文件（v1.7.24）；空主体不排除
+ * @param nameBaseAllLetter 只抓文件名主体（去掉扩展名、忽略首尾空白）全是英文字母（A-Z/a-z，全角字母也算）的文件（v1.7.24）；空主体不算
+ * @param excludeNameBaseAllLetter 排除文件名主体全是英文字母的文件（v1.7.24）；空主体不排除
  */
 data class ScanConfig(
     val groupCode: Long = 0,
@@ -323,6 +327,15 @@ data class ScanConfig(
     val nameBaseAllDigits: Boolean = false,
     /** 排除文件名主体全是数字的文件；空主体不排除。 */
     val excludeNameBaseAllDigits: Boolean = false,
+    // ---- v1.7.24 新增 ----
+    /** 只抓文件名主体（去掉扩展名后，忽略首尾空白）全是中文汉字（CJK 统一表意文字）的文件；空主体或含标点/字母/数字不算。 */
+    val nameBaseAllCjk: Boolean = false,
+    /** 排除文件名主体全是中文汉字的文件；空主体不排除。 */
+    val excludeNameBaseAllCjk: Boolean = false,
+    /** 只抓文件名主体（去掉扩展名后，忽略首尾空白）全是英文字母（A-Z/a-z，含全角字母）的文件；空主体不算。 */
+    val nameBaseAllLetter: Boolean = false,
+    /** 排除文件名主体全是英文字母的文件；空主体不排除。 */
+    val excludeNameBaseAllLetter: Boolean = false,
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
@@ -662,15 +675,31 @@ data class ScanConfig(
             if (maxBaseNameLen > 0 && len > maxBaseNameLen) return false
         }
         // v1.7.23：文件名主体纯数字（去掉扩展名并 trim 后全部是数字；空主体不算）
-        if (nameBaseAllDigits || excludeNameBaseAllDigits) {
+        // v1.7.24：扩展为文件名主体构成筛选（纯数字 / 纯中文汉字 / 纯英文字母）；同一套主体口径
+        if (nameBaseAllDigits || excludeNameBaseAllDigits ||
+            nameBaseAllCjk || excludeNameBaseAllCjk ||
+            nameBaseAllLetter || excludeNameBaseAllLetter
+        ) {
             // v1.7.23 修复：结尾是孤零零的点（如「123.」）按 FileClassifier 口径算无后缀，整个名字都是主体，
             // 不能把末尾的点当扩展名分隔符去掉、误判成「123」纯数字
             val trimmedName = lower.trim()
             val base = if (FileClassifier.extensionOf(trimmedName).isEmpty()) trimmedName
             else baseNameWithoutExt(trimmedName).trim()
-            val allDigits = base.isNotEmpty() && base.all { it.isDigit() }
-            if (nameBaseAllDigits && !allDigits) return false
-            if (excludeNameBaseAllDigits && allDigits) return false
+            if (nameBaseAllDigits || excludeNameBaseAllDigits) {
+                val allDigits = base.isNotEmpty() && base.all { it.isDigit() }
+                if (nameBaseAllDigits && !allDigits) return false
+                if (excludeNameBaseAllDigits && allDigits) return false
+            }
+            if (nameBaseAllCjk || excludeNameBaseAllCjk) {
+                val allCjk = isAllCjk(base)
+                if (nameBaseAllCjk && !allCjk) return false
+                if (excludeNameBaseAllCjk && allCjk) return false
+            }
+            if (nameBaseAllLetter || excludeNameBaseAllLetter) {
+                val allLetter = isAllLatinLetters(base)
+                if (nameBaseAllLetter && !allLetter) return false
+                if (excludeNameBaseAllLetter && allLetter) return false
+            }
         }
 
         // 2) 类型：大类勾选 ∪ 自定义后缀 ∪ 空白后缀；三者都没填 = 不限类型（只靠名称/大小/时间过滤）
@@ -893,13 +922,40 @@ data class ScanConfig(
             var i = 0
             while (i < s.length) {
                 val cp = Character.codePointAt(s, i)
-                if (cp in 0x4E00..0x9FFF || cp in 0x3400..0x4DBF || cp in 0xF900..0xFAFF ||
-                    cp in 0x20000..0x2A6DF || cp in 0x2A700..0x2B73F || cp in 0x2B740..0x2B81F ||
-                    cp in 0x2B820..0x2CEAF || cp in 0x2CEB0..0x2EBEF || cp in 0x30000..0x3134F
-                ) return true
+                if (isCjkCodePoint(cp)) return true
                 i += Character.charCount(cp)
             }
             return false
+        }
+
+        /** v1.7.24：单个 Unicode 码点是否中文汉字（CJK 统一表意文字，含扩展 A~G 等区段；和 containsCjk 同口径）。 */
+        fun isCjkCodePoint(cp: Int): Boolean =
+            cp in 0x4E00..0x9FFF || cp in 0x3400..0x4DBF || cp in 0xF900..0xFAFF ||
+                cp in 0x20000..0x2A6DF || cp in 0x2A700..0x2B73F || cp in 0x2B740..0x2B81F ||
+                cp in 0x2B820..0x2CEAF || cp in 0x2CEB0..0x2EBEF || cp in 0x30000..0x3134F
+
+        /** v1.7.24：字符串非空且每个码点都是中文汉字（不含标点、空格、字母、数字）。 */
+        fun isAllCjk(s: String): Boolean {
+            if (s.isEmpty()) return false
+            var i = 0
+            while (i < s.length) {
+                val cp = Character.codePointAt(s, i)
+                if (!isCjkCodePoint(cp)) return false
+                i += Character.charCount(cp)
+            }
+            return true
+        }
+
+        /** v1.7.24：字符串非空且每个码点都是英文字母（A-Z/a-z 或全角 Ａ-Ｚ/ａ-ｚ；不含空格、数字、中文、标点）。 */
+        fun isAllLatinLetters(s: String): Boolean {
+            if (s.isEmpty()) return false
+            var i = 0
+            while (i < s.length) {
+                val cp = Character.codePointAt(s, i)
+                if (!(cp in 0x41..0x5A || cp in 0x61..0x7A || cp in 0xFF21..0xFF3A || cp in 0xFF41..0xFF5A)) return false
+                i += Character.charCount(cp)
+            }
+            return true
         }
 
         /**

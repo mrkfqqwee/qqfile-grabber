@@ -887,4 +887,33 @@ class FilterDraftTest {
         assertFalse(bad.nameBaseAllDigits)
         assertFalse(bad.excludeNameBaseAllDigits)
     }
+
+    @Test
+    fun v1724BaseCjkAndLetterFields_roundTrip_andOldDraftDefaults() {
+        val d = FilterDraft(
+            nameBaseAllCjk = true, excludeNameBaseAllCjk = false,
+            nameBaseAllLetter = false, excludeNameBaseAllLetter = true,
+        )
+        val back = FilterDraft.decode(d.encode())
+        assertEquals(d, back)
+        assertTrue(back.nameBaseAllCjk)
+        assertFalse(back.excludeNameBaseAllCjk)
+        assertFalse(back.nameBaseAllLetter)
+        assertTrue(back.excludeNameBaseAllLetter)
+        // 老草稿没有这些 key → 默认关闭，其余照常恢复
+        val old = FilterDraft.decode("types=doc\nkeyword=讲义\n")
+        assertFalse(old.nameBaseAllCjk)
+        assertFalse(old.excludeNameBaseAllCjk)
+        assertFalse(old.nameBaseAllLetter)
+        assertFalse(old.excludeNameBaseAllLetter)
+        assertEquals("讲义", old.keyword)
+        // 非法布尔按 false
+        val bad = FilterDraft.decode(
+            "nameBaseAllCjk=yes\nexcludeNameBaseAllCjk=1\nnameBaseAllLetter=2\nexcludeNameBaseAllLetter=true\n",
+        )
+        assertFalse(bad.nameBaseAllCjk)
+        assertFalse(bad.excludeNameBaseAllCjk)
+        assertFalse(bad.nameBaseAllLetter)
+        assertTrue(bad.excludeNameBaseAllLetter)
+    }
 }

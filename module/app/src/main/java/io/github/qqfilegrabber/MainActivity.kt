@@ -305,6 +305,11 @@ class MainActivity : Activity() {
     // ---- v1.7.23 新增控件 ----
     private lateinit var cbNameBaseAllDigits: CheckBox
     private lateinit var cbExcludeNameBaseAllDigits: CheckBox
+    // ---- v1.7.24 新增控件 ----
+    private lateinit var cbNameBaseAllCjk: CheckBox
+    private lateinit var cbExcludeNameBaseAllCjk: CheckBox
+    private lateinit var cbNameBaseAllLetter: CheckBox
+    private lateinit var cbExcludeNameBaseAllLetter: CheckBox
     private var previewLimit: Int = PreviewLimit.DEFAULT
     private val previewLimitButtons = LinkedHashMap<Int, Button>()
     private lateinit var filePrefixFavRow: LinearLayout
@@ -1047,6 +1052,52 @@ class MainActivity : Activity() {
         cbExcludeNameBaseAllDigits.setOnCheckedChangeListener { _, checked ->
             if (applyingDraft) return@setOnCheckedChangeListener
             if (checked && cbNameBaseAllDigits.isChecked) cbNameBaseAllDigits.isChecked = false
+        }
+        // v1.7.24：只抓 / 排除「文件名主体为纯中文汉字」（互斥；去掉扩展名并忽略首尾空白后每个字都是中文汉字）
+        cbNameBaseAllCjk = CheckBox(this).apply {
+            text = "只抓文件名主体为纯中文汉字的（去掉扩展名并忽略首尾空白后每个字都是中文汉字，如 会议纪要.pdf；含标点/字母/数字或空主体不算命中；和下面「排除文件名主体为纯中文汉字」互斥）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbNameBaseAllCjk)
+        cbExcludeNameBaseAllCjk = CheckBox(this).apply {
+            text = "排除文件名主体为纯中文汉字的（去掉扩展名并忽略首尾空白后每个字都是中文汉字的文件不要；空主体不排除；和上面「只抓文件名主体为纯中文汉字」互斥）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbExcludeNameBaseAllCjk)
+        cbNameBaseAllCjk.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbExcludeNameBaseAllCjk.isChecked) cbExcludeNameBaseAllCjk.isChecked = false
+        }
+        cbExcludeNameBaseAllCjk.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbNameBaseAllCjk.isChecked) cbNameBaseAllCjk.isChecked = false
+        }
+        // v1.7.24：只抓 / 排除「文件名主体为纯英文字母」（互斥；A-Z/a-z 或全角字母，不含空格/数字/标点/中文）
+        cbNameBaseAllLetter = CheckBox(this).apply {
+            text = "只抓文件名主体为纯英文字母的（去掉扩展名并忽略首尾空白后全部是 A-Z/a-z 或全角字母，如 Notes.pdf；含数字/空格/标点/中文或空主体不算命中；和下面「排除文件名主体为纯英文字母」互斥）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbNameBaseAllLetter)
+        cbExcludeNameBaseAllLetter = CheckBox(this).apply {
+            text = "排除文件名主体为纯英文字母的（去掉扩展名并忽略首尾空白后全部是 A-Z/a-z 或全角字母的文件不要；空主体不排除；和上面「只抓文件名主体为纯英文字母」互斥）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbExcludeNameBaseAllLetter)
+        cbNameBaseAllLetter.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbExcludeNameBaseAllLetter.isChecked) cbExcludeNameBaseAllLetter.isChecked = false
+        }
+        cbExcludeNameBaseAllLetter.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbNameBaseAllLetter.isChecked) cbNameBaseAllLetter.isChecked = false
         }
         // v1.4.0：常用上传者（和常用关键词一样的用法，作用于上面的上传者框）
         c3.addView(TextView(this).apply {
@@ -2227,11 +2278,17 @@ class MainActivity : Activity() {
         btnExportExtSize.setOnClickListener { exportExtSize() }
         val btnExportCategoryMonth = button(rowTools25, "导出按类型×月份交叉统计 CSV", primary = false)
         btnExportCategoryMonth.setOnClickListener { exportCategoryMonth() }
+        // v1.7.24：按类型 × 大小档交叉统计 CSV / 按扩展名 × 月份交叉统计 CSV
+        val rowTools26 = row(c4)
+        val btnExportCategorySize = button(rowTools26, "导出按类型×大小档交叉统计 CSV", primary = false)
+        btnExportCategorySize.setOnClickListener { exportCategorySize() }
+        val btnExportExtMonth = button(rowTools26, "导出按扩展名×月份交叉统计 CSV", primary = false)
+        btnExportExtMonth.setOnClickListener { exportExtMonth() }
 
         // ---- 5. 命中预览 ----
         val c5 = card(root, "5. 命中文件预览（条数可选 100/200/500/1000）")
         // v1.4.9：预览关键词筛选（文件名 / 文件夹 / 上传者 / 群名 / 群号，多词空格分隔需全部命中）
-        etPreviewQuery = edit(c5, "预览搜索：空格分隔多词全部命中，前面加 - 排除；字段前缀：name:文件名 base:基名 ext:后缀 path:文件夹 up:上传者 group:群聊 type:类型 md5:哈希 id:文件ID size:大小 dl:下载次数 len:文件名长度 depth:文件夹深度 time:时间 re:正则；v1.7.16 支持 | 或条件和 * ? 通配符（如 ext:pdf|docx name:*第?课* size:>=10mb dl:>=100 time:7d）；v1.7.18 新增 len:>=4 len:4-10 depth:0 depth:1-3；v1.7.19 新增 md5:abc123 id:文件ID base:讲义；v1.7.21 新增 hour:8-18 weekday:周一-周五/周末 year:2024-2026 month:6-8 folder:文件夹名；v1.7.23 新增 day:1-15 quarter:1-2/Q2 pathlen:>=10 groupcode:群号 dup:name/md5；空 = 全部", InputType.TYPE_CLASS_TEXT)
+        etPreviewQuery = edit(c5, "预览搜索：空格分隔多词全部命中，前面加 - 排除；字段前缀：name:文件名 base:基名 ext:后缀 path:文件夹 up:上传者 group:群聊 type:类型 md5:哈希 id:文件ID size:大小 dl:下载次数 len:文件名长度 depth:文件夹深度 time:时间 re:正则；v1.7.16 支持 | 或条件和 * ? 通配符（如 ext:pdf|docx name:*第?课* size:>=10mb dl:>=100 time:7d）；v1.7.18 新增 len:>=4 len:4-10 depth:0 depth:1-3；v1.7.19 新增 md5:abc123 id:文件ID base:讲义；v1.7.21 新增 hour:8-18 weekday:周一-周五/周末 year:2024-2026 month:6-8 folder:文件夹名；v1.7.23 新增 day:1-15 quarter:1-2/Q2 pathlen:>=10 groupcode:群号 dup:name/md5；v1.7.24 新增 baselen:>=4 extlen:3 uplen:>=2 foldernamelen:2-10；空 = 全部", InputType.TYPE_CLASS_TEXT)
         etPreviewQuery.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -2606,6 +2663,11 @@ class MainActivity : Activity() {
             // v1.7.23 新字段
             nameBaseAllDigits = cbNameBaseAllDigits.isChecked,
             excludeNameBaseAllDigits = cbExcludeNameBaseAllDigits.isChecked,
+            // v1.7.24 新字段
+            nameBaseAllCjk = cbNameBaseAllCjk.isChecked,
+            excludeNameBaseAllCjk = cbExcludeNameBaseAllCjk.isChecked,
+            nameBaseAllLetter = cbNameBaseAllLetter.isChecked,
+            excludeNameBaseAllLetter = cbExcludeNameBaseAllLetter.isChecked,
         )
     }
 
@@ -2785,6 +2847,11 @@ class MainActivity : Activity() {
         // v1.7.23 新字段
         cbNameBaseAllDigits.isChecked = d.nameBaseAllDigits
         cbExcludeNameBaseAllDigits.isChecked = d.excludeNameBaseAllDigits
+        // v1.7.24 新字段
+        cbNameBaseAllCjk.isChecked = d.nameBaseAllCjk
+        cbExcludeNameBaseAllCjk.isChecked = d.excludeNameBaseAllCjk
+        cbNameBaseAllLetter.isChecked = d.nameBaseAllLetter
+        cbExcludeNameBaseAllLetter.isChecked = d.excludeNameBaseAllLetter
         } finally {
             applyingDraft = false
         }
@@ -2805,6 +2872,9 @@ class MainActivity : Activity() {
         if (cbNameContainsGroupCode.isChecked && cbExcludeNameContainsGroupCode.isChecked) cbNameContainsGroupCode.isChecked = false
         // v1.7.23：文件名主体纯数字 只抓/排除互斥（排除优先）
         if (cbNameBaseAllDigits.isChecked && cbExcludeNameBaseAllDigits.isChecked) cbNameBaseAllDigits.isChecked = false
+        // v1.7.24：文件名主体纯中文 / 纯英文字母 各自只抓/排除互斥（排除优先）
+        if (cbNameBaseAllCjk.isChecked && cbExcludeNameBaseAllCjk.isChecked) cbNameBaseAllCjk.isChecked = false
+        if (cbNameBaseAllLetter.isChecked && cbExcludeNameBaseAllLetter.isChecked) cbNameBaseAllLetter.isChecked = false
         if (cbNameHasLetter.isChecked && cbExcludeNameLetter.isChecked) cbNameHasLetter.isChecked = false
         if (cbNameEndsWithLetter.isChecked && cbExcludeNameLetter.isChecked) cbNameEndsWithLetter.isChecked = false
         if (cbNameEndsWithLetter.isChecked && cbExcludeNameEndsWithLetter.isChecked) cbNameEndsWithLetter.isChecked = false
@@ -5066,6 +5136,8 @@ class MainActivity : Activity() {
             cbNameContainsGroup.isChecked || cbExcludeNameContainsGroup.isChecked || cbRequireUploader.isChecked ||
             cbNameContainsGroupCode.isChecked || cbExcludeNameContainsGroupCode.isChecked ||
             cbNameBaseAllDigits.isChecked || cbExcludeNameBaseAllDigits.isChecked ||
+            cbNameBaseAllCjk.isChecked || cbExcludeNameBaseAllCjk.isChecked ||
+            cbNameBaseAllLetter.isChecked || cbExcludeNameBaseAllLetter.isChecked ||
             etPrune.text.isNotBlank() || maxResults > 0 || perGroupLimit > 0 ||
             etMaxTotalMb.text.toString().trim().toDoubleOrNull()?.let { it > 0.0 } == true ||
             perGroupMaxMb > 0.0 ||
@@ -5242,6 +5314,11 @@ class MainActivity : Activity() {
             // v1.7.23 新增
             put("nameBaseAllDigits", cbNameBaseAllDigits.isChecked)
             put("excludeNameBaseAllDigits", cbExcludeNameBaseAllDigits.isChecked)
+            // v1.7.24 新增
+            put("nameBaseAllCjk", cbNameBaseAllCjk.isChecked)
+            put("excludeNameBaseAllCjk", cbExcludeNameBaseAllCjk.isChecked)
+            put("nameBaseAllLetter", cbNameBaseAllLetter.isChecked)
+            put("excludeNameBaseAllLetter", cbExcludeNameBaseAllLetter.isChecked)
         }
     }
 
@@ -5492,6 +5569,22 @@ class MainActivity : Activity() {
     private fun exportCategoryMonth() {
         asyncCall(JSONObject().put("cmd", "exportCategoryMonth"), 8000) { r ->
             if (r != null && r.optBoolean("ok")) toast("类型×月份交叉统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.24：导出按类型 × 大小档交叉统计 CSV（每个大类四档大小的文件数/总大小/文件数占比）。 */
+    private fun exportCategorySize() {
+        asyncCall(JSONObject().put("cmd", "exportCategorySize"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("类型×大小档交叉统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.24：导出按扩展名 × 月份交叉统计 CSV（每种扩展名各上传月份的文件数/总大小/扩展名内占比）。 */
+    private fun exportExtMonth() {
+        asyncCall(JSONObject().put("cmd", "exportExtMonth"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("扩展名×月份交叉统计已导出：${r.optString("path")}")
             else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }

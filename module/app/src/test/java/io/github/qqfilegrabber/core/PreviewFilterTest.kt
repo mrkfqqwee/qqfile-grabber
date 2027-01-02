@@ -586,4 +586,55 @@ class PreviewFilterTest {
         assertEquals(all, hit("quarter:<1"))
         assertEquals(all, hit("hour:<0"))
     }
+
+    @Test
+    fun v1724_baseLenExtLenUploaderLenFolderNameLenFields() {
+        val files = listOf(
+            m("a", "报告.pdf", "/资料/a", "张三", "学习群", 111L),
+            m("b", "report.v2.PDF", "/资料", "李四", "学习群", 111L),
+            m("c", "README", "", "", "闲聊群", 222L),
+            m("d", "😀😀😀.txt", "/x/很长的目录名", "王五", "学习群", 111L),
+        )
+        fun hit(q: String) = PreviewFilter.filter(files, q).map { it.fileId }.toSet()
+        val all = setOf("a", "b", "c", "d")
+
+        // baselen: 文件名主体（去掉最后一个点后的扩展名并 trim）码点数；emoji 算 1 个字
+        assertEquals(setOf("a"), hit("baselen:2"))
+        assertEquals(setOf("b", "c"), hit("baselen:>=6"))
+        assertEquals(setOf("d"), hit("主体长度:3"))
+        assertEquals(setOf("a", "d"), hit("文件名主体长度:2-3"))
+        assertEquals(setOf("b", "c", "d"), hit("-baselen:<=2"))
+        assertEquals(setOf("a"), hit("基名长度:2"))
+        assertEquals(all, hit("baselen:"))
+        assertEquals(all, hit("baselen:abc"))
+
+        // extlen: 扩展名长度（无后缀 0）
+        assertEquals(setOf("c"), hit("extlen:0"))
+        assertEquals(setOf("a", "b", "d"), hit("extlen:3"))
+        assertEquals(setOf("c"), hit("-extlen:3"))
+        assertEquals(setOf("c"), hit("扩展名长度:0"))
+        assertEquals(setOf("c"), hit("后缀长度:0"))
+        assertEquals(all, hit("extlen:"))
+        assertEquals(all, hit("extlen:-1"))
+
+        // uplen: 上传者名字 trim 后码点数（空上传者 0）
+        assertEquals(setOf("c"), hit("uplen:0"))
+        assertEquals(setOf("a", "b", "d"), hit("uplen:2"))
+        assertEquals(setOf("a", "b", "d"), hit("上传者长度:>=2"))
+        assertEquals(setOf("c"), hit("上传者名长度:0"))
+        assertEquals(setOf("c"), hit("-uplen:2"))
+        assertEquals(all, hit("uplen:"))
+
+        // foldernamelen: 直接目录名码点数（根目录 0，不含 / 分隔符）
+        assertEquals(setOf("c"), hit("foldernamelen:0"))
+        assertEquals(setOf("a"), hit("foldernamelen:1"))
+        assertEquals(setOf("b"), hit("foldernamelen:2"))
+        assertEquals(setOf("d"), hit("foldernamelen:6"))
+        assertEquals(setOf("b", "d"), hit("文件夹名长度:2-6"))
+        assertEquals(setOf("a"), hit("目录名长度:1"))
+        assertEquals(setOf("c"), hit("直接目录长度:0"))
+        assertEquals(setOf("a", "b", "d"), hit("-foldernamelen:0"))
+        assertEquals(all, hit("foldernamelen:"))
+        assertEquals(all, hit("foldernamelen:abc"))
+    }
 }

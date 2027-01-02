@@ -104,6 +104,11 @@ object FilterReport {
         // v1.7.23：文件名主体纯数字（只抓 / 排除）
         addIf(conds, cfg.nameBaseAllDigits, "只抓文件名主体为纯数字：是（去掉扩展名并忽略首尾空白后全部是数字；空主体不算命中）")
         addIf(conds, cfg.excludeNameBaseAllDigits, "排除文件名主体为纯数字：是（去掉扩展名并忽略首尾空白后全部是数字；空主体不排除）")
+        // v1.7.24：文件名主体纯中文汉字 / 纯英文字母（只抓 / 排除）
+        addIf(conds, cfg.nameBaseAllCjk, "只抓文件名主体为纯中文汉字：是（去掉扩展名并忽略首尾空白后每个字都是中文汉字；含标点/字母/数字或空主体不算命中）")
+        addIf(conds, cfg.excludeNameBaseAllCjk, "排除文件名主体为纯中文汉字：是（去掉扩展名并忽略首尾空白后每个字都是中文汉字；空主体不排除）")
+        addIf(conds, cfg.nameBaseAllLetter, "只抓文件名主体为纯英文字母：是（去掉扩展名并忽略首尾空白后全部是 A-Z/a-z 或全角字母；空主体不算命中）")
+        addIf(conds, cfg.excludeNameBaseAllLetter, "排除文件名主体为纯英文字母：是（去掉扩展名并忽略首尾空白后全部是 A-Z/a-z 或全角字母；空主体不排除）")
 
         addIf(conds, cfg.skipHidden, "排除隐藏文件：是（文件名以 . 开头的不要）")
         addIf(conds, cfg.skipEmpty, "跳过 0 字节空文件：是")

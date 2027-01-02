@@ -30,6 +30,10 @@ import java.util.Locale
  *   `groupcode:123456` / `群号:` 只搜群号数字（包含/通配符/或条件；群号 <= 0 不命中）；
  *   `dup:name` / `dup:md5` / `重复:` 只看当前预览候选里同名（trim 忽略大小写）或同 MD5 出现 >=2 次的重复文件，
  *     空名字/空 MD5 不参与；支持 `-dup:name` 排除重复（只显示不重复的）；
+ *   v1.7.24：`baselen:>=4` / `主体长度:` / `文件名主体长度:` 按文件名主体（去掉扩展名后 trim）码点数比较/区间；
+ *   `extlen:3` / `扩展名长度:` / `后缀长度:` 按扩展名长度（无后缀 0，NFKC 不在此开关、和 ext: 同口径）比较/区间；
+ *   `uplen:>=2` / `上传者长度:` / `上传者名长度:` 按上传者名字 trim 后码点数比较/区间（空上传者 0）；
+ *   `foldernamelen:2-10` / `文件夹名长度:` / `目录名长度:` / `直接目录长度:` 按所在文件夹最后一级目录名码点数比较/区间（根目录 0）；
  *   `time:7d` / `日期:` / `时间:` / `上传时间:` 按上传时间筛：`7d` / `24h` = 最近 N 天/小时，`unknown` = 时间未知，
  *     `>2026-01-01` / `>=` / `<` / `<=` / `=2026-01-01`（整天）或区间 `2026-01-01..2026-12-31`（含起止当天）；
  *   `re:^第\\d+课` / `正则:` 文件名正则（忽略大小写；语法不对按忽略这个词处理，不会把列表清空）。
@@ -44,6 +48,7 @@ object PreviewFilter {
         ANY, NAME, BASE, EXT, PATH, UPLOADER, GROUP, TYPE, SIZE, DOWNLOADS, NAME_LEN, FOLDER_DEPTH, TIME, REGEX, MD5, FILE_ID,
         FOLDER_NAME, HOUR, WEEKDAY, YEAR, MONTH,
         DAY, QUARTER, PATH_LEN, GROUP_CODE, DUPLICATE,
+        BASE_LEN, EXT_LEN, UPLOADER_LEN, FOLDER_NAME_LEN,
     }
 
     private data class NumCmp(
@@ -320,6 +325,11 @@ object PreviewFilter {
             "pathlen", "path_len", "pathlength", "路径长度", "文件夹路径长度", "目录长度" -> Field.PATH_LEN
             "groupcode", "group_code", "群号", "群代码", "群聊号" -> Field.GROUP_CODE
             "dup", "dupe", "duplicate", "重复", "重复文件" -> Field.DUPLICATE
+            // v1.7.24
+            "baselen", "base_len", "basename_len", "base_length", "主体长度", "文件名主体长度", "基名长度" -> Field.BASE_LEN
+            "extlen", "ext_len", "extensionlen", "extension_len", "扩展名长度", "后缀长度" -> Field.EXT_LEN
+            "uplen", "up_len", "uplength", "uploader_len", "uploaderlen", "上传者长度", "上传者名长度" -> Field.UPLOADER_LEN
+            "foldernamelen", "folder_name_len", "folder_namelen", "foldername_len", "文件夹名长度", "目录名长度", "直接目录长度" -> Field.FOLDER_NAME_LEN
             else -> Field.ANY
         }
         if (field == Field.ANY) {
@@ -349,7 +359,8 @@ object PreviewFilter {
                 if (alts.isEmpty()) null else Term(Rule.Text(field, alts))
             }
             Field.SIZE -> parseNumCmp(value, isSize = true)?.let { Term(Rule.Number(Field.SIZE, it)) }
-            Field.DOWNLOADS, Field.NAME_LEN, Field.FOLDER_DEPTH, Field.PATH_LEN ->
+            Field.DOWNLOADS, Field.NAME_LEN, Field.FOLDER_DEPTH, Field.PATH_LEN,
+            Field.BASE_LEN, Field.EXT_LEN, Field.UPLOADER_LEN, Field.FOLDER_NAME_LEN ->
                 parseNumCmp(value, isSize = false)?.let { Term(Rule.Number(field, it)) }
             Field.HOUR, Field.YEAR, Field.MONTH, Field.DAY, Field.QUARTER ->
                 parseBoundedNumCmp(value, field)?.let { Term(Rule.Number(field, it)) }
@@ -403,6 +414,23 @@ object PreviewFilter {
                 Field.PATH_LEN -> {
                     val p = m.folderPath.trim()
                     p.codePointCount(0, p.length).toLong()
+                }
+                Field.BASE_LEN -> {
+                    val b = ScanConfig.baseNameWithoutExt(m.name).trim()
+                    b.codePointCount(0, b.length).toLong()
+                }
+                Field.EXT_LEN -> {
+                    val e = FileClassifier.extensionOf(m.name)
+                    e.codePointCount(0, e.length).toLong()
+                }
+                Field.UPLOADER_LEN -> {
+                    val u = m.uploader.trim()
+                    u.codePointCount(0, u.length).toLong()
+                }
+                Field.FOLDER_NAME_LEN -> {
+                    val p = m.folderPath.trim().trimEnd('/', '\\')
+                    val folder = p.substringAfterLast('/').substringAfterLast('\\')
+                    folder.codePointCount(0, folder.length).toLong()
                 }
                 Field.HOUR -> if (m.uploadTimeSec > 0L) ScanConfig.beijingHour(m.uploadTimeSec).toLong() else null
                 Field.YEAR -> if (m.uploadTimeSec > 0L) ScanConfig.beijingYear(m.uploadTimeSec).toLong() else null
