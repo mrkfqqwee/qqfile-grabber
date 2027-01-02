@@ -823,4 +823,60 @@ class PreviewFilterTest {
         assertEquals(all, hit("bracketcount:"))
         assertEquals(all, hit("bracketcount:abc"))
     }
+    @Test
+    fun v1731_colonSemicolonCommaSymbolCounts() {
+        val items = listOf(
+            m("a", "会议：纪要:第1版;重点；备注,附件，.pdf"), // 冒号 2 / 分号 2 / 逗号 2 / 符号 0
+            m("b", "预算+补贴$100★.xlsx"), // 冒号 0 / 分号 0 / 逗号 0 / 符号 3（+ $ ★）
+            m("c", "价格￥50→目标—备注.pdf"), // 冒号 0 / 分号 0 / 逗号 0 / 符号 2（￥ →）
+            m("d", "纯文本ABC"), // 冒号 0 / 分号 0 / 逗号 0 / 符号 0
+        )
+        val hit = { q: String -> PreviewFilter.filter(items, q).map { it.fileId }.toSet() }
+        val all = setOf("a", "b", "c", "d")
+
+        assertEquals(setOf("a"), hit("coloncount:2"))
+        assertEquals(setOf("b", "c", "d"), hit("coloncount:0"))
+        assertEquals(setOf("a"), hit("冒号个数:2"))
+        assertEquals(setOf("a"), hit("冒号数:2"))
+        assertEquals(setOf("a"), hit("文件名冒号数:2"))
+        assertEquals(setOf("a"), hit("colon_count:2"))
+        assertEquals(setOf("b", "c", "d"), hit("-coloncount:>=1"))
+        assertEquals(all, hit("coloncount:"))
+        assertEquals(all, hit("coloncount:abc"))
+
+        assertEquals(setOf("a"), hit("semicoloncount:2"))
+        assertEquals(setOf("b", "c", "d"), hit("semicoloncount:0"))
+        assertEquals(setOf("a"), hit("分号个数:2"))
+        assertEquals(setOf("a"), hit("分号数:2"))
+        assertEquals(setOf("a"), hit("文件名分号数:2"))
+        assertEquals(setOf("a"), hit("semicolon_count:2"))
+        assertEquals(setOf("b", "c", "d"), hit("-semicoloncount:>=1"))
+        assertEquals(all, hit("semicoloncount:"))
+        assertEquals(all, hit("semicoloncount:abc"))
+
+        assertEquals(setOf("a"), hit("commacount:2"))
+        assertEquals(setOf("b", "c", "d"), hit("commacount:0"))
+        assertEquals(setOf("a"), hit("逗号个数:2"))
+        assertEquals(setOf("a"), hit("逗号数:2"))
+        assertEquals(setOf("a"), hit("文件名逗号数:2"))
+        assertEquals(setOf("a"), hit("comma_count:2"))
+        assertEquals(setOf("b", "c", "d"), hit("-commacount:>=1"))
+        assertEquals(all, hit("commacount:"))
+        assertEquals(all, hit("commacount:abc"))
+
+        assertEquals(setOf("b"), hit("symbolcount:3"))
+        assertEquals(setOf("c"), hit("symbolcount:2"))
+        assertEquals(setOf("a", "d"), hit("symbolcount:0"))
+        assertEquals(setOf("b"), hit("符号个数:>=3"))
+        assertEquals(setOf("c"), hit("符号数量:2"))
+        assertEquals(setOf("b"), hit("符号数:3"))
+        assertEquals(setOf("a", "d"), hit("特殊符号个数:0"))
+        assertEquals(setOf("b"), hit("文件名符号数:3"))
+        assertEquals(setOf("b"), hit("symbol_count:3"))
+        assertEquals(setOf("a", "d"), hit("-symbolcount:>=1"))
+        assertEquals(all, hit("symbolcount:"))
+        assertEquals(all, hit("symbolcount:abc"))
+    }
+
+
 }

@@ -209,6 +209,9 @@ object Formats {
             // v1.7.29：按上传星期 + 类型两级目录（<周一~周日|未知时间>/<类型>）
             DirLayout.WEEKDAY_TYPE ->
                 "$group/${weekdayOf(uploadTimeSec)}/${pathSegment(category.label, "其他")}"
+            // v1.7.31：按上传者 + 星期两级目录（<上传者|未知上传者>/<周一~周日|未知时间>）
+            DirLayout.UPLOADER_WEEKDAY ->
+                "$group/${pathSegment(uploader.ifBlank { "未知上传者" }, "未知上传者")}/${weekdayOf(uploadTimeSec)}"
             DirLayout.FLAT -> group
             DirLayout.TEMPLATE -> relativeDirTemplate(
                 groupName, groupCode, category, uploader, uploadTimeSec, effName, sizeBytes, dirTemplate,

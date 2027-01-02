@@ -339,7 +339,7 @@ class JobPlanningTest {
         assertEquals(SortMode.TIME_ASC, SortMode.fromKey("time_asc"))
         assertEquals("按下载次数", SortMode.labelOf("downloads_desc"))
         assertEquals("旧到新", SortMode.labelOf("time_asc"))
-        assertEquals(28, SortMode.KEYS.size)
+        assertEquals(29, SortMode.KEYS.size)
         // v1.3.5：key 前后带空格也能认
         assertEquals(SortMode.TIME_ASC, SortMode.fromKey(" time_asc "))
     }
@@ -538,7 +538,7 @@ class JobPlanningTest {
         assertEquals("自然倒序", SortMode.labelOf("name_natural_desc"))
         assertTrue(SortMode.KEYS.contains("downloads_asc"))
         assertTrue(SortMode.KEYS.contains("name_natural_desc"))
-        assertEquals(28, SortMode.KEYS.size)
+        assertEquals(29, SortMode.KEYS.size)
     }
 
     // ---------- v1.4.9 bug 修复 ----------
@@ -734,7 +734,7 @@ class JobPlanningTest {
         assertEquals(SortMode.EXT_TIME_DESC, SortMode.fromKey(" ext_time_desc "))
         assertEquals("按扩展名→新到旧", SortMode.labelOf("ext_time_desc"))
         assertTrue(SortMode.KEYS.contains("ext_time_desc"))
-        assertEquals(28, SortMode.KEYS.size)
+        assertEquals(29, SortMode.KEYS.size)
         // 不改原列表；空列表安全
         assertEquals("zip_old", list.first().fileId)
         assertTrue(JobPlanner.sort(emptyList(), "ext_time_desc").isEmpty())
@@ -771,7 +771,7 @@ class JobPlanningTest {
         assertEquals(SortMode.EXT_TIME_ASC, SortMode.fromKey(" ext_time_asc "))
         assertEquals("按扩展名→旧到新", SortMode.labelOf("ext_time_asc"))
         assertTrue(SortMode.KEYS.contains("ext_time_asc"))
-        assertEquals(28, SortMode.KEYS.size)
+        assertEquals(29, SortMode.KEYS.size)
         // 不改原列表；空列表安全
         assertEquals("zip_old", list.first().fileId)
         assertTrue(JobPlanner.sort(emptyList(), "ext_time_asc").isEmpty())
@@ -902,7 +902,7 @@ class JobPlanningTest {
         assertEquals("按大小→旧到新", SortMode.labelOf("size_time_asc"))
         assertEquals(SortMode.SIZE_TIME_ASC, SortMode.fromKey("size_time_asc"))
         assertTrue(SortMode.KEYS.contains("size_time_asc"))
-        assertEquals(28, SortMode.KEYS.size)
+        assertEquals(29, SortMode.KEYS.size)
     }
 
 
@@ -934,7 +934,7 @@ class JobPlanningTest {
         assertEquals("按上传者→旧到新", SortMode.labelOf("uploader_time_asc"))
         assertEquals(SortMode.UPLOADER_TIME_ASC, SortMode.fromKey("uploader_time_asc"))
         assertTrue(SortMode.KEYS.contains("uploader_time_asc"))
-        assertEquals(28, SortMode.KEYS.size)
+        assertEquals(29, SortMode.KEYS.size)
     }
 
     @Test
@@ -965,7 +965,40 @@ class JobPlanningTest {
         assertEquals("按类型→旧到新", SortMode.labelOf("type_time_asc"))
         assertEquals(SortMode.TYPE_TIME_ASC, SortMode.fromKey("type_time_asc"))
         assertTrue(SortMode.KEYS.contains("type_time_asc"))
-        assertEquals(28, SortMode.KEYS.size)
+        assertEquals(29, SortMode.KEYS.size)
     }
+
+    @Test
+    fun v1731_weekdayTimeAsc_weekdayOrderThenOldest_unknownLast() {
+        fun me(id: String, name: String, t: Long, size: Long = 10) = MatchEntry(
+            fileId = id, name = name, folderPath = "", category = FileClassifier.categoryOf(name),
+            size = size, busId = 102, uploadTimeSec = t,
+        )
+        val mon = java.time.LocalDateTime.of(2027, 1, 4, 8, 0)
+            .toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        val list = listOf(
+            me("sun", "a.pdf", mon + 6 * 86400),
+            me("unk_b", "b.pdf", 0L),
+            me("mon_new", "n.pdf", mon + 7200),
+            me("tue", "x.pdf", mon + 86400),
+            me("mon_tie_b", "B.PDF", mon + 3600),
+            me("mon_tie_a", "a.pdf", mon + 3600),
+            me("mon_old", "z.pdf", mon),
+            me("unk_a", "a.pdf", -5L),
+        )
+        // 北京时间周一→周日（未知时间最后）；同星期内上传时间升序（未知时间最后）；
+        // 同时间按文件名忽略大小写、再按大小
+        val expected = listOf(
+            "mon_old", "mon_tie_a", "mon_tie_b", "mon_new", "tue", "sun",
+            "unk_a", "unk_b",
+        )
+        assertEquals(expected, JobPlanner.sort(list, SortMode.WEEKDAY_TIME_ASC.key).map { it.fileId })
+        assertEquals(expected, JobPlanner.sort(list, " weekday_time_asc ").map { it.fileId })
+        assertEquals("按星期→旧到新", SortMode.labelOf("weekday_time_asc"))
+        assertEquals(SortMode.WEEKDAY_TIME_ASC, SortMode.fromKey("weekday_time_asc"))
+        assertTrue(SortMode.KEYS.contains("weekday_time_asc"))
+        assertEquals(29, SortMode.KEYS.size)
+    }
+
 
 }

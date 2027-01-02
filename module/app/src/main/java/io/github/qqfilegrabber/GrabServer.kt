@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.7.30"
+    const val VERSION = "1.7.31"
 
     private val started = AtomicBoolean(false)
 
@@ -363,6 +363,22 @@ object GrabServer {
         }
         "exportCategoryYear" -> {
             val path = GrabController.exportCategoryYearCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        // v1.7.31：按类型 × 星期 / 按扩展名 × 年份 / 按大小档 × 星期交叉统计 CSV
+        "exportCategoryWeekday" -> {
+            val path = GrabController.exportCategoryWeekdayCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        "exportExtYear" -> {
+            val path = GrabController.exportExtYearCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        "exportSizeWeekday" -> {
+            val path = GrabController.exportSizeWeekdayCsv()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("没有可导出的命中文件，或写不进保存目录")
         }

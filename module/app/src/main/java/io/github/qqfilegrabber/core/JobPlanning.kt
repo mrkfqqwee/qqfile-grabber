@@ -50,7 +50,9 @@ enum class SortMode(val key: String, val label: String) {
     // ---- v1.7.27 新增 ----
     UPLOADER_TIME_ASC("uploader_time_asc", "按上传者→旧到新"),
     // ---- v1.7.29 新增 ----
-    TYPE_TIME_ASC("type_time_asc", "按类型→旧到新");
+    TYPE_TIME_ASC("type_time_asc", "按类型→旧到新"),
+    // ---- v1.7.31 新增 ----
+    WEEKDAY_TIME_ASC("weekday_time_asc", "按星期→旧到新");
 
     companion object {
         val KEYS: List<String> = values().map { it.key }
@@ -239,6 +241,16 @@ object JobPlanner {
         // 同时间按文件名忽略大小写，再按大小（稳定收尾）
         SortMode.SIZE_TIME_ASC -> matches.sortedWith(
             compareByDescending<MatchEntry> { it.size }
+                .thenBy { if (it.uploadTimeSec <= 0L) Long.MAX_VALUE else it.uploadTimeSec }
+                .thenBy { it.name.lowercase(Locale.ROOT) }
+                .thenBy { it.size },
+        )
+        // v1.7.31 按星期→旧到新：北京时间周一→周日（未知时间最后）；同星期内上传时间升序（未知时间最后）；
+        // 同时间按文件名忽略大小写，再按大小
+        SortMode.WEEKDAY_TIME_ASC -> matches.sortedWith(
+            compareBy<MatchEntry> {
+                if (it.uploadTimeSec <= 0L) 8 else ScanConfig.beijingWeekday(it.uploadTimeSec).coerceIn(1, 7)
+            }
                 .thenBy { if (it.uploadTimeSec <= 0L) Long.MAX_VALUE else it.uploadTimeSec }
                 .thenBy { it.name.lowercase(Locale.ROOT) }
                 .thenBy { it.size },

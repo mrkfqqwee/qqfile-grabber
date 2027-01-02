@@ -46,6 +46,11 @@ import java.util.Locale
  *   `questioncount:>=1` / `问号个数:` / `问号数:` 按文件名问号个数（`?` 与全角 `？`）；
  *   `bracketcount:2` / `括号个数:` / `括号字符个数:` 按文件名括号字符个数（`()（）[]［］{}｛｝【】《》〈〉「」『』`，成对括号算 2 个）；
  *   四个字段都支持比较符、区间、`|` 或条件和 `-` 排除（均按文件名去首尾空白后、逐码点统计，含扩展名）；
+ *   v1.7.31：`coloncount:>=1` / `冒号个数:` / `冒号数:` 按文件名冒号个数（`:` 与全角 `：`）；
+ *   `semicoloncount:1` / `分号个数:` / `分号数:` 按文件名分号个数（`;` 与全角 `；`）；
+ *   `commacount:1` / `逗号个数:` / `逗号数:` 按文件名逗号个数（`,` 与全角 `，`）；
+ *   `symbolcount:>=1` / `符号个数:` / `特殊符号个数:` 按文件名 Unicode 符号字符个数（数学符号 +、货币符号 $/￥、修饰符号、其他符号 ★/😀 等；标点、字母、数字不算）；
+ *   四个字段都支持比较符、区间和 `-` 排除（按文件名去首尾空白后、逐码点统计，含扩展名；数字字段不按 `|` 拆）；
  *   `time:7d` / `日期:` / `时间:` / `上传时间:` 按上传时间筛：`7d` / `24h` = 最近 N 天/小时，`unknown` = 时间未知，
  *     `>2026-01-01` / `>=` / `<` / `<=` / `=2026-01-01`（整天）或区间 `2026-01-01..2026-12-31`（含起止当天）；
  *   `re:^第\\d+课` / `正则:` 文件名正则（忽略大小写；语法不对按忽略这个词处理，不会把列表清空）。
@@ -64,6 +69,7 @@ object PreviewFilter {
         DIGIT_COUNT, LETTER_COUNT, CJK_COUNT, SPACE_COUNT,
         PUNCT_COUNT, FULLWIDTH_COUNT, UPPER_COUNT, LOWER_COUNT,
         UNDERSCORE_COUNT, HYPHEN_COUNT, QUESTION_COUNT, BRACKET_COUNT,
+        COLON_COUNT, SEMICOLON_COUNT, COMMA_COUNT, SYMBOL_COUNT,
     }
 
     private data class NumCmp(
@@ -360,6 +366,11 @@ object PreviewFilter {
             "hyphencount", "hyphen_count", "hyphens", "dashcount", "dash_count", "dashes", "连字符个数", "连字符数", "横线个数", "横线数", "文件名连字符数" -> Field.HYPHEN_COUNT
             "questioncount", "question_count", "questions", "qmarkcount", "qmark_count", "问号个数", "问号数量", "问号数", "文件名问号数" -> Field.QUESTION_COUNT
             "bracketcount", "bracket_count", "brackets", "parencount", "paren_count", "括号个数", "括号数量", "括号数", "括号字符个数", "文件名括号数" -> Field.BRACKET_COUNT
+            // v1.7.31
+            "coloncount", "colon_count", "colons", "冒号个数", "冒号数量", "冒号数", "文件名冒号数" -> Field.COLON_COUNT
+            "semicoloncount", "semicolon_count", "semicolons", "分号个数", "分号数量", "分号数", "文件名分号数" -> Field.SEMICOLON_COUNT
+            "commacount", "comma_count", "commas", "逗号个数", "逗号数量", "逗号数", "文件名逗号数" -> Field.COMMA_COUNT
+            "symbolcount", "symbol_count", "symbols", "符号个数", "符号数量", "符号数", "特殊符号个数", "特殊符号数", "文件名符号数" -> Field.SYMBOL_COUNT
             else -> Field.ANY
         }
         if (field == Field.ANY) {
@@ -393,7 +404,8 @@ object PreviewFilter {
             Field.BASE_LEN, Field.EXT_LEN, Field.UPLOADER_LEN, Field.FOLDER_NAME_LEN,
             Field.DIGIT_COUNT, Field.LETTER_COUNT, Field.CJK_COUNT, Field.SPACE_COUNT,
             Field.PUNCT_COUNT, Field.FULLWIDTH_COUNT, Field.UPPER_COUNT, Field.LOWER_COUNT,
-            Field.UNDERSCORE_COUNT, Field.HYPHEN_COUNT, Field.QUESTION_COUNT, Field.BRACKET_COUNT ->
+            Field.UNDERSCORE_COUNT, Field.HYPHEN_COUNT, Field.QUESTION_COUNT, Field.BRACKET_COUNT,
+            Field.COLON_COUNT, Field.SEMICOLON_COUNT, Field.COMMA_COUNT, Field.SYMBOL_COUNT ->
                 parseNumCmp(value, isSize = false)?.let { Term(Rule.Number(field, it)) }
             Field.HOUR, Field.YEAR, Field.MONTH, Field.DAY, Field.QUARTER ->
                 parseBoundedNumCmp(value, field)?.let { Term(Rule.Number(field, it)) }
@@ -483,6 +495,10 @@ object PreviewFilter {
                 }
                 Field.QUESTION_COUNT -> countCodePoints(m.name.trim()) { it == 0x3F || it == 0xFF1F }
                 Field.BRACKET_COUNT -> countCodePoints(m.name.trim()) { isBracketCodePoint(it) }
+                Field.COLON_COUNT -> countCodePoints(m.name.trim()) { it == 0x3A || it == 0xFF1A }
+                Field.SEMICOLON_COUNT -> countCodePoints(m.name.trim()) { it == 0x3B || it == 0xFF1B }
+                Field.COMMA_COUNT -> countCodePoints(m.name.trim()) { it == 0x2C || it == 0xFF0C }
+                Field.SYMBOL_COUNT -> countCodePoints(m.name.trim()) { isSymbolCodePoint(it) }
                 Field.HOUR -> if (m.uploadTimeSec > 0L) ScanConfig.beijingHour(m.uploadTimeSec).toLong() else null
                 Field.YEAR -> if (m.uploadTimeSec > 0L) ScanConfig.beijingYear(m.uploadTimeSec).toLong() else null
                 Field.MONTH -> if (m.uploadTimeSec > 0L) ScanConfig.beijingMonth(m.uploadTimeSec).toLong() else null
@@ -569,6 +585,16 @@ object PreviewFilter {
         0x28, 0x29, 0x5B, 0x5D, 0x7B, 0x7D,
         0xFF08, 0xFF09, 0xFF3B, 0xFF3D, 0xFF5B, 0xFF5D,
         0x3010, 0x3011, 0x300A, 0x300B, 0x3008, 0x3009, 0x300C, 0x300D, 0x300E, 0x300F -> true
+        else -> false
+    }
+
+    /** v1.7.31：Unicode 符号字符（数学/货币/修饰/其他符号；标点、字母、数字、空白不算）。 */
+    private fun isSymbolCodePoint(cp: Int): Boolean = when (Character.getType(cp)) {
+        Character.MATH_SYMBOL.toInt(),
+        Character.CURRENCY_SYMBOL.toInt(),
+        Character.MODIFIER_SYMBOL.toInt(),
+        Character.OTHER_SYMBOL.toInt(),
+        -> true
         else -> false
     }
 
