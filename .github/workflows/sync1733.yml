@@ -1,0 +1,47 @@
+name: sync1733
+on: push
+permissions:
+  contents: write
+jobs:
+  sync:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download v1.7.33 files
+        run: |
+          set -e
+          curl -fsSL --retry 3 --max-time 180 -o qfg1733.apk 'https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/b3670ef728b14362b7dccd98da8a62b6.apk?lk3s=8e244e95&rcl=021798898342761fdbddc0700021208ff2c000000000003a78ca7&rrcfp=cb23d0ed&x-expires=1799504565&x-signature=43%2FeVjEHJRtNwfR4e6q26z4gG%2F4%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg1733-src.zip 'https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/4bc97e0d17d148fb90592308f9736fc3.zip?lk3s=8e244e95&rcl=021798898342761fdbddc0700021208ff2c000000000003a78ca7&rrcfp=cb23d0ed&x-expires=1799504565&x-signature=cI02BsF%2FLp4DaQQAE1D4sTD1Cww%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg1733-manual.md 'https://p3-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/8e9f1c7351a54946b902ed6066292e4a.md?lk3s=8e244e95&rcl=021798898342761fdbddc0700021208ff2c000000000003a78ca7&rrcfp=cb23d0ed&x-expires=1799504565&x-signature=iJY5NCkec4b6YH6DTnFSM4M6qj8%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg1733-record.md 'https://p26-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/ab73908f240b4dfe94e674b400a0d182.md?lk3s=8e244e95&rcl=021798898342761fdbddc0700021208ff2c000000000003a78ca7&rrcfp=cb23d0ed&x-expires=1799504565&x-signature=KYtWMtjSIWPpLPSqWkgtC21gxqk%3D'
+          curl -fsSL --retry 3 --max-time 180 -o qfg1733-readme.md 'https://p26-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/6d8ac2f0081c4f67adf1f96a550d0567.md?lk3s=8e244e95&rcl=021798898342761fdbddc0700021208ff2c000000000003a78ca7&rrcfp=cb23d0ed&x-expires=1799504565&x-signature=I%2FrO1H8NFUql%2F7FiPPFM8wIQZpI%3D'
+          sha256sum -c <<'SUMS'
+          7928fe92ade336f9ac47995ae999a6e4ee75c17346952c9c9e3ce31a7ec1f952  qfg1733.apk
+          b5097a65e83082506006f57a85d764941b1c81b572bd6b533a38d46d3301ff76  qfg1733-src.zip
+          8a3a0c2e4c7227aeef2b2f568383cf52df66a30102d167d4cfb5b9adfff6cc66  qfg1733-manual.md
+          c353963a1a513942180c52e3cc1b2e6953a79dc107f688bfcadb78a5882900d7  qfg1733-record.md
+          808a8d1caa53305371443d3928a8ec46eb3615eaabd7e3ee0adf4ac2eb4e7011  qfg1733-readme.md
+          SUMS
+      - name: Update repo files
+        run: |
+          set -e
+          rm -rf /tmp/qfg_src && mkdir -p /tmp/qfg_src
+          unzip -q qfg1733-src.zip -d /tmp/qfg_src
+          rm -rf module
+          cp -r '/tmp/qfg_src/QQ群文件抓取器-v1.7.33/module' module
+          rm -rf module/local.properties module/keystore.properties module/keystore
+          mv qfg1733.apk 'QQ群文件抓取器-v1.7.33.apk'
+          mv qfg1733-src.zip 'QQ群文件抓取器-v1.7.33-source.zip'
+          mv qfg1733-manual.md '使用说明.md'
+          mv qfg1733-record.md '验证记录.md'
+          mv qfg1733-readme.md README.md
+          rm -f .github/workflows/sync1733.yml .github/workflows/sync1731.yml .github/workflows/sync1730.yml .github/workflows/sync1729.yml .github/workflows/sync1727.yml .github/workflows/sync1726.yml .github/trigger1725.txt .qfg_bin_test.bin
+      - name: Commit and push
+        run: |
+          set -e
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'Add 10 extension features and fixes for v1.7.33 (APK, source zip, docs, module)'
+          git push origin main
