@@ -1,0 +1,46 @@
+name: sync-v1-4-7
+on:
+  push:
+    paths:
+      - '.github/workflows/sync147.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download artifacts
+        run: |
+          set -euo pipefail
+          curl -sSL --retry 3 --max-time 300 'https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/285f802faf9045bbbef488bba3e4f10f.apk?lk3s=8e244e95&rcl=021798850872501fdbddc0100280075975856967b0000ca8c8392&rrcfp=cb23d0ed&x-expires=1799456924&x-signature=bMJA5xpcWr7m2f4qO2QO3FpdL8o%3D' -o 'QQ群文件抓取器-v1.4.7.apk'
+          curl -sSL --retry 3 --max-time 300 'https://p6-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/872b1472cf4c44b1a08d457696fc8b94.zip?lk3s=8e244e95&rcl=021798850872501fdbddc0100280075975856967b0000ca8c8392&rrcfp=cb23d0ed&x-expires=1799456924&x-signature=0CSA0VryW1dmv4N7iaEghn9dPsU%3D' -o 'QQ群文件抓取器-v1.4.7-source.zip'
+          curl -sSL --retry 3 --max-time 300 'https://p9-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/55c3eb1228704568bed870432f13ceda.md?lk3s=8e244e95&rcl=021798850872501fdbddc0100280075975856967b0000ca8c8392&rrcfp=cb23d0ed&x-expires=1799456924&x-signature=juNUI%2FuT%2Bhg8wIwooutxDP3Cr%2Fw%3D' -o '使用说明.md'
+          curl -sSL --retry 3 --max-time 300 'https://p26-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/99630b656cd04994a855bf10632f9bee.md?lk3s=8e244e95&rcl=021798850872501fdbddc0100280075975856967b0000ca8c8392&rrcfp=cb23d0ed&x-expires=1799456924&x-signature=LMJ9g83m1B1aTCF0nWFAzK%2Bf2U4%3D' -o '验证记录.md'
+          curl -sSL --retry 3 --max-time 300 'https://p26-flow-sign.byteimg.com/tos-cn-i-ik7evvg4ik/rc/pc/super_tool/506c3ae152484157ae1583190ab72a50.md?lk3s=8e244e95&rcl=021798850872501fdbddc0100280075975856967b0000ca8c8392&rrcfp=cb23d0ed&x-expires=1799456924&x-signature=B0s77Yo4CG2bWmfLs8QDRIM7UTk%3D' -o 'README.md'
+      - name: Verify hashes
+        run: |
+          set -euo pipefail
+          test "$(sha256sum 'QQ群文件抓取器-v1.4.7.apk' | cut -d' ' -f1)" = '746486b2324a90c1441d0a163b19d2a7994287b806881bf71ca939dcd2e3918f'
+          test "$(sha256sum 'QQ群文件抓取器-v1.4.7-source.zip' | cut -d' ' -f1)" = '6b5c61e74a41267d0fc79d4ac404acc525bb852712506cebd48d98a0dfd1d7df'
+          test "$(sha256sum '使用说明.md' | cut -d' ' -f1)" = 'a19c79fb8dff45334df56f0bca343790746d13782aec47ee98db0ec1f0cb5a95'
+          test "$(sha256sum '验证记录.md' | cut -d' ' -f1)" = 'efae822fcfae8ea445f9ab72046c3de6ee9cc56b62f30d3cf0cd651c988adbd2'
+          test "$(sha256sum 'README.md' | cut -d' ' -f1)" = '2b663b5b89e5becec578f6a1583ad062a50d5fe7440fb8f93f5375e29b205d79'
+      - name: Apply module source
+        run: |
+          set -euo pipefail
+          rm -rf module
+          unzip -q 'QQ群文件抓取器-v1.4.7-source.zip' -d /tmp/qfg_unpack
+          mv '/tmp/qfg_unpack/QQ群文件抓取器-v1.4.7/module' module
+          rm -f module/local.properties module/keystore.properties
+          rm -rf module/keystore
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          rm -f .github/workflows/sync147.yml
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'release: v1.4.7 artifacts + module source'
+          git push origin main
