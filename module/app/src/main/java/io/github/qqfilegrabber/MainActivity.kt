@@ -2387,12 +2387,14 @@ class MainActivity : Activity() {
         val btnExportUploaderWeekday = button(rowTools28, "导出按上传者×星期交叉统计 CSV", primary = false)
         btnExportUploaderWeekday.setOnClickListener { exportUploaderWeekday() }
         // v1.7.29：按上传者 × 年份交叉统计 CSV / 按扩展名 × 星期交叉统计 CSV / 按类型 × 年份交叉统计 CSV
+        // v1.7.30 修复：3 个长标题按钮挤在同一行时每列只剩约 1/3 宽，文字折成多行；改为和前面一致的一行两个 + 单独一行
         val rowTools29 = row(c4)
         val btnExportUploaderYear = button(rowTools29, "导出按上传者×年份交叉统计 CSV", primary = false)
         btnExportUploaderYear.setOnClickListener { exportUploaderYear() }
         val btnExportExtWeekday = button(rowTools29, "导出按扩展名×星期交叉统计 CSV", primary = false)
         btnExportExtWeekday.setOnClickListener { exportExtWeekday() }
-        val btnExportCategoryYear = button(rowTools29, "导出按类型×年份交叉统计 CSV", primary = false)
+        val rowTools29b = row(c4)
+        val btnExportCategoryYear = button(rowTools29b, "导出按类型×年份交叉统计 CSV", primary = false)
         btnExportCategoryYear.setOnClickListener { exportCategoryYear() }
 
         // ---- 5. 命中预览 ----

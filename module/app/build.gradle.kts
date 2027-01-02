@@ -23,8 +23,8 @@ android {
         applicationId = "io.github.qqfilegrabber"
         minSdk = 29
         targetSdk = 35
-        versionCode = 64
-        versionName = "1.7.29"
+        versionCode = 65
+        versionName = "1.7.30"
     }
 
     signingConfigs {
