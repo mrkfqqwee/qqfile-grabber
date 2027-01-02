@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.7.7"
+    const val VERSION = "1.7.8"
 
     private val started = AtomicBoolean(false)
 
@@ -239,6 +239,12 @@ object GrabServer {
         // v1.7.7：按上传季度统计 CSV
         "exportQuarterStats" -> {
             val path = GrabController.exportQuarterStatsCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        // v1.7.8：按上传周统计 CSV
+        "exportWeekStats" -> {
+            val path = GrabController.exportWeekStatsCsv()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("没有可导出的命中文件，或写不进保存目录")
         }
@@ -503,6 +509,11 @@ object GrabServer {
             nameEndsWithDigit = c.optBoolean("nameEndsWithDigit", false),
             excludeMinSizeBytes = c.optLong("excludeMinSize", 0L).coerceAtLeast(0L),
             excludeMaxSizeBytes = c.optLong("excludeMaxSize", 0L).coerceAtLeast(0L),
+            // ---- v1.7.8 新增 ----
+            nameEndsWithLetter = c.optBoolean("nameEndsWithLetter", false),
+            excludeNameEndsWithLetter = c.optBoolean("excludeNameEndsWithLetter", false),
+            excludeNameStartsWithDigit = c.optBoolean("excludeNameStartsWithDigit", false),
+            nameEndsWithCjk = c.optBoolean("nameEndsWithCjk", false),
         )
     }
 

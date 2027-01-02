@@ -247,6 +247,15 @@ data class ScanConfig(
     val excludeMinSizeBytes: Long = 0L,
     /** 排除大小区间上限（字节，含边界；0 = 不限；只填下限时排除 >= 下限，只填上限时排除 <= 上限）。 */
     val excludeMaxSizeBytes: Long = 0L,
+    // ---- v1.7.8 新增 ----
+    /** 只抓文件名主体（去掉扩展名）以英文字母结尾的文件（忽略主体尾部空白，A-Z/a-z/全角字母）。 */
+    val nameEndsWithLetter: Boolean = false,
+    /** 排除文件名主体以英文字母结尾的文件。 */
+    val excludeNameEndsWithLetter: Boolean = false,
+    /** 排除文件名主体以数字开头的文件（忽略主体开头空白）。 */
+    val excludeNameStartsWithDigit: Boolean = false,
+    /** 只抓文件名主体以中文（CJK 汉字）结尾的文件（忽略主体尾部空白）。 */
+    val nameEndsWithCjk: Boolean = false,
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
@@ -457,6 +466,25 @@ data class ScanConfig(
         val nameTrim = rawNorm.trim()
         if (nameHasSpace && nameTrim.none { it.isWhitespace() }) return false
         if (excludeNameSpace && nameTrim.any { it.isWhitespace() }) return false
+        // v1.7.8：文件名主体结尾/开头字符筛选（去掉扩展名后，忽略首尾空白）
+        if (nameEndsWithLetter) {
+            val tail = baseNameWithoutExt(lower).trimEnd().lastOrNull()
+            if (tail == null || !isLatinLetter(tail)) return false
+        }
+        if (excludeNameEndsWithLetter) {
+            val tail = baseNameWithoutExt(lower).trimEnd().lastOrNull()
+            if (tail != null && isLatinLetter(tail)) return false
+        }
+        if (excludeNameStartsWithDigit) {
+            val head = baseNameWithoutExt(lower).trimStart()
+            if (head.isNotEmpty() && head[0].isDigit()) return false
+        }
+        if (nameEndsWithCjk) {
+            val body = baseNameWithoutExt(lower).trimEnd()
+            if (body.isEmpty()) return false
+            val cp = body.codePointBefore(body.length)
+            if (!containsCjk(String(Character.toChars(cp)))) return false
+        }
         if (nameHasCjk && !containsCjk(lower)) return false
         // v1.4.6：文件名内容筛选扩展（只抓含英文字母 / 排除含中文 / 排除含数字）
         if (nameHasLetter && !containsLatinLetter(baseNameWithoutExt(lower))) return false
@@ -877,6 +905,10 @@ data class ScanConfig(
             }
             return false
         }
+
+        /** v1.7.8：单个字符是否英文字母（A-Z / a-z / 全角字母）。 */
+        fun isLatinLetter(c: Char): Boolean =
+            c in 'A'..'Z' || c in 'a'..'z' || c in '\uFF21'..'\uFF3A' || c in '\uFF41'..'\uFF5A'
 
         /** 把「数学, 答案 讲稿」这类输入拆成小写词列表：按空格/逗号/顿号/分号切分，去重。 */
         fun splitTokens(raw: String?): List<String> {

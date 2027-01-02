@@ -113,4 +113,38 @@ class GroupListFilterTest {
         assertTrue(!GroupListFilter.shouldRefreshAfterToggle(checked = false, onlyChecked = false, onlyUnchecked = false))
     }
 
+    // ---------- v1.7.8：群搜索 -排除词 / 取消当前列表勾选 ----------
+
+    @Test
+    fun v178_queryExcludeTokens() {
+        // 「群 -游戏」：包含「群」的群剔除群名/原群名/群号含「游戏」的
+        assertEquals(listOf(1001L, 1002L, 1004L), codes(GroupListFilter.filter(items, "群 -游戏")))
+        // 多词全部命中 + 排除：正向词 群、学习 都要命中，再排除 游戏
+        assertEquals(listOf(1002L), codes(GroupListFilter.filter(items, "群 学习 -游戏")))
+        // 只写排除词：排除群名/原群名含「学习」的
+        assertEquals(listOf(1001L, 1003L, 1004L), codes(GroupListFilter.filter(items, "-学习")))
+        // 按群号排除
+        assertEquals(listOf(1001L, 1002L, 1004L), codes(GroupListFilter.filter(items, "-1003")))
+        // 全角空格分隔也认
+        assertEquals(listOf(1001L, 1003L, 1004L), codes(GroupListFilter.filter(items, "群\u3000-学习")))
+        // 正向词命中原群名（忽略大小写）再排除
+        assertEquals(emptyList<Long>(), codes(GroupListFilter.filter(items, "roblox -script")))
+        assertEquals(listOf(1001L), codes(GroupListFilter.filter(items, "roblox -study")))
+        // 没写 -排除词 时保持原来的整串匹配（带空格的整串仍按原样匹配，不改老行为）
+        assertEquals(listOf(1001L), codes(GroupListFilter.filter(items, "Roblox Script")))
+        assertTrue(GroupListFilter.filter(items, "Roblox  Script").isEmpty())
+    }
+
+    @Test
+    fun v178_unselectShown_onlyRemovesShownCodes() {
+        val checked = mutableSetOf(1001L, 1002L, 1003L, 1004L)
+        val n = GroupListFilter.unselectShown(checked, listOf(1001L, 1003L, 9999L))
+        assertEquals(2, n)
+        assertEquals(setOf(1002L, 1004L), checked)
+        // 再取消同一批：已经不在勾选里，不重复计数
+        assertEquals(0, GroupListFilter.unselectShown(checked, listOf(1001L, 1003L)))
+        // 空列表不动勾选
+        assertEquals(0, GroupListFilter.unselectShown(checked, emptyList()))
+        assertEquals(setOf(1002L, 1004L), checked)
+    }
 }

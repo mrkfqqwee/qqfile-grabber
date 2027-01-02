@@ -28,6 +28,8 @@ object PreviewSort {
     // v1.7.7
     const val NAME_LEN_DESC = "name_len_desc"
     const val CATEGORY_ASC = "category_asc"
+    // v1.7.8
+    const val GROUP_TIME_DESC = "group_time_desc"
 
     data class Option(val key: String, val label: String)
 
@@ -52,6 +54,8 @@ object PreviewSort {
         // v1.7.7
         Option(NAME_LEN_DESC, "名字长→短"),
         Option(CATEGORY_ASC, "按类型"),
+        // v1.7.8
+        Option(GROUP_TIME_DESC, "按群聊→新到旧"),
     )
 
     fun fromKey(raw: String?): Option {
@@ -159,6 +163,14 @@ object PreviewSort {
             // v1.7.7：按类型（按类型标签升序；同类型按名字忽略大小写、再按大小）
             CATEGORY_ASC -> matches.sortedWith(
                 compareBy<MatchEntry> { it.category.label.lowercase(Locale.ROOT) }
+                    .thenBy { it.name.lowercase(Locale.ROOT) }
+                    .thenBy { it.size },
+            )
+            // v1.7.8：按群聊→新到旧（群名空排最后、按群号，再按上传时间降序；同时间按名字、再按大小）
+            GROUP_TIME_DESC -> matches.sortedWith(
+                compareBy<MatchEntry> { it.groupName.trim().lowercase(Locale.ROOT).ifEmpty { "\uFFFF" } }
+                    .thenBy { it.groupCode }
+                    .thenByDescending { it.uploadTimeSec }
                     .thenBy { it.name.lowercase(Locale.ROOT) }
                     .thenBy { it.size },
             )

@@ -8,7 +8,7 @@ import java.util.Locale
 /** 小工具：大小/时间格式化、路径片段清洗。全部是纯 Kotlin，单元测试直接覆盖。 */
 object Formats {
     private val ILLEGAL = Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]")
-    private val TEMPLATE_TOKEN = Regex("\\{(群名|群号|分类|类型|扩展名|上传者|年月|日期|年|月|日|时|季度|周|大小档|星期|下载次数|MD5前8|md5前8)\\}")
+    private val TEMPLATE_TOKEN = Regex("\\{(群名|群号|分类|类型|扩展名|上传者|年月|日期|月日|年|月|日|时|季度|周|大小档|星期|下载次数|MD5前8|md5前8)\\}")
 
     /**
      * v1.4.9 修复：按长度截断时不要从中间劈开 emoji 等代理对（UTF-16 两个 char），
@@ -131,6 +131,8 @@ object Formats {
             DirLayout.UPLOADER -> "$group/${pathSegment(uploader.ifBlank { "未知上传者" }, "未知上传者")}"
             DirLayout.MONTH -> "$group/${monthOf(uploadTimeSec)}"
             DirLayout.YEAR -> "$group/${yearOf(uploadTimeSec)}"
+            // v1.7.8：按年份 + 类型（<yyyy>/<类型>，上传时间缺失用「未知时间」）
+            DirLayout.YEAR_TYPE -> "$group/${yearOf(uploadTimeSec)}/${pathSegment(category.label, "其他")}"
             DirLayout.WEEK -> "$group/${weekOf(uploadTimeSec)}"
             DirLayout.WEEKDAY -> "$group/${weekdayOf(uploadTimeSec)}"
             DirLayout.EXT -> {
@@ -198,6 +200,7 @@ object Formats {
                 "上传者" -> pathSegment(uploader.ifBlank { "未知上传者" }, "未知上传者")
                 "年月" -> pathSegment(monthOf(uploadTimeSec), "未知时间")
                 "日期" -> pathSegment(dateOf(uploadTimeSec), "未知时间")
+                "月日" -> pathSegment(monthDayOf(uploadTimeSec), "未知时间")
                 // v1.7.3：时间拆分占位符（{月}/{日} 两位补零；{时} 北京时间两位补零）
                 "年" -> pathSegment(yearOf(uploadTimeSec), "未知时间")
                 "月" -> pathSegment(monthNumOf(uploadTimeSec), "未知时间")
@@ -276,7 +279,7 @@ object Formats {
     }
 
     /** v1.4.0 保存文件名模板不认识的原样保留；v1.4.9 起匹配这 12 个占位符；v1.5.0 起再新增 {星期} {下载次数} {MD5前8}。 */
-    private val NAME_TEMPLATE_TOKEN = Regex("\\{(原名|基名|扩展名|群名|群号|上传者|日期|年|月|日|时|季度|周|序号|分类|类型|年月|大小档|星期|下载次数|MD5前8|md5前8)\\}")
+    private val NAME_TEMPLATE_TOKEN = Regex("\\{(原名|基名|扩展名|群名|群号|上传者|日期|月日|年|月|日|时|季度|周|序号|分类|类型|年月|大小档|星期|下载次数|MD5前8|md5前8)\\}")
 
     /**
      * 保存文件名模板（v1.4.0）：按模板给保存的文件重新起名，一次正则替换（占位符替换出来的文字不会被二次展开）。
@@ -319,6 +322,8 @@ object Formats {
             "群号" to groupCode.coerceAtLeast(0L).toString(),
             "上传者" to uploader.trim().ifEmpty { "未知上传者" },
             "日期" to dateOf(uploadTimeSec),
+            // v1.7.8：月日占位符（MM-dd，两位补零）
+            "月日" to monthDayOf(uploadTimeSec),
             // v1.7.3：时间拆分占位符
             "年" to yearOf(uploadTimeSec),
             "月" to monthNumOf(uploadTimeSec),
@@ -417,6 +422,12 @@ object Formats {
         return runCatching {
             SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(uploadTimeSec * 1000L))
         }.getOrDefault("未知时间")
+    }
+
+    /** v1.7.8：上传时间（秒）→ 月日 MM-dd（两位补零，如 01-07）；缺失/失败返回「未知时间」。 */
+    fun monthDayOf(uploadTimeSec: Long): String {
+        val d = dateOf(uploadTimeSec)
+        return if (d == "未知时间" || d.length < 10) "未知时间" else d.substring(5, 10)
     }
 
     /**

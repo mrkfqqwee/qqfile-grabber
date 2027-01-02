@@ -664,4 +664,32 @@ class FilterDraftTest {
         assertFalse(bad.excludeNameSpace)
         assertTrue(bad.nameEndsWithDigit)
     }
+
+    // ---------- v1.7.8 新增 4 个开关 ----------
+
+    @Test
+    fun v178Fields_roundTrip_and_oldDraftDefaults() {
+        val d = FilterDraft(
+            nameEndsWithLetter = true,
+            excludeNameEndsWithLetter = false,
+            excludeNameStartsWithDigit = true,
+            nameEndsWithCjk = true,
+        )
+        val back = FilterDraft.decode(d.encode())
+        assertEquals(d, back)
+        assertTrue(back.nameEndsWithLetter)
+        assertFalse(back.excludeNameEndsWithLetter)
+        assertTrue(back.excludeNameStartsWithDigit)
+        assertTrue(back.nameEndsWithCjk)
+        val old = FilterDraft.decode("types=doc\nnameHasSpace=true\n")
+        assertFalse(old.nameEndsWithLetter)
+        assertFalse(old.excludeNameEndsWithLetter)
+        assertFalse(old.excludeNameStartsWithDigit)
+        assertFalse(old.nameEndsWithCjk)
+        assertTrue(old.nameHasSpace)
+        val bad = FilterDraft.decode("nameEndsWithLetter=1\nexcludeNameEndsWithLetter=yes\nnameEndsWithCjk=true\n")
+        assertFalse(bad.nameEndsWithLetter)
+        assertFalse(bad.excludeNameEndsWithLetter)
+        assertTrue(bad.nameEndsWithCjk)
+    }
 }

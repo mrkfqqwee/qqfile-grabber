@@ -6,6 +6,7 @@ package io.github.qqfilegrabber.core
  * - [UPLOADER] 按上传者名字
  * - [MONTH] 按上传年月（yyyy-MM）
  * - [YEAR] 按上传年份（v1.7.7；yyyy，如 2027，上传时间缺失放「未知时间」）
+ * - [YEAR_TYPE] 按年份 + 类型两级目录（v1.7.8；<yyyy>/<类型>，上传时间缺失用「未知时间」）
  * - [WEEK] 按上传周（v1.4.2；v1.4.3 改用周纪年 YYYY-Www，如 2027-W01，上传时间缺失放「未知时间」）
  * - [WEEKDAY] 按上传星期（v1.7.1；北京时间 周一~周日，上传时间缺失放「未知时间」）
  * - [EXT] 按扩展名（v1.3.0；小写，如 pdf / apk，无后缀放「无后缀」）
@@ -23,6 +24,7 @@ enum class DirLayout(val key: String, val label: String) {
     UPLOADER("uploader", "按上传者"),
     MONTH("month", "按年月"),
     YEAR("year", "按年份"),
+    YEAR_TYPE("year_type", "按年份+类型"),
     WEEK("week", "按上传周"),
     WEEKDAY("weekday", "按上传星期"),
     EXT("ext", "按扩展名"),

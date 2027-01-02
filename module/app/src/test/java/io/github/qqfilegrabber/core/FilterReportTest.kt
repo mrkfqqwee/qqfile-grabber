@@ -186,4 +186,26 @@ class FilterReportTest {
         assertTrue(ex.contains("排除文件名含空格：是"))
         assertTrue(ex.contains("保存目录结构：按年份"))
     }
+
+    @Test
+    fun v178_newEndingAndStartConditionsListed() {
+        val txt = FilterReport.build(
+            ScanConfig(
+                nameEndsWithLetter = true,
+                excludeNameEndsWithLetter = false,
+                excludeNameStartsWithDigit = true,
+                nameEndsWithCjk = true,
+                dirLayout = DirLayout.YEAR_TYPE.key,
+            ),
+            version = "1.7.8",
+        )
+        assertTrue(txt.contains("只抓文件名主体以英文字母结尾：是"))
+        assertTrue(txt.contains("排除文件名主体以数字开头：是"))
+        assertTrue(txt.contains("只抓文件名主体以中文结尾：是"))
+        assertTrue(txt.contains("保存目录结构：按年份+类型"))
+        assertTrue(txt.contains("v1.7.8"))
+        assertFalse(txt.contains("排除文件名主体以英文字母结尾"))
+        val ex = FilterReport.build(ScanConfig(excludeNameEndsWithLetter = true))
+        assertTrue(ex.contains("排除文件名主体以英文字母结尾：是"))
+    }
 }

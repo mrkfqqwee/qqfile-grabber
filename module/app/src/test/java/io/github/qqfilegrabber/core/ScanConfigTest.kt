@@ -1620,4 +1620,67 @@ class ScanConfigTest {
         assertTrue(combo.matches(entry("ok.pdf", size = 101L), now))
         assertFalse(combo.matches(entry("tooBig.pdf", size = 2001L), now))
     }
+
+    // ---------- v1.7.8：主体字母结尾 / 排除数字开头 / 主体中文结尾 ----------
+
+    @Test
+    fun v178_nameEndsWithLetter_andExclude() {
+        val ends = ScanConfig(nameEndsWithLetter = true)
+        assertTrue(ends.matches(entry("report.pdf"), now))
+        assertTrue(ends.matches(entry("第3课a.pptx"), now))
+        assertTrue(ends.matches(entry("report .pdf"), now)) // 主体尾部空白忽略
+        assertTrue(ends.matches(entry("报告Ａ.pdf"), now)) // 全角字母也算
+        assertTrue(ends.matches(entry("Report"), now)) // 无扩展名整个主体判断
+        assertFalse(ends.matches(entry("第3课2.pdf"), now))
+        assertFalse(ends.matches(entry("第3课.pdf"), now))
+        assertFalse(ends.matches(entry("讲义.pdf"), now))
+        assertFalse(ends.matches(entry("report1.pdf"), now))
+        assertFalse(ends.matches(entry("123.mp3"), now)) // 扩展名 mp3 的 p 不算，主体 123 以数字结尾
+        val ex = ScanConfig(excludeNameEndsWithLetter = true)
+        assertFalse(ex.matches(entry("report.pdf"), now))
+        assertFalse(ex.matches(entry("第3课a.pptx"), now))
+        assertTrue(ex.matches(entry("第3课2.pdf"), now))
+        assertTrue(ex.matches(entry("讲义.pdf"), now))
+        // 和排除含字母同时开：以字母结尾的被排除，其他保留
+        val both = ScanConfig(excludeNameLetter = true, excludeNameEndsWithLetter = true)
+        assertFalse(both.matches(entry("report.pdf"), now))
+        assertTrue(both.matches(entry("讲义.pdf"), now))
+    }
+
+    @Test
+    fun v178_excludeNameStartsWithDigit() {
+        val ex = ScanConfig(excludeNameStartsWithDigit = true)
+        assertFalse(ex.matches(entry("01_讲义.pdf"), now))
+        assertFalse(ex.matches(entry(" 2027 期末.docx"), now))
+        assertFalse(ex.matches(entry("１.pdf"), now)) // 全角数字也算
+        assertTrue(ex.matches(entry("第1课.pdf"), now)) // 数字在中间不算
+        assertTrue(ex.matches(entry("a1.pdf"), now))
+        assertTrue(ex.matches(entry("讲义.pdf"), now))
+        // 和只抓数字开头互斥（老草稿双开时两边叠加无命中）
+        val both = ScanConfig(nameStartsWithDigit = true, excludeNameStartsWithDigit = true)
+        assertFalse(both.matches(entry("01_讲义.pdf"), now))
+        assertFalse(both.matches(entry("讲义.pdf"), now))
+        // 和排除含数字含义不同：只排除数字开头的，不排除中间/结尾带数字的
+        val onlyStart = ScanConfig(excludeNameStartsWithDigit = true, excludeNameDigit = false)
+        assertTrue(onlyStart.matches(entry("第1课.pdf"), now))
+        assertFalse(ScanConfig(excludeNameDigit = true).matches(entry("第1课.pdf"), now))
+    }
+
+    @Test
+    fun v178_nameEndsWithCjk() {
+        val ends = ScanConfig(nameEndsWithCjk = true)
+        assertTrue(ends.matches(entry("数学第12课.pdf"), now))
+        assertTrue(ends.matches(entry("语文期末复习.pdf"), now))
+        assertTrue(ends.matches(entry("中文 .pdf"), now)) // 主体尾部空白忽略
+        assertTrue(ends.matches(entry("报告"), now)) // 无扩展名
+        assertTrue(ends.matches(entry("𠮷.pdf"), now)) // 扩展 B 生僻字
+        assertFalse(ends.matches(entry("数学第12课2.pdf"), now))
+        assertFalse(ends.matches(entry("报告a.pdf"), now))
+        assertFalse(ends.matches(entry("abc.pdf"), now))
+        assertFalse(ends.matches(entry("𠮷a.pdf"), now))
+        // 和排除含中文叠加：含中文的都被排除、无命中的；不含中文的也被「以中文结尾」卡掉
+        val both = ScanConfig(nameEndsWithCjk = true, excludeNameCjk = true)
+        assertFalse(both.matches(entry("数学第12课.pdf"), now))
+        assertFalse(both.matches(entry("abc.pdf"), now))
+    }
 }

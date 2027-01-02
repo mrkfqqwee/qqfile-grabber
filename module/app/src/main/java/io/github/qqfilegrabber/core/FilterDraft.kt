@@ -128,6 +128,11 @@ data class FilterDraft(
     val nameEndsWithDigit: Boolean = false,
     val excludeMinMb: String = "",
     val excludeMaxMb: String = "",
+    // ---- v1.7.8 新增 ----
+    val nameEndsWithLetter: Boolean = false,
+    val excludeNameEndsWithLetter: Boolean = false,
+    val excludeNameStartsWithDigit: Boolean = false,
+    val nameEndsWithCjk: Boolean = false,
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -241,6 +246,11 @@ data class FilterDraft(
         append("nameEndsWithDigit=").append(nameEndsWithDigit).append('\n')
         append("excludeMinMb=").append(sanitize(excludeMinMb)).append('\n')
         append("excludeMaxMb=").append(sanitize(excludeMaxMb)).append('\n')
+        // v1.7.8
+        append("nameEndsWithLetter=").append(nameEndsWithLetter).append('\n')
+        append("excludeNameEndsWithLetter=").append(excludeNameEndsWithLetter).append('\n')
+        append("excludeNameStartsWithDigit=").append(excludeNameStartsWithDigit).append('\n')
+        append("nameEndsWithCjk=").append(nameEndsWithCjk).append('\n')
     }
 
     companion object {
@@ -363,6 +373,10 @@ data class FilterDraft(
                     "nameEndsWithDigit" -> d.copy(nameEndsWithDigit = v.toBoolean())
                     "excludeMinMb" -> d.copy(excludeMinMb = v)
                     "excludeMaxMb" -> d.copy(excludeMaxMb = v)
+                    "nameEndsWithLetter" -> d.copy(nameEndsWithLetter = v.toBoolean())
+                    "excludeNameEndsWithLetter" -> d.copy(excludeNameEndsWithLetter = v.toBoolean())
+                    "excludeNameStartsWithDigit" -> d.copy(excludeNameStartsWithDigit = v.toBoolean())
+                    "nameEndsWithCjk" -> d.copy(nameEndsWithCjk = v.toBoolean())
                     else -> d
                 }
             }

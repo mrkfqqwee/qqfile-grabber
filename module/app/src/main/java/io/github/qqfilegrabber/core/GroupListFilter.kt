@@ -25,6 +25,15 @@ object GroupListFilter {
         onlyUnchecked: Boolean = false,
     ): List<GroupFilterItem> {
         val q = query.trim()
+        // v1.7.8：搜索词支持「-排除词」（空格分隔；如「学习 -家长 -2024」）。
+        // 没有 -排除词 时保持原来的整串包含匹配（老行为不变）；有排除词时，前面的正向词全部命中、排除词任意命中即剔除。
+        val rawTokens = q.split(' ', '\t', '\n', '\r', '\u3000').filter { it.isNotEmpty() }
+        val negatives = rawTokens.filter { it.startsWith("-") && it.length > 1 }.map { it.substring(1) }
+        val positives = rawTokens.filter { !(it.startsWith("-") && it.length > 1) }
+        fun hit(g: GroupFilterItem, token: String): Boolean =
+            g.display.contains(token, ignoreCase = true) ||
+                g.name.contains(token, ignoreCase = true) ||
+                g.code.toString().contains(token, ignoreCase = true)
         return items.filter { g ->
             if (onlyChecked && !g.checked) {
                 false
@@ -32,13 +41,24 @@ object GroupListFilter {
                 false
             } else if (onlyStarred && !g.starred) {
                 false
+            } else if (negatives.isEmpty()) {
+                q.isEmpty() || hit(g, q)
             } else {
-                q.isEmpty() ||
-                    g.display.contains(q, ignoreCase = true) ||
-                    g.name.contains(q, ignoreCase = true) ||
-                    g.code.toString().contains(q)
+                positives.all { hit(g, it) } && negatives.none { hit(g, it) }
             }
         }
+    }
+
+    /**
+     * v1.7.8：取消勾选「当前列表里显示出来的群」，只动显示出来的这些群号（筛选范围外的已勾选群保持不变）。
+     * 返回真正从 [checked] 里移除掉的群数。
+     */
+    fun unselectShown(checked: MutableSet<Long>, shown: List<Long>): Int {
+        var removed = 0
+        for (code in shown) {
+            if (checked.remove(code)) removed++
+        }
+        return removed
     }
 
     /** v1.7.3：群列表排序方式（默认顺序保持原顺序；按群名忽略大小写，空名用显示名；按群号升序）。 */

@@ -24,6 +24,7 @@ import io.github.qqfilegrabber.core.GroupTarget
 import io.github.qqfilegrabber.core.HtmlReport
 import io.github.qqfilegrabber.core.HourStatsCsv
 import io.github.qqfilegrabber.core.LargestFilesCsv
+import io.github.qqfilegrabber.core.WeekStatsCsv
 import io.github.qqfilegrabber.core.WeekdayStatsCsv
 import io.github.qqfilegrabber.core.YearStatsCsv
 import io.github.qqfilegrabber.core.JobPlanner
@@ -1023,6 +1024,24 @@ object GrabController {
             val rows = QuarterStatsCsv.rows(list)
             val path = sink.writeText("上传季度统计_$ts.csv", QuarterStatsCsv.build(list))
             if (path != null) GrabLog.i("上传季度统计已导出：$path（${rows.size} 个季度 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按上传周统计 CSV（v1.7.8）：把当前命中按上传周（YYYY-Www）汇总写到 保存根目录/上传周统计_时间.csv；
+     * 没有命中或写盘失败返回 null。
+     */
+    fun exportWeekStatsCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = WeekStatsCsv.rows(list)
+            val path = sink.writeText("上传周统计_$ts.csv", WeekStatsCsv.build(list))
+            if (path != null) GrabLog.i("上传周统计已导出：$path（${rows.size} 个周 / ${list.size} 个文件）")
             path
         }.getOrNull()
     }

@@ -121,6 +121,11 @@ class FilterCodecTest {
         nameEndsWithDigit = true,
         excludeMinMb = "0.5",
         excludeMaxMb = "50",
+        // v1.7.8
+        nameEndsWithLetter = true,
+        excludeNameEndsWithLetter = false,
+        excludeNameStartsWithDigit = true,
+        nameEndsWithCjk = true,
     )
 
     @Test
