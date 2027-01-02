@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.7.11"
+    const val VERSION = "1.7.12"
 
     private val started = AtomicBoolean(false)
 
@@ -251,6 +251,12 @@ object GrabServer {
         // v1.7.10：按文件名长度统计 CSV
         "exportNameLenStats" -> {
             val path = GrabController.exportNameLenStatsCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        // v1.7.12：按上传日期统计 CSV
+        "exportDayStats" -> {
+            val path = GrabController.exportDayStatsCsv()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("没有可导出的命中文件，或写不进保存目录")
         }
@@ -525,6 +531,12 @@ object GrabServer {
             excludeNameStartsWithLetter = c.optBoolean("excludeNameStartsWithLetter", false),
             excludeNameEndsWithCjk = c.optBoolean("excludeNameEndsWithCjk", false),
             excludeNameEndsWithDigit = c.optBoolean("excludeNameEndsWithDigit", false),
+            // ---- v1.7.12 新增 ----
+            keywordMinHits = c.optInt("keywordMinHits", 0).coerceIn(0, 1000),
+            excludeKeywordMinHits = c.optInt("excludeKeywordMinHits", 0).coerceIn(0, 1000),
+            extAll = c.optBoolean("extAll", false),
+            excludeMinFolderDepth = c.optInt("excludeMinFolderDepth", 0).coerceIn(0, 100),
+            excludeMaxFolderDepth = c.optInt("excludeMaxFolderDepth", 0).coerceIn(0, 100),
         )
     }
 

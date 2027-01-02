@@ -599,7 +599,7 @@ class FormatsTest {
         assertTrue(DirLayout.KEYS.contains("weekday"))
         assertEquals(DirLayout.WEEKDAY, DirLayout.fromKey("weekday"))
         assertEquals("按上传星期", DirLayout.labelOf("weekday"))
-        assertEquals(17, DirLayout.KEYS.size) // v1.7.5 新增按类型+扩展名
+        assertEquals(18, DirLayout.KEYS.size) // v1.7.5 新增按类型+扩展名
         // 1700000000 = 北京时间 2023-11-15 14:13:20，周三
         assertEquals("周三", Formats.weekdayOf(1700000000L))
         assertEquals(
@@ -656,7 +656,7 @@ class FormatsTest {
     @Test
     fun v173_dirLayout_extMonth_withNfkcAndUnknownTime() {
         assertTrue(DirLayout.KEYS.contains("ext_month"))
-        assertEquals(17, DirLayout.KEYS.size)
+        assertEquals(18, DirLayout.KEYS.size)
         assertEquals(DirLayout.EXT_MONTH, DirLayout.fromKey("ext_month"))
         assertEquals("按扩展名+年月", DirLayout.labelOf("ext_month"))
         val t = 1700000000L
@@ -739,7 +739,7 @@ class FormatsTest {
         assertTrue(DirLayout.KEYS.contains("type_ext"))
         assertEquals(DirLayout.TYPE_EXT, DirLayout.fromKey("type_ext"))
         assertEquals("按类型+扩展名", DirLayout.labelOf("type_ext"))
-        assertEquals(17, DirLayout.KEYS.size)
+        assertEquals(18, DirLayout.KEYS.size)
         fun epoch(y: Int, m: Int, d: Int) =
             java.time.LocalDateTime.of(y, m, d, 10, 0).toEpochSecond(java.time.ZoneOffset.ofHours(8))
         // 四个季度 + 季度边界（3 月 31 日仍是 Q1，4 月 1 日进入 Q2）
@@ -896,5 +896,59 @@ class FormatsTest {
         // 零点边界：北京时间 2027-01-02 00:05 → 00-05
         val t = java.time.LocalDateTime.of(2027, 1, 2, 0, 5).toEpochSecond(java.time.ZoneOffset.ofHours(8))
         assertEquals("00-05", Formats.hourMinuteOf(t))
+    }
+
+    // ---------- v1.7.12：目录结构「按上传者+年份」 / 模板占位符 {大小} ----------
+
+    @Test
+    fun v1712_dirLayout_uploaderYear_andSizePlaceholder() {
+        assertTrue(DirLayout.KEYS.contains("uploader_year"))
+        assertEquals(DirLayout.UPLOADER_YEAR, DirLayout.fromKey("uploader_year"))
+        assertEquals("按上传者+年份", DirLayout.labelOf("uploader_year"))
+        assertEquals(18, DirLayout.KEYS.size)
+        val t = java.time.LocalDateTime.of(2023, 11, 15, 6, 13).toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        assertEquals(
+            "学习群_123456/张三/2023",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.UPLOADER_YEAR, "张三", t),
+        )
+        assertEquals(
+            "学习群_123456/未知上传者/未知时间",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.UPLOADER_YEAR, "  ", 0L),
+        )
+        assertEquals(
+            "学习_群_123456/上传_者/2023",
+            Formats.relativeDir("学习/群", 123456, FileCategory.VIDEO, DirLayout.UPLOADER_YEAR, "上传/者", t),
+        )
+        // {大小} 目录模板：按格式化后的文件大小（1.50 KB / 0 B）作为单个路径片段
+        assertEquals(
+            "学习群_123456/1.50 KB/文档",
+            Formats.relativeDirTemplate("学习群", 123456, FileCategory.DOC, sizeBytes = 1536L, template = "{大小}/{分类}"),
+        )
+        assertEquals(
+            "学习群_123456/0 B",
+            Formats.relativeDirTemplate("学习群", 123456, FileCategory.DOC, sizeBytes = 0L, template = "｛大小｝"),
+        )
+        // {大小} 文件名模板
+        assertEquals(
+            "1.50 KB_讲义.pdf",
+            Formats.fileNameFromTemplate("{大小}_{原名}", "讲义.pdf", sizeBytes = 1536L),
+        )
+        assertEquals(
+            "0 B_讲义.pdf",
+            Formats.fileNameFromTemplate("{大小}_{原名}", "讲义.pdf", sizeBytes = 0L),
+        )
+        assertEquals(
+            "1.00 MB.pdf",
+            Formats.fileNameFromTemplate("{大小}", "讲义.pdf", sizeBytes = 1024L * 1024L),
+        )
+        // {大小档} 旧占位符不受影响
+        assertEquals(
+            "1-10MB_讲义.pdf",
+            Formats.fileNameFromTemplate("{大小档}_{原名}", "讲义.pdf", sizeBytes = 2L * 1024L * 1024L),
+        )
+        assertEquals(
+            "2.00 MB",
+            Formats.size(2L * 1024L * 1024L),
+        )
     }
 }

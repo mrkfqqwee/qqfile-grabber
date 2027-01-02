@@ -52,12 +52,14 @@ object FilterReport {
         addIf(conds, cfg.excludeExts.isNotEmpty(), "排除后缀：" + cfg.excludeExts.joinToString(", "))
         addIf(conds, cfg.excludeNoExt, "排除空白后缀（只要带扩展名的文件）：是")
         addIf(conds, cfg.strictExtMatch && (cfg.customExts.isNotEmpty() || cfg.excludeExts.isNotEmpty()), "后缀严格模式：是（只按扩展名完全相等匹配）")
+        addIf(conds, cfg.extAll && cfg.customExts.isNotEmpty(), "自定义后缀全部命中：是（列出的每个后缀都要各自命中；严格模式 + 多个不同后缀会一个都抓不到）")
 
         if (cfg.keyword.isNotBlank()) {
             val mode = NameMatchMode.labelOf(cfg.keywordMode)
             val parts = ArrayList<String>()
             parts.add("匹配方式：" + mode)
-            parts.add(if (cfg.keywordAll) "全部词都命中" else "任意一个词命中")
+            if (cfg.keywordMinHits > 0) parts.add("至少命中 ${cfg.keywordMinHits} 个词（优先于「全部命中 / 任意一个」）")
+            else parts.add(if (cfg.keywordAll) "全部词都命中" else "任意一个词命中")
             if (cfg.wildcard) parts.add("通配符 * / ?：开")
             if (cfg.keywordCaseSensitive) parts.add("区分大小写")
             if (cfg.keywordBaseNameOnly) parts.add("只匹配去掉扩展名的名字主体")
@@ -65,7 +67,8 @@ object FilterReport {
         }
         if (cfg.excludeKeyword.isNotBlank()) {
             val parts = ArrayList<String>()
-            if (cfg.excludeKeywordAll) parts.add("全部排除词都命中才排除") else parts.add("任意一个排除词命中就排除")
+            if (cfg.excludeKeywordMinHits > 0) parts.add("至少命中 ${cfg.excludeKeywordMinHits} 个排除词才排除（优先于「全部命中 / 任意一个」）")
+            else if (cfg.excludeKeywordAll) parts.add("全部排除词都命中才排除") else parts.add("任意一个排除词命中就排除")
             if (cfg.wildcard) parts.add("通配符 * / ?：开")
             if (cfg.keywordCaseSensitive) parts.add("区分大小写")
             if (cfg.keywordBaseNameOnly) parts.add("只匹配去掉扩展名的名字主体")
@@ -135,6 +138,11 @@ object FilterReport {
         }
         addIf(conds, cfg.minFolderDepth > 0, "所在文件夹最少层数：${cfg.minFolderDepth}")
         addIf(conds, cfg.maxFolderDepth > 0, "所在文件夹最多层数：${cfg.maxFolderDepth}")
+        if (cfg.excludeMinFolderDepth > 0 || cfg.excludeMaxFolderDepth > 0) {
+            val a = if (cfg.excludeMinFolderDepth > 0) ">= ${cfg.excludeMinFolderDepth}" else ""
+            val b = if (cfg.excludeMaxFolderDepth > 0) "<= ${cfg.excludeMaxFolderDepth}" else ""
+            conds.add("排除所在文件夹深度：" + listOf(a, b).filter { it.isNotEmpty() }.joinToString(" 且 ") + " 层的文件")
+        }
 
         addIf(conds, cfg.afterDays > 0, "只抓最近 ${cfg.afterDays} 天内上传的")
         addIf(conds, cfg.olderThanDays > 0, "只抓 ${cfg.olderThanDays} 天以前上传的")

@@ -14,7 +14,7 @@ class PreviewSortTest {
 
     @Test
     fun options_andKeyFallback() {
-        assertEquals(18, PreviewSort.OPTIONS.size) // v1.7.10 新增按名字倒序
+        assertEquals(19, PreviewSort.OPTIONS.size) // v1.7.10 新增按名字倒序
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey(null).key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("").key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("bogus").key)
@@ -200,7 +200,7 @@ class PreviewSortTest {
 
     @Test
     fun v173_optionsAndSortByExtensionFolderGroup_withTieBreakers() {
-        assertEquals(18, PreviewSort.OPTIONS.size)
+        assertEquals(19, PreviewSort.OPTIONS.size)
         assertEquals(PreviewSort.EXT_ASC, PreviewSort.fromKey(" EXT_ASC ").key)
         assertEquals("按扩展名", PreviewSort.fromKey("ext_asc").label)
         assertEquals(PreviewSort.PATH_ASC, PreviewSort.fromKey("PATH_ASC").key)
@@ -401,5 +401,35 @@ class PreviewSortTest {
         // 空列表安全、不改原列表
         assertTrue(PreviewSort.sort(emptyList(), PreviewSort.NAME_DESC).isEmpty())
         assertEquals(listOf("b.pdf", "A.pdf", "a.pdf", "C.pdf"), list.map { it.name })
+    }
+
+    // ---------- v1.7.12：按群聊→旧到新 ----------
+
+    @Test
+    fun v1712_groupTimeAsc_groupsThenOldToNew_unknownLast() {
+        fun gm(size: Long, groupName: String, name: String, time: Long, gcode: Long) = MatchEntry(
+            fileId = "id-$groupName-$name-$size-$time", name = name, folderPath = "", category = FileCategory.OTHER,
+            size = size, busId = 102, uploadTimeSec = time, groupName = groupName, groupCode = gcode,
+        )
+        val list = listOf(
+            gm(200, "B群", "b_old.pdf", 100, 200),
+            gm(100, "A群", "a_old.pdf", 100, 100),
+            gm(100, "A群", "a_new.pdf", 300, 100),
+            gm(300, "", "empty_old.pdf", 100, 300),
+            gm(100, "A群", "a_new.pdf", 400, 100),
+            gm(100, "A群", "a_zero.pdf", 0, 100),
+            gm(300, "", "empty_new.pdf", 50, 300),
+            gm(300, "", "empty_zero.pdf", 0, 300),
+        )
+        val sorted = PreviewSort.sort(list, PreviewSort.GROUP_TIME_ASC)
+        assertEquals(
+            listOf("a_old.pdf", "a_new.pdf", "a_new.pdf", "a_zero.pdf", "b_old.pdf", "empty_new.pdf", "empty_old.pdf", "empty_zero.pdf"),
+            sorted.map { it.name },
+        )
+        assertEquals(listOf(300L, 400L), sorted.filter { it.name == "a_new.pdf" }.map { it.uploadTimeSec })
+        assertEquals("按群聊→旧到新", PreviewSort.fromKey(" GROUP_TIME_ASC ").label)
+        assertEquals(PreviewSort.GROUP_TIME_ASC, PreviewSort.fromKey("group_time_asc").key)
+        // 不改原列表
+        assertEquals("b_old.pdf", list.first().name)
     }
 }

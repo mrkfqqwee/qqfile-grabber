@@ -78,6 +78,34 @@ object GroupListFilter {
         return removed
     }
 
+    /**
+     * v1.7.12：只保留「当前列表里显示的群」的勾选——把当前列表之外的已勾选群号全部清掉，列表里的勾选原样保留。
+     * 和 [selectOnlyShown] 的区别：不会把列表里原本没勾的群勾上；返回被清掉的原勾选数。
+     */
+    fun retainOnlyShown(checked: MutableSet<Long>, shown: List<Long>): Int {
+        val keep = shown.toSet()
+        var removed = 0
+        val it = checked.iterator()
+        while (it.hasNext()) {
+            if (it.next() !in keep) {
+                it.remove()
+                removed++
+            }
+        }
+        return removed
+    }
+
+    /**
+     * v1.7.12：把一批群号（如全部星标群）加入勾选集合，保留已有勾选；返回新勾上的数量。
+     */
+    fun addAll(checked: MutableSet<Long>, codes: Collection<Long>): Int {
+        var added = 0
+        for (code in codes) {
+            if (checked.add(code)) added++
+        }
+        return added
+    }
+
     /** v1.7.3：群列表排序方式（默认顺序保持原顺序；按群名忽略大小写，空名用显示名；按群号升序；v1.7.10 新增按群名长度）。 */
     enum class SortMode(val key: String, val label: String) {
         DEFAULT("default", "默认顺序"),

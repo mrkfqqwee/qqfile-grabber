@@ -265,6 +265,17 @@ data class ScanConfig(
     val excludeNameEndsWithCjk: Boolean = false,
     /** 排除文件名主体以数字结尾的文件（忽略主体尾部空白）。 */
     val excludeNameEndsWithDigit: Boolean = false,
+    // ---- v1.7.12 新增 ----
+    /** 关键词至少命中 N 个（按去重词条统计，0 = 按任意/全部规则；>0 时优先于 keywordAll；空关键词不限制）。 */
+    val keywordMinHits: Int = 0,
+    /** 排除词至少命中 N 个才排除（按去重词条统计，0 = 按任意/全部规则；>0 时优先于 excludeKeywordAll；空排除词不限制）。 */
+    val excludeKeywordMinHits: Int = 0,
+    /** 自定义后缀全部命中（v1.7.12）：开 = 每个自定义后缀词都要各自命中才抓（空后缀列表不限制）；默认关 = 任意一个命中。 */
+    val extAll: Boolean = false,
+    /** 排除所在文件夹深度下限（v1.7.12，根目录 0，0 = 不限；与上限同时满足即排除）。 */
+    val excludeMinFolderDepth: Int = 0,
+    /** 排除所在文件夹深度上限（v1.7.12，0 = 不限；只填一边时另一边不限）。 */
+    val excludeMaxFolderDepth: Int = 0,
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
@@ -556,6 +567,13 @@ data class ScanConfig(
             if (minFolderDepth > 0 && depth < minFolderDepth) return false
             if (maxFolderDepth > 0 && depth > maxFolderDepth) return false
         }
+        // v1.7.12：排除所在文件夹深度范围（根目录 0，/资料 1，/资料/子目录 2；0 = 不限；落在区间内即排除）
+        if (excludeMinFolderDepth > 0 || excludeMaxFolderDepth > 0) {
+            val depth = folderDepth(folderPath)
+            val geMin = excludeMinFolderDepth <= 0 || depth >= excludeMinFolderDepth
+            val leMax = excludeMaxFolderDepth <= 0 || depth <= excludeMaxFolderDepth
+            if (geMin && leMax) return false
+        }
         // 1d) v1.4.2：文件名长度范围（按完整文件名的字符数，去首尾空白）
         // v1.4.3 修复：按码点数（emoji 等代理对算 1 个字），之前用 String.length 会把 emoji 算成 2 个字
         if (minNameLen > 0 || maxNameLen > 0) {
@@ -576,10 +594,16 @@ data class ScanConfig(
         // 2) 类型：大类勾选 ∪ 自定义后缀 ∪ 空白后缀；三者都没填 = 不限类型（只靠名称/大小/时间过滤）
         val noTypeFilter = types.isEmpty() && customExts.isEmpty() && !noExt
         // v1.7.3：strictExtMatch 开启时自定义后缀也只按扩展名完全相等匹配（空白后缀按上面的 noExt 单独算）
-        val suffixHit = (noExt && ext.isEmpty()) || customExts.any { token ->
+        // v1.7.12：extAll 开启时每个自定义后缀词都要各自命中（空后缀列表不限制，仍走任意一个命中规则）
+        val extAny = customExts.any { token ->
             val t = extToken(token)
             if (strictExtMatch) ext.isNotEmpty() && ext == t else matchesSuffix(lower, ext, t)
         }
+        val extAllHit = customExts.isNotEmpty() && customExts.all { token ->
+            val t = extToken(token)
+            if (strictExtMatch) ext.isNotEmpty() && ext == t else matchesSuffix(lower, ext, t)
+        }
+        val suffixHit = (noExt && ext.isEmpty()) || (if (extAll) extAllHit else extAny)
         val typeOk = noTypeFilter || category in types || suffixHit
         if (!typeOk) return false
 
@@ -592,8 +616,14 @@ data class ScanConfig(
         val kwTarget = if (keywordBaseNameOnly) baseNameWithoutExt(kwName) else kwName
         val kw = if (kwCase) tokensOfRaw(keyword) else keywordTokens()
         if (kw.isNotEmpty()) {
-            val ok = if (keywordAll) kw.all { tokenHit(kwTarget, it, keywordBaseNameOnly, kwCase) }
-            else kw.any { tokenHit(kwTarget, it, keywordBaseNameOnly, kwCase) }
+            // v1.7.12：keywordMinHits > 0 时要求至少命中 N 个去重词条（优先于 keywordAll；N 大于词条数则一个都抓不到）
+            val ok = if (keywordMinHits > 0) {
+                kw.count { tokenHit(kwTarget, it, keywordBaseNameOnly, kwCase) } >= keywordMinHits
+            } else if (keywordAll) {
+                kw.all { tokenHit(kwTarget, it, keywordBaseNameOnly, kwCase) }
+            } else {
+                kw.any { tokenHit(kwTarget, it, keywordBaseNameOnly, kwCase) }
+            }
             if (!ok) return false
         }
 
@@ -601,8 +631,14 @@ data class ScanConfig(
         //    v1.7.3：excludeKeywordAll 开启时要求全部排除词都命中才排除；大小写规则同自定义名称
         val ex = if (kwCase) tokensOfRaw(excludeKeyword) else excludeTokens()
         if (ex.isNotEmpty()) {
-            val exHit = if (excludeKeywordAll) ex.all { tokenHit(kwTarget, it, keywordBaseNameOnly, kwCase) }
-            else ex.any { tokenHit(kwTarget, it, keywordBaseNameOnly, kwCase) }
+            // v1.7.12：excludeKeywordMinHits > 0 时命中至少 N 个去重排除词才排除（优先于 excludeKeywordAll）
+            val exHit = if (excludeKeywordMinHits > 0) {
+                ex.count { tokenHit(kwTarget, it, keywordBaseNameOnly, kwCase) } >= excludeKeywordMinHits
+            } else if (excludeKeywordAll) {
+                ex.all { tokenHit(kwTarget, it, keywordBaseNameOnly, kwCase) }
+            } else {
+                ex.any { tokenHit(kwTarget, it, keywordBaseNameOnly, kwCase) }
+            }
             if (exHit) return false
         }
 

@@ -269,4 +269,40 @@ class GroupListFilterTest {
             GroupListFilter.emptyingFilterAfterBatch(true, false, onlyCheckedShown, checked2),
         )
     }
+
+    @Test
+    fun v1712_retainOnlyShown_removesOutsideAndNeverAdds() {
+        val checked = mutableSetOf(1001L, 1002L, 1003L, 9999L)
+        val removed = GroupListFilter.retainOnlyShown(checked, listOf(1001L, 1002L))
+        assertEquals(2, removed)
+        assertEquals(setOf(1001L, 1002L), checked)
+        // 列表里原本没勾的群不会被顺手勾上
+        val removed2 = GroupListFilter.retainOnlyShown(checked, listOf(1001L, 1002L, 8888L))
+        assertEquals(0, removed2)
+        assertEquals(setOf(1001L, 1002L), checked)
+        // 空列表 → 清掉全部勾选
+        val all = mutableSetOf(1L, 2L)
+        assertEquals(2, GroupListFilter.retainOnlyShown(all, emptyList()))
+        assertTrue(all.isEmpty())
+        // 重复显示的群号也只算保留一次
+        val dup = mutableSetOf(1001L, 1002L, 1003L)
+        assertEquals(1, GroupListFilter.retainOnlyShown(dup, listOf(1001L, 1001L, 1002L)))
+        assertEquals(setOf(1001L, 1002L), dup)
+    }
+
+    @Test
+    fun v1712_addAll_keepsExistingAndCountsOnlyNew() {
+        val checked = mutableSetOf(1001L, 1003L)
+        val added = GroupListFilter.addAll(checked, listOf(1001L, 1002L, 1003L, 1004L, 1002L))
+        assertEquals(2, added)
+        assertEquals(setOf(1001L, 1002L, 1003L, 1004L), checked)
+        // 已经全勾上 → 新增 0
+        assertEquals(0, GroupListFilter.addAll(checked, listOf(1001L, 1002L, 1003L, 1004L)))
+        assertEquals(setOf(1001L, 1002L, 1003L, 1004L), checked)
+        // 空星标列表 → 0、不改动
+        val before = checked.toSet()
+        assertEquals(0, GroupListFilter.addAll(checked, emptyList()))
+        assertEquals(before, checked)
+    }
+
 }

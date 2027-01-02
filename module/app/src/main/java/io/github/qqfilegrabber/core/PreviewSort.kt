@@ -32,6 +32,8 @@ object PreviewSort {
     const val GROUP_TIME_DESC = "group_time_desc"
     // v1.7.10
     const val NAME_DESC = "name_desc"
+    // v1.7.12
+    const val GROUP_TIME_ASC = "group_time_asc"
 
     data class Option(val key: String, val label: String)
 
@@ -60,6 +62,8 @@ object PreviewSort {
         Option(GROUP_TIME_DESC, "按群聊→新到旧"),
         // v1.7.10
         Option(NAME_DESC, "按名字倒序"),
+        // v1.7.12
+        Option(GROUP_TIME_ASC, "按群聊→旧到新"),
     )
 
     fun fromKey(raw: String?): Option {
@@ -180,6 +184,14 @@ object PreviewSort {
                 compareBy<MatchEntry> { it.groupName.trim().lowercase(Locale.ROOT).ifEmpty { "\uFFFF" } }
                     .thenBy { it.groupCode }
                     .thenByDescending { it.uploadTimeSec }
+                    .thenBy { it.name.lowercase(Locale.ROOT) }
+                    .thenBy { it.size },
+            )
+            // v1.7.12：按群聊→旧到新（群名空排最后、按群号，再按上传时间升序、未知时间排最后；同时间按名字、再按大小）
+            GROUP_TIME_ASC -> matches.sortedWith(
+                compareBy<MatchEntry> { it.groupName.trim().lowercase(Locale.ROOT).ifEmpty { "\uFFFF" } }
+                    .thenBy { it.groupCode }
+                    .thenBy { if (it.uploadTimeSec <= 0L) Long.MAX_VALUE else it.uploadTimeSec }
                     .thenBy { it.name.lowercase(Locale.ROOT) }
                     .thenBy { it.size },
             )

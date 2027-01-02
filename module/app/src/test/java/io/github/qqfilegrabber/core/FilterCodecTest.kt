@@ -126,6 +126,12 @@ class FilterCodecTest {
         excludeNameEndsWithLetter = false,
         excludeNameStartsWithDigit = true,
         nameEndsWithCjk = true,
+        // v1.7.12
+        keywordMinHits = "2",
+        excludeKeywordMinHits = "1",
+        extAll = true,
+        excludeMinFolderDepth = "1",
+        excludeMaxFolderDepth = "2",
     )
 
     @Test
@@ -231,6 +237,12 @@ class FilterCodecTest {
         assertEquals("2026-05-01", back.excludeBeforeDate)
         assertEquals("4", back.excludeMinNameLen)
         assertEquals("40", back.excludeMaxNameLen)
+        // v1.7.12
+        assertEquals("2", back.keywordMinHits)
+        assertEquals("1", back.excludeKeywordMinHits)
+        assertTrue(back.extAll)
+        assertEquals("1", back.excludeMinFolderDepth)
+        assertEquals("2", back.excludeMaxFolderDepth)
         // v1.7.3
         assertTrue(back.strictExtMatch)
         assertTrue(back.keywordCaseSensitive)

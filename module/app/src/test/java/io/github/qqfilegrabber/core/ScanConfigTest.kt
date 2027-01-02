@@ -1724,4 +1724,107 @@ class ScanConfigTest {
         assertTrue(exDigit.matches(entry("report.pdf"), now))
         assertTrue(exDigit.matches(entry("report1a.pdf"), now))
     }
+
+    // ---------- v1.7.12：关键词/排除词至少命中 N 个、后缀全部命中、排除文件夹深度 ----------
+
+    @Test
+    fun v1712_keywordMinHits_countsDistinctTokens() {
+        val cfg = ScanConfig(types = emptySet(), keyword = "数学 讲义 期末", keywordMinHits = 2)
+        assertTrue(cfg.matches(entry("数学讲义.pdf"), now))
+        assertTrue(cfg.matches(entry("期末复习 数学.pdf"), now))
+        assertFalse(cfg.matches(entry("数学课.pdf"), now)) // 只命中 1 个
+        assertFalse(cfg.matches(entry("英语.pdf"), now)) // 0 个
+        // 重复词条按去重后计数，不能靠重复同一词凑数
+        val dup = ScanConfig(types = emptySet(), keyword = "数学 数学 数学", keywordMinHits = 2)
+        assertFalse(dup.matches(entry("数学.pdf"), now))
+        // 至少命中 N 个优先于 keywordAll
+        val priority = ScanConfig(types = emptySet(), keyword = "数学 讲义 期末", keywordAll = true, keywordMinHits = 2)
+        assertTrue(priority.matches(entry("数学讲义.pdf"), now))
+        assertFalse(priority.matches(entry("数学课.pdf"), now))
+        // N 大于去重词条数：一个都抓不到
+        assertFalse(ScanConfig(types = emptySet(), keyword = "数学 讲义", keywordMinHits = 3).matches(entry("数学讲义.pdf"), now))
+        // 留空/0 保持原规则
+        assertTrue(ScanConfig(types = emptySet(), keyword = "数学 讲义", keywordMinHits = 0).matches(entry("数学课.pdf"), now))
+        assertFalse(ScanConfig(types = emptySet(), keyword = "数学 讲义", keywordAll = true, keywordMinHits = 0).matches(entry("数学课.pdf"), now))
+        // 空关键词时不限制（N 不起作用）
+        assertTrue(ScanConfig(types = emptySet(), keyword = "", keywordMinHits = 2).matches(entry("任意.pdf"), now))
+    }
+
+    @Test
+    fun v1712_excludeKeywordMinHits_thresholdAndPriority() {
+        val cfg = ScanConfig(types = emptySet(), excludeKeyword = "旧版 备份", excludeKeywordMinHits = 2)
+        assertFalse(cfg.matches(entry("旧版备份.pdf"), now)) // 命中 2 个 → 排除
+        assertTrue(cfg.matches(entry("旧版讲义.pdf"), now)) // 只命中 1 个 → 不排除
+        assertTrue(cfg.matches(entry("备份.pdf"), now))
+        assertTrue(cfg.matches(entry("新版本.pdf"), now))
+        // 优先于 excludeKeywordAll
+        val priority = ScanConfig(types = emptySet(), excludeKeyword = "旧版 备份", excludeKeywordAll = true, excludeKeywordMinHits = 2)
+        assertTrue(priority.matches(entry("旧版讲义.pdf"), now))
+        assertFalse(priority.matches(entry("旧版备份.pdf"), now))
+        // 至少 1 个 = 任意命中就排除
+        val min1 = ScanConfig(types = emptySet(), excludeKeyword = "旧版 备份", excludeKeywordMinHits = 1)
+        assertFalse(min1.matches(entry("备份.pdf"), now))
+        assertTrue(min1.matches(entry("新版本.pdf"), now))
+        // N 大于词条数：永远不够，等于不排除
+        assertTrue(ScanConfig(types = emptySet(), excludeKeyword = "旧版 备份", excludeKeywordMinHits = 3).matches(entry("旧版备份.pdf"), now))
+        // 空排除词/0 保持原规则
+        assertTrue(ScanConfig(types = emptySet(), excludeKeyword = "", excludeKeywordMinHits = 2).matches(entry("任意.pdf"), now))
+        assertFalse(ScanConfig(types = emptySet(), excludeKeyword = "旧版 备份", excludeKeywordMinHits = 0).matches(entry("旧版.pdf"), now))
+        assertTrue(ScanConfig(types = emptySet(), excludeKeyword = "旧版 备份", excludeKeywordAll = true, excludeKeywordMinHits = 0).matches(entry("旧版.pdf"), now))
+    }
+
+    @Test
+    fun v1712_extAll_requiresEveryCustomSuffix_andUnionsNoExt() {
+        val any = ScanConfig(types = emptySet(), customExts = setOf("pdf", "zip"))
+        assertTrue(any.matches(entry("a.pdf"), now))
+        assertTrue(any.matches(entry("b.zip"), now))
+        assertFalse(any.matches(entry("c.txt"), now))
+        val all = ScanConfig(types = emptySet(), customExts = setOf("pdf", "zip"), extAll = true)
+        assertFalse(all.matches(entry("a.pdf"), now))
+        assertFalse(all.matches(entry("b.zip"), now))
+        assertFalse(all.matches(entry("c.txt"), now))
+        // 同一个文件能分别命中两个后缀词才算全部命中：pdf 命中扩展名，v2 命中基名结尾
+        val combo = ScanConfig(types = emptySet(), customExts = setOf("pdf", "v2"), extAll = true)
+        assertTrue(combo.matches(entry("a_v2.pdf"), now))
+        assertFalse(combo.matches(entry("a_v3.pdf"), now))
+        // 严格模式 + 多个不同后缀：扩展名不可能同时等于两个不同值 → 一个都抓不到
+        val strict = ScanConfig(types = emptySet(), customExts = setOf("pdf", "v2"), extAll = true, strictExtMatch = true)
+        assertFalse(strict.matches(entry("a_v2.pdf"), now))
+        // 空自定义后缀列表 + extAll：不限制
+        assertTrue(ScanConfig(types = emptySet(), extAll = true).matches(entry("a.pdf"), now))
+        // 空白后缀 noExt 仍按并集生效
+        val withNoExt = ScanConfig(types = emptySet(), customExts = setOf("pdf", "v2"), extAll = true, noExt = true)
+        assertTrue(withNoExt.matches(entry("README"), now))
+        assertFalse(withNoExt.matches(entry("other.txt"), now))
+        // 默认关 = 任意一个命中
+        assertTrue(ScanConfig(types = emptySet(), customExts = setOf("pdf", "v2")).matches(entry("a_v2.pdf"), now))
+    }
+
+    @Test
+    fun v1712_excludeFolderDepth_inclusiveRange_andOneSided() {
+        val cfg = ScanConfig(types = emptySet(), excludeMinFolderDepth = 1, excludeMaxFolderDepth = 2)
+        assertTrue(cfg.matches(entry("a.pdf"), now, "")) // 根目录 0 层，不在 1~2
+        assertFalse(cfg.matches(entry("a.pdf"), now, "/资料")) // 1 层
+        assertFalse(cfg.matches(entry("a.pdf"), now, "/资料/子目录")) // 2 层
+        assertTrue(cfg.matches(entry("a.pdf"), now, "/资料/子目录/深层")) // 3 层
+        assertTrue(cfg.matches(entry("a.pdf"), now, "/a/b/c/d")) // 4 层
+        // 只填下限
+        val onlyMin = ScanConfig(types = emptySet(), excludeMinFolderDepth = 2)
+        assertTrue(onlyMin.matches(entry("a.pdf"), now, "/资料"))
+        assertFalse(onlyMin.matches(entry("a.pdf"), now, "/资料/子目录"))
+        assertFalse(onlyMin.matches(entry("a.pdf"), now, "/资料/子目录/深层"))
+        // 只填上限
+        val onlyMax = ScanConfig(types = emptySet(), excludeMaxFolderDepth = 1)
+        assertFalse(onlyMax.matches(entry("a.pdf"), now, ""))
+        assertFalse(onlyMax.matches(entry("a.pdf"), now, "/资料"))
+        assertTrue(onlyMax.matches(entry("a.pdf"), now, "/资料/子目录"))
+        // 0/0 不排除
+        assertTrue(ScanConfig(types = emptySet(), excludeMinFolderDepth = 0, excludeMaxFolderDepth = 0).matches(entry("a.pdf"), now, "/资料"))
+        // 和「所在文件夹最少/最多层数」包含条件独立叠加
+        val combo = ScanConfig(types = emptySet(), minFolderDepth = 1, excludeMinFolderDepth = 2)
+        assertFalse(combo.matches(entry("a.pdf"), now, "")) // 包含条件最少 1 层不满足
+        assertTrue(combo.matches(entry("a.pdf"), now, "/资料")) // 1 层：包含通过、排除不命中
+        assertFalse(combo.matches(entry("a.pdf"), now, "/资料/子目录")) // 2 层被排除
+    }
+
 }

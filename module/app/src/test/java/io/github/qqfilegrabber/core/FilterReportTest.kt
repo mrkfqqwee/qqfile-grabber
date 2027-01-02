@@ -230,4 +230,47 @@ class FilterReportTest {
         assertFalse(plain.contains("只抓文件名主体以英文字母开头"))
         assertFalse(plain.contains("排除文件名主体以数字结尾"))
     }
+
+    @Test
+    fun v1712_newConditionLinesListed() {
+        val txt = FilterReport.build(
+            ScanConfig(
+                customExts = setOf("pdf", "v2"),
+                extAll = true,
+                keyword = "数学 讲义 期末",
+                keywordAll = true,
+                keywordMinHits = 2,
+                excludeKeyword = "旧版 备份",
+                excludeKeywordAll = true,
+                excludeKeywordMinHits = 1,
+                excludeMinFolderDepth = 1,
+                excludeMaxFolderDepth = 2,
+            ),
+            version = "1.7.12",
+        )
+        assertTrue(txt.contains("自定义后缀：pdf, v2"))
+        assertTrue(txt.contains("自定义后缀全部命中：是"))
+        assertTrue(txt.contains("至少命中 2 个词（优先于「全部命中 / 任意一个」）"))
+        assertTrue(txt.contains("至少命中 1 个排除词才排除（优先于「全部命中 / 任意一个」）"))
+        assertTrue(txt.contains("排除所在文件夹深度：>= 1 且 <= 2 层的文件"))
+        assertTrue(txt.contains("v1.7.12"))
+        // 只填一边的排除深度 / 只填下限关键词
+        val one = FilterReport.build(
+            ScanConfig(keyword = "数学 讲义", keywordMinHits = 2, excludeMaxFolderDepth = 2),
+            version = "1.7.12",
+        )
+        assertTrue(one.contains("至少命中 2 个词"))
+        assertTrue(one.contains("排除所在文件夹深度：<= 2 层的文件"))
+        val minOnly = FilterReport.build(ScanConfig(excludeMinFolderDepth = 3), version = "1.7.12")
+        assertTrue(minOnly.contains("排除所在文件夹深度：>= 3 层的文件"))
+        // 默认配置不误报
+        val plain = FilterReport.build(ScanConfig())
+        assertFalse(plain.contains("自定义后缀全部命中"))
+        assertFalse(plain.contains("排除所在文件夹深度"))
+        assertFalse(plain.contains("至少命中"))
+        // 只勾 extAll 但没填自定义后缀：不列入条件
+        val noExtList = FilterReport.build(ScanConfig(extAll = true))
+        assertFalse(noExtList.contains("自定义后缀全部命中"))
+    }
+
 }

@@ -8,7 +8,7 @@ import java.util.Locale
 /** 小工具：大小/时间格式化、路径片段清洗。全部是纯 Kotlin，单元测试直接覆盖。 */
 object Formats {
     private val ILLEGAL = Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]")
-    private val TEMPLATE_TOKEN = Regex("\\{(群名|群号|分类|类型|扩展名|上传者|年月|日期|月日|年|月|日|时|时分|季度|周|大小档|星期|下载次数|MD5前8|md5前8)\\}")
+    private val TEMPLATE_TOKEN = Regex("\\{(群名|群号|分类|类型|扩展名|上传者|年月|日期|月日|年|月|日|时|时分|季度|周|大小|大小档|星期|下载次数|MD5前8|md5前8)\\}")
 
     /**
      * v1.4.9 修复：按长度截断时不要从中间劈开 emoji 等代理对（UTF-16 两个 char），
@@ -104,6 +104,7 @@ object Formats {
      * - 按类型+上传者（v1.5.0）：<群名_群号>/<类型>/<上传者>（空上传者用「未知上传者」）
      * - 按年月+类型（v1.6.0）：<群名_群号>/<yyyy-MM>/<类型>（上传时间缺失用「未知时间」）
      * - 按上传者+年月（v1.7.0）：<群名_群号>/<上传者>/<yyyy-MM>（空上传者用「未知上传者」，上传时间缺失用「未知时间」）
+     * - 按上传者+年份（v1.7.12）：<群名_群号>/<上传者>/<yyyy>（空上传者用「未知上传者」，上传时间缺失用「未知时间」）
      * - 按扩展名+年月（v1.7.3）：<群名_群号>/<扩展名小写或 无后缀>/<yyyy-MM>（上传时间缺失用「未知时间」）
      * - 不分目录：<群名_群号>
      * - 自定义目录（v1.3.4）：<群名_群号>/<按 [dirTemplate] 展开的各级目录>，空模板/展开为空时退回「按类型」
@@ -158,6 +159,9 @@ object Formats {
             // v1.7.10：按上传者 + 类型（<上传者>/<类型>，空上传者用「未知上传者」）
             DirLayout.UPLOADER_TYPE ->
                 "$group/${pathSegment(uploader.ifBlank { "未知上传者" }, "未知上传者")}/${pathSegment(category.label, "其他")}"
+            // v1.7.12：按上传者 + 年份（<上传者>/<yyyy>，空上传者用「未知上传者」、时间缺失用「未知时间」）
+            DirLayout.UPLOADER_YEAR ->
+                "$group/${pathSegment(uploader.ifBlank { "未知上传者" }, "未知上传者")}/${yearOf(uploadTimeSec)}"
             DirLayout.FLAT -> group
             DirLayout.TEMPLATE -> relativeDirTemplate(
                 groupName, groupCode, category, uploader, uploadTimeSec, effName, sizeBytes, dirTemplate,
@@ -168,9 +172,9 @@ object Formats {
 
     /**
      * 自定义保存目录模板（v1.3.4）：群目录下的相对目录（不含「群名_群号」那一层）。
-     * 支持的占位符（全角大括号 ｛｝ 也认）：{群名} {群号} {分类}（{类型} 同义）{扩展名} {上传者} {年月} {日期} {大小档}
+     * 支持的占位符（全角大括号 ｛｝ 也认）：{群名} {群号} {分类}（{类型} 同义）{扩展名} {上传者} {年月} {日期} {大小} {大小档}
      * （v1.5.0 起新增 {星期} {下载次数} {MD5前8}；v1.7.3 新增 {年} {月} {日} {时}，其中 {月} {日} {时} 为两位补零，
-     * {时} 按北京时间 UTC+8 0~23 点；时间缺失统一为「未知时间」）。
+     * {时} 按北京时间 UTC+8 0~23 点；时间缺失统一为「未知时间」；v1.7.12 新增 {大小} = 格式化后的文件大小，如 1.50 MB）。
      * 模板可以用 / 或 \ 分成多级目录；每一级都会清洗非法字符并丢掉空段 / . / ..，防止跳出保存目录。
      * 模板为空、或清洗后一级目录都不剩时，退回按类型目录（和默认行为一致）。
      */
@@ -212,6 +216,7 @@ object Formats {
                 "时分" -> pathSegment(hourMinuteOf(uploadTimeSec), "未知时间")
                 "季度" -> pathSegment(quarterOf(uploadTimeSec), "未知时间")
                 "周" -> pathSegment(weekOf(uploadTimeSec), "未知时间")
+                "大小" -> pathSegment(size(sizeBytes), "0 B")
                 "大小档" -> pathSegment(sizeBucket(sizeBytes), "其他")
                 "星期" -> pathSegment(weekdayOf(uploadTimeSec), "未知时间")
                 "下载次数" -> downloadTimes.coerceAtLeast(0).toString()
@@ -283,7 +288,7 @@ object Formats {
     }
 
     /** v1.4.0 保存文件名模板不认识的原样保留；v1.4.9 起匹配这 12 个占位符；v1.5.0 起再新增 {星期} {下载次数} {MD5前8}。 */
-    private val NAME_TEMPLATE_TOKEN = Regex("\\{(原名|基名|扩展名|群名|群号|上传者|日期|月日|年|月|日|时|时分|季度|周|序号|分类|类型|年月|大小档|星期|下载次数|MD5前8|md5前8)\\}")
+    private val NAME_TEMPLATE_TOKEN = Regex("\\{(原名|基名|扩展名|群名|群号|上传者|日期|月日|年|月|日|时|时分|季度|周|序号|分类|类型|年月|大小|大小档|星期|下载次数|MD5前8|md5前8)\\}")
 
     /**
      * 保存文件名模板（v1.4.0）：按模板给保存的文件重新起名，一次正则替换（占位符替换出来的文字不会被二次展开）。
@@ -291,7 +296,8 @@ object Formats {
      * {上传者}（空 = 未知上传者）、{日期}（上传日期 yyyy-MM-dd；缺失 = 未知时间）、{序号}（从 1 开始）。
      * 模板里没写 {原名} 也没写 {扩展名} 时，自动在末尾补上原扩展名（避免下出来的文件没后缀打不开）。
      * v1.4.9 新增 {分类}（{类型} 同义；不传按「其他」）、{年月}（上传月份 yyyy-MM，缺失 = 未知时间）、
-     * {大小档}（同目录结构的 小于1MB / 1-10MB / 10-100MB / 100MB以上）。
+     * {大小档}（同目录结构的 小于1MB / 1-10MB / 10-100MB / 100MB以上）、
+     * v1.7.12 新增 {大小}（格式化后的文件大小，如 1.50 MB / 0 B）。
      * v1.5.0 新增 {星期}（北京时间 周一~周日；缺失 = 未知时间）、{下载次数}（不传按 0）、
      * {MD5前8}（前 8 位小写；没有 MD5 = 无MD5）。
      * v1.7.2 修复：新增 [nfkc] 开关（和扫描的「全角转半角（NFKC）」保持一致）；开启时
@@ -341,6 +347,7 @@ object Formats {
             "分类" to (category?.label ?: "其他"),
             "类型" to (category?.label ?: "其他"),
             "年月" to monthOf(uploadTimeSec),
+            "大小" to size(sizeBytes),
             "大小档" to sizeBucket(sizeBytes),
             "星期" to weekdayOf(uploadTimeSec),
             "下载次数" to downloadTimes.coerceAtLeast(0).toString(),

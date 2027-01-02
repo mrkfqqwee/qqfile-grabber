@@ -279,6 +279,12 @@ class MainActivity : Activity() {
     private lateinit var cbExcludeNameStartsWithLetter: CheckBox
     private lateinit var cbExcludeNameEndsWithCjk: CheckBox
     private lateinit var cbExcludeNameEndsWithDigit: CheckBox
+    // ---- v1.7.12 新增控件 ----
+    private lateinit var cbExtAll: CheckBox
+    private lateinit var etKeywordMinHits: EditText
+    private lateinit var etExcludeKeywordMinHits: EditText
+    private lateinit var etExcludeMinFolderDepth: EditText
+    private lateinit var etExcludeMaxFolderDepth: EditText
     private var previewLimit: Int = PreviewLimit.DEFAULT
     private val previewLimitButtons = LinkedHashMap<Int, Button>()
     private lateinit var filePrefixFavRow: LinearLayout
@@ -449,6 +455,14 @@ class MainActivity : Activity() {
         val rowGroupSelectOnly = row(c1)
         val btnSelectOnlyShown = button(rowGroupSelectOnly, "只勾选当前列表（清掉其他勾选）", primary = false)
         btnSelectOnlyShown.setOnClickListener { selectOnlyShownGroups() }
+        // v1.7.12：只保留当前列表里已勾选的群（清掉列表外的勾选，不新勾）
+        val rowGroupKeep = row(c1)
+        val btnRetainOnlyShown = button(rowGroupKeep, "清掉当前列表外的勾选（只保留列表里已勾的群）", primary = false)
+        btnRetainOnlyShown.setOnClickListener { retainOnlyShownGroups() }
+        // v1.7.12：一键勾选全部星标群（保留已勾选）
+        val rowGroupAllFav = row(c1)
+        val btnSelectAllFav = button(rowGroupAllFav, "勾选全部星标群（保留已勾选）", primary = false)
+        btnSelectAllFav.setOnClickListener { selectAllFavGroups() }
         val rowRefresh2 = row(c1)
         val btnRefresh = button(rowRefresh2, "刷新群列表", primary = false)
         btnRefresh.setOnClickListener { loadGroups() }
@@ -623,6 +637,14 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c2.addView(cbStrictExtMatch)
+        // v1.7.12：自定义后缀全部命中（列出的每个后缀都要各自命中）
+        cbExtAll = CheckBox(this).apply {
+            text = "自定义后缀全部命中（勾上后列出的每个后缀都要各自命中才抓；只填一个后缀时没区别；和「后缀严格模式」同开且填多个不同后缀会一个都抓不到）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c2.addView(cbExtAll)
         // 常用后缀快捷词（v1.1.0）：和常用关键词一样，点一下直接填进上面的自定义后缀框，长按删除
         c2.addView(TextView(this).apply {
             text = "常用后缀（点一下直接填进上面的自定义后缀框；长按某个删除；最多 ${ExtFavorites.MAX_COUNT} 个）"
@@ -723,6 +745,16 @@ class MainActivity : Activity() {
         rowKwRules2.addView(cbKeywordCaseSensitive)
         rowKwRules2.addView(cbExcludeKeywordAll)
         c3.addView(rowKwRules2)
+        // v1.7.12：关键词至少命中 N 个 / 排除词至少命中 N 个才排除
+        val rowKwMinHits = row(c3)
+        etKeywordMinHits = edit(rowKwMinHits, "关键词至少命中 N 个（空/0 = 按任意/全部规则）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        etExcludeKeywordMinHits = edit(rowKwMinHits, "排除词至少命中 N 个才排除（空/0 = 按上面规则）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        c3.addView(TextView(this).apply {
+            text = "v1.7.12：按空格/逗号隔开的去重词条计数。比如关键词填「数学 讲义 期末」，至少命中填 2 = 文件名至少同时含其中 2 个词才抓（填了 N 个后以上面的「多个词要全部命中」不再生效；N 大于词条数会一个都抓不到）。排除词同理：至少命中填 2 = 至少含其中 2 个排除词才排除，也优先于「排除词全部命中才排除」；留空或 0 保持原规则。"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(2), 0, dp(2))
+        })
         c3.addView(TextView(this).apply {
             text = "v1.7.3：大小写敏感对「自定义名称」和「排除词」都生效（通配符也按原大小写匹配，默认关 = 忽略大小写）；「排除词全部命中才排除」开启后，多个排除词要同时命中才排除（比如填 旧版 备份 = 同时含旧版和备份才排除），默认关 = 任意一个排除词命中就排除。"
             textSize = 12f
@@ -1197,6 +1229,16 @@ class MainActivity : Activity() {
         etMaxFolderDepth = edit(rowFolderDepth, "所在文件夹最多层数（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
         c3.addView(TextView(this).apply {
             text = "所在文件夹层数按目录路径算：根目录 0 层，/资料 1 层，/资料/子目录 2 层；和上面「最多下探 N 层子目录」不是一回事。"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(2), 0, dp(2))
+        })
+        // v1.7.12：排除所在文件夹深度区间（落在这个层数范围内就排除；0/空 = 不限）
+        val rowExcludeFolderDepth = row(c3)
+        etExcludeMinFolderDepth = edit(rowExcludeFolderDepth, "排除所在文件夹最少层数（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        etExcludeMaxFolderDepth = edit(rowExcludeFolderDepth, "排除所在文件夹最多层数（空/0 = 不限）", InputType.TYPE_CLASS_NUMBER, weight = 1f)
+        c3.addView(TextView(this).apply {
+            text = "v1.7.12：排除所在文件夹深度（含边界，只填一边时另一边不限）：例如最少填 1、最多留空 = 只要不在群根目录的文件（留在子文件夹里的都排除）；最少 0/空、最多 0/空 = 不排除。和上面「所在文件夹最少/最多层数」是两个独立条件，会同时生效。"
             textSize = 12f
             setTextColor(getColor(R.color.text_secondary))
             setPadding(0, dp(2), 0, dp(2))
@@ -1951,6 +1993,10 @@ class MainActivity : Activity() {
         val rowTools18 = row(c4)
         val btnExportNameLenStats = button(rowTools18, "导出按文件名长度统计 CSV", primary = false)
         btnExportNameLenStats.setOnClickListener { exportNameLenStats() }
+        // v1.7.12：按上传日期统计 CSV（yyyy-MM-dd + 未知时间）
+        val rowTools19 = row(c4)
+        val btnExportDayStats = button(rowTools19, "导出按上传日期统计 CSV", primary = false)
+        btnExportDayStats.setOnClickListener { exportDayStats() }
 
         // ---- 5. 命中预览 ----
         val c5 = card(root, "5. 命中文件预览（条数可选 100/200/500/1000）")
@@ -2304,6 +2350,12 @@ class MainActivity : Activity() {
             excludeNameStartsWithLetter = cbExcludeNameStartsWithLetter.isChecked,
             excludeNameEndsWithCjk = cbExcludeNameEndsWithCjk.isChecked,
             excludeNameEndsWithDigit = cbExcludeNameEndsWithDigit.isChecked,
+            // v1.7.12 新字段
+            keywordMinHits = etKeywordMinHits.text.toString(),
+            excludeKeywordMinHits = etExcludeKeywordMinHits.text.toString(),
+            extAll = cbExtAll.isChecked,
+            excludeMinFolderDepth = etExcludeMinFolderDepth.text.toString(),
+            excludeMaxFolderDepth = etExcludeMaxFolderDepth.text.toString(),
         )
     }
 
@@ -2456,6 +2508,12 @@ class MainActivity : Activity() {
         cbExcludeNameStartsWithLetter.isChecked = d.excludeNameStartsWithLetter
         cbExcludeNameEndsWithCjk.isChecked = d.excludeNameEndsWithCjk
         cbExcludeNameEndsWithDigit.isChecked = d.excludeNameEndsWithDigit
+        // v1.7.12 新字段
+        etKeywordMinHits.setText(d.keywordMinHits)
+        etExcludeKeywordMinHits.setText(d.excludeKeywordMinHits)
+        cbExtAll.isChecked = d.extAll
+        etExcludeMinFolderDepth.setText(d.excludeMinFolderDepth)
+        etExcludeMaxFolderDepth.setText(d.excludeMaxFolderDepth)
         } finally {
             applyingDraft = false
         }
@@ -4113,6 +4171,37 @@ class MainActivity : Activity() {
         )
     }
 
+    /** v1.7.12：清掉当前筛选列表之外的勾选，只保留列表里已勾选的群（不新勾）。 */
+    private fun retainOnlyShownGroups() {
+        if (groupsShown.isEmpty()) {
+            toast(emptyGroupsHint())
+            return
+        }
+        val shown = groupsShown.toList()
+        val removed = GroupListFilter.retainOnlyShown(groupChecked, shown.map { it.code })
+        applyGroupFilter()
+        toast(
+            if (removed == 0) "当前列表外的群本来就没勾选（已选 ${groupChecked.size} 个）"
+            else "已清掉当前列表外的 $removed 个勾选，保留列表里已勾的 ${groupChecked.size} 个群",
+        )
+    }
+
+    /** v1.7.12：一键勾选全部星标群（保留已有勾选）。 */
+    private fun selectAllFavGroups() {
+        if (favGroups.isEmpty()) {
+            toast("还没有星标群：长按群列表里的群可以加星标")
+            return
+        }
+        val shownBefore = groupsShown.toList()
+        val added = GroupListFilter.addAll(groupChecked, favGroups)
+        if (added == 0) {
+            toast("全部 ${favGroups.size} 个星标群已经都勾上了")
+            return
+        }
+        val dropped = afterGroupBatchChange(shownBefore)
+        toast("已勾选全部星标群，新勾上 $added 个（共 ${favGroups.size} 个星标群）" + droppedFilterHint(dropped))
+    }
+
     private fun updateSelectedText() {
         if (!::tvSelected.isInitialized) return
         saveCheckedGroups()
@@ -4417,6 +4506,59 @@ class MainActivity : Activity() {
             toast("所在文件夹最少层数不能大于最多层数（两者留空或 0 = 不限）")
             return null
         }
+        // v1.7.12：关键词/排除词至少命中 N 个、排除所在文件夹深度 校验
+        val kwMinHitsRaw = etKeywordMinHits.text.toString().trim()
+        var keywordMinHits = 0
+        if (kwMinHitsRaw.isNotEmpty()) {
+            val v = kwMinHitsRaw.toIntOrNull()
+            if (v == null || v < 0 || v > 1000) {
+                toast("关键词至少命中个数请填 0~1000 的整数（留空或 0 = 按任意/全部规则）")
+                return null
+            }
+            keywordMinHits = v
+        }
+        if (keywordMinHits > 0 && etKeyword.text.toString().trim().isEmpty()) {
+            toast("填了关键词至少命中 $keywordMinHits 个，请同时填自定义名称关键词（关键词为空时这个条件不起作用）")
+            return null
+        }
+        val exKwMinHitsRaw = etExcludeKeywordMinHits.text.toString().trim()
+        var excludeKeywordMinHits = 0
+        if (exKwMinHitsRaw.isNotEmpty()) {
+            val v = exKwMinHitsRaw.toIntOrNull()
+            if (v == null || v < 0 || v > 1000) {
+                toast("排除词至少命中个数请填 0~1000 的整数（留空或 0 = 按上面规则）")
+                return null
+            }
+            excludeKeywordMinHits = v
+        }
+        if (excludeKeywordMinHits > 0 && etExclude.text.toString().trim().isEmpty()) {
+            toast("填了排除词至少命中 $excludeKeywordMinHits 个，请同时填排除词（排除词为空时这个条件不起作用）")
+            return null
+        }
+        val exMinFolderRaw = etExcludeMinFolderDepth.text.toString().trim()
+        var excludeMinFolderDepth = 0
+        if (exMinFolderRaw.isNotEmpty()) {
+            val v = exMinFolderRaw.toIntOrNull()
+            if (v == null || v < 0 || v > 100) {
+                toast("排除所在文件夹最少层数请填 0~100 的整数（留空或 0 = 不限）")
+                return null
+            }
+            excludeMinFolderDepth = v
+        }
+        val exMaxFolderRaw = etExcludeMaxFolderDepth.text.toString().trim()
+        var excludeMaxFolderDepth = 0
+        if (exMaxFolderRaw.isNotEmpty()) {
+            val v = exMaxFolderRaw.toIntOrNull()
+            if (v == null || v < 0 || v > 100) {
+                toast("排除所在文件夹最多层数请填 0~100 的整数（留空或 0 = 不限）")
+                return null
+            }
+            excludeMaxFolderDepth = v
+        }
+        if (excludeMinFolderDepth > 0 && excludeMaxFolderDepth > 0 && excludeMinFolderDepth > excludeMaxFolderDepth) {
+            toast("排除所在文件夹最少层数不能大于最多层数（两者留空或 0 = 不限）")
+            return null
+        }
         // v1.3.5：数字输入超大溢出不静默当 0（不限），直接拦下提示
         val maxResultsRaw = etMaxResults.text.toString().trim()
         val maxResults = if (maxResultsRaw.isEmpty()) 0 else maxResultsRaw.toIntOrNull()
@@ -4535,6 +4677,7 @@ class MainActivity : Activity() {
             cbExcludeNameLetter.isChecked ||
             cbOnlyUnknownTime.isChecked ||
             minFolderDepth > 0 || maxFolderDepth > 0 ||
+            excludeMinFolderDepth > 0 || excludeMaxFolderDepth > 0 ||
             minDownloadTimes > 0 || maxDownloadTimes > 0 || recentHours > 0 ||
             minNameLen > 0 || maxNameLen > 0 ||
             excludeAfterRaw.isNotEmpty() || excludeBeforeRaw.isNotEmpty() ||
@@ -4703,6 +4846,12 @@ class MainActivity : Activity() {
             put("excludeNameStartsWithLetter", cbExcludeNameStartsWithLetter.isChecked)
             put("excludeNameEndsWithCjk", cbExcludeNameEndsWithCjk.isChecked)
             put("excludeNameEndsWithDigit", cbExcludeNameEndsWithDigit.isChecked)
+            // v1.7.12 新增
+            put("keywordMinHits", keywordMinHits)
+            put("excludeKeywordMinHits", excludeKeywordMinHits)
+            put("extAll", cbExtAll.isChecked)
+            put("excludeMinFolderDepth", excludeMinFolderDepth)
+            put("excludeMaxFolderDepth", excludeMaxFolderDepth)
         }
     }
 
@@ -4873,6 +5022,14 @@ class MainActivity : Activity() {
     private fun exportNameLenStats() {
         asyncCall(JSONObject().put("cmd", "exportNameLenStats"), 8000) { r ->
             if (r != null && r.optBoolean("ok")) toast("按文件名长度统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.12：导出按上传日期统计 CSV（yyyy-MM-dd + 未知时间）。 */
+    private fun exportDayStats() {
+        asyncCall(JSONObject().put("cmd", "exportDayStats"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("按上传日期统计已导出：${r.optString("path")}")
             else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }

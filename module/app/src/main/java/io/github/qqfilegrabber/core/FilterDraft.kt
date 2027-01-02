@@ -138,6 +138,12 @@ data class FilterDraft(
     val excludeNameStartsWithLetter: Boolean = false,
     val excludeNameEndsWithCjk: Boolean = false,
     val excludeNameEndsWithDigit: Boolean = false,
+    // ---- v1.7.12 新增 ----
+    val keywordMinHits: String = "",
+    val excludeKeywordMinHits: String = "",
+    val extAll: Boolean = false,
+    val excludeMinFolderDepth: String = "",
+    val excludeMaxFolderDepth: String = "",
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -261,6 +267,12 @@ data class FilterDraft(
         append("excludeNameStartsWithLetter=").append(excludeNameStartsWithLetter).append('\n')
         append("excludeNameEndsWithCjk=").append(excludeNameEndsWithCjk).append('\n')
         append("excludeNameEndsWithDigit=").append(excludeNameEndsWithDigit).append('\n')
+        // v1.7.12
+        append("keywordMinHits=").append(sanitize(keywordMinHits)).append('\n')
+        append("excludeKeywordMinHits=").append(sanitize(excludeKeywordMinHits)).append('\n')
+        append("extAll=").append(extAll).append('\n')
+        append("excludeMinFolderDepth=").append(sanitize(excludeMinFolderDepth)).append('\n')
+        append("excludeMaxFolderDepth=").append(sanitize(excludeMaxFolderDepth)).append('\n')
     }
 
     companion object {
@@ -391,6 +403,11 @@ data class FilterDraft(
                     "excludeNameStartsWithLetter" -> d.copy(excludeNameStartsWithLetter = v.toBoolean())
                     "excludeNameEndsWithCjk" -> d.copy(excludeNameEndsWithCjk = v.toBoolean())
                     "excludeNameEndsWithDigit" -> d.copy(excludeNameEndsWithDigit = v.toBoolean())
+                    "keywordMinHits" -> d.copy(keywordMinHits = v)
+                    "excludeKeywordMinHits" -> d.copy(excludeKeywordMinHits = v)
+                    "extAll" -> d.copy(extAll = v.toBoolean())
+                    "excludeMinFolderDepth" -> d.copy(excludeMinFolderDepth = v)
+                    "excludeMaxFolderDepth" -> d.copy(excludeMaxFolderDepth = v)
                     else -> d
                 }
             }

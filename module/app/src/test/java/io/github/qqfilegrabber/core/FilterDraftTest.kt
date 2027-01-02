@@ -720,4 +720,40 @@ class FilterDraftTest {
         assertFalse(bad.excludeNameStartsWithLetter)
         assertTrue(bad.excludeNameEndsWithDigit)
     }
+
+    // ---------- v1.7.12 新增 5 个字段 ----------
+
+    @Test
+    fun v1712Fields_roundTrip_and_oldDraftDefaults() {
+        val d = FilterDraft(
+            keywordMinHits = "2",
+            excludeKeywordMinHits = "3",
+            extAll = true,
+            excludeMinFolderDepth = "1",
+            excludeMaxFolderDepth = "2",
+        )
+        val back = FilterDraft.decode(d.encode())
+        assertEquals(d, back)
+        assertEquals("2", back.keywordMinHits)
+        assertEquals("3", back.excludeKeywordMinHits)
+        assertTrue(back.extAll)
+        assertEquals("1", back.excludeMinFolderDepth)
+        assertEquals("2", back.excludeMaxFolderDepth)
+        // 老草稿没有这些 key → 默认值（不新增任何限制）
+        val old = FilterDraft.decode("types=doc\nkeyword=讲义\n")
+        assertEquals("", old.keywordMinHits)
+        assertEquals("", old.excludeKeywordMinHits)
+        assertFalse(old.extAll)
+        assertEquals("", old.excludeMinFolderDepth)
+        assertEquals("", old.excludeMaxFolderDepth)
+        assertEquals("讲义", old.keyword)
+        // 旧草稿里本来就有同名字段（keywordAll）不会被误当成新字段
+        val oldAll = FilterDraft.decode("keywordAll=true\n")
+        assertTrue(oldAll.keywordAll)
+        assertEquals("", oldAll.keywordMinHits)
+        // 非法布尔按 false
+        val bad = FilterDraft.decode("extAll=yes\n")
+        assertFalse(bad.extAll)
+    }
+
 }

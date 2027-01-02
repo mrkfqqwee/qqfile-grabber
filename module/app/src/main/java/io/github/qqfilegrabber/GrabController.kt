@@ -1,6 +1,7 @@
 package io.github.qqfilegrabber
 
 import io.github.qqfilegrabber.core.CategoryStatsCsv
+import io.github.qqfilegrabber.core.DayStatsCsv
 import io.github.qqfilegrabber.core.DirLayout
 import io.github.qqfilegrabber.core.DoneCsv
 import io.github.qqfilegrabber.core.DownloadFailure
@@ -1045,6 +1046,24 @@ object GrabController {
             val rows = WeekStatsCsv.rows(list)
             val path = sink.writeText("上传周统计_$ts.csv", WeekStatsCsv.build(list))
             if (path != null) GrabLog.i("上传周统计已导出：$path（${rows.size} 个周 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按上传日期统计 CSV（v1.7.12）：把当前命中按上传日期（yyyy-MM-dd）汇总写到 保存根目录/上传日期统计_时间.csv；
+     * 没有命中或写盘失败返回 null。
+     */
+    fun exportDayStatsCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = DayStatsCsv.rows(list)
+            val path = sink.writeText("上传日期统计_$ts.csv", DayStatsCsv.build(list))
+            if (path != null) GrabLog.i("上传日期统计已导出：$path（${rows.size} 个日期 / ${list.size} 个文件）")
             path
         }.getOrNull()
     }
