@@ -29,6 +29,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import io.github.qqfilegrabber.core.BodyCharRules
 import io.github.qqfilegrabber.core.DedupeKeep
 import io.github.qqfilegrabber.core.DirLayout
 import io.github.qqfilegrabber.core.DirTemplateFavorites
@@ -1271,7 +1272,7 @@ class MainActivity : Activity() {
         c3.addView(cbNameHasDigit)
         // v1.7.5：只抓文件名主体以数字开头的（去掉扩展名后；忽略主体开头空白）
         cbNameStartsWithDigit = CheckBox(this).apply {
-            text = "只抓文件名主体以数字开头的（去掉扩展名后看第一个字符，如 01_讲义.pdf、2027 期末.docx；「第1课」这种数字在中间的不算；和「排除文件名含数字」「排除文件名主体以数字开头」互斥）"
+            text = "只抓文件名主体以数字开头的（去掉扩展名后看第一个字符，如 01_讲义.pdf、2027 期末.docx；「第1课」这种数字在中间的不算；和「排除文件名含数字」「排除文件名主体以数字开头」「只抓文件名主体以英文字母开头」互斥）"
             textSize = 13.5f
             isChecked = false
             setTextColor(getColor(R.color.text_primary))
@@ -1279,7 +1280,7 @@ class MainActivity : Activity() {
         c3.addView(cbNameStartsWithDigit)
         // v1.7.7：只抓文件名主体以数字结尾的（去掉扩展名后看最后一个字符；和「排除文件名含数字」互斥）
         cbNameEndsWithDigit = CheckBox(this).apply {
-            text = "只抓文件名主体以数字结尾的（去掉扩展名后看最后一个字符，如 第12课2.pdf、IMG_001.jpg 这种编号系列；和「排除文件名含数字」「排除文件名主体以数字结尾」互斥）"
+            text = "只抓文件名主体以数字结尾的（去掉扩展名后看最后一个字符，如 第12课2.pdf、IMG_001.jpg 这种编号系列；和「排除文件名含数字」「排除文件名主体以数字结尾」「只抓文件名主体以英文字母结尾」「只抓文件名主体以中文结尾」互斥）"
             textSize = 13.5f
             isChecked = false
             setTextColor(getColor(R.color.text_primary))
@@ -1339,7 +1340,7 @@ class MainActivity : Activity() {
         c3.addView(cbExcludeNameLetter)
         // v1.7.8：只抓/排除文件名主体以英文字母结尾、排除主体以数字开头、只抓主体以中文结尾
         cbNameEndsWithLetter = CheckBox(this).apply {
-            text = "只抓文件名主体以英文字母结尾的（去掉扩展名后看最后一个字符，如 report.pdf、第3课a.pptx；全角字母也算；和「排除文件名含英文字母」「排除文件名主体以英文字母结尾」互斥）"
+            text = "只抓文件名主体以英文字母结尾的（去掉扩展名后看最后一个字符，如 report.pdf、第3课a.pptx；全角字母也算；和「排除文件名含英文字母」「排除文件名主体以英文字母结尾」「只抓文件名主体以数字结尾」「只抓文件名主体以中文结尾」互斥）"
             textSize = 13.5f
             isChecked = false
             setTextColor(getColor(R.color.text_primary))
@@ -1360,7 +1361,7 @@ class MainActivity : Activity() {
         }
         c3.addView(cbExcludeNameStartsWithDigit)
         cbNameEndsWithCjk = CheckBox(this).apply {
-            text = "只抓文件名主体以中文结尾的（去掉扩展名后最后一个字是汉字，如 数学第12课.pdf、语文期末复习.pdf；和「排除文件名含中文」「排除文件名主体以中文结尾」互斥）"
+            text = "只抓文件名主体以中文结尾的（去掉扩展名后最后一个字是汉字，如 数学第12课.pdf、语文期末复习.pdf；和「排除文件名含中文」「排除文件名主体以中文结尾」「只抓文件名主体以数字结尾」「只抓文件名主体以英文字母结尾」互斥）"
             textSize = 13.5f
             isChecked = false
             setTextColor(getColor(R.color.text_primary))
@@ -1368,7 +1369,7 @@ class MainActivity : Activity() {
         c3.addView(cbNameEndsWithCjk)
         // v1.7.10：补齐主体首尾字符筛选的 4 个反向开关
         cbNameStartsWithLetter = CheckBox(this).apply {
-            text = "只抓文件名主体以英文字母开头的（去掉扩展名后看第一个字符，如 report.pdf、Unit2 讲义.docx；全角字母也算；和「排除文件名含英文字母」「排除文件名主体以英文字母开头」互斥）"
+            text = "只抓文件名主体以英文字母开头的（去掉扩展名后看第一个字符，如 report.pdf、Unit2 讲义.docx；全角字母也算；和「排除文件名含英文字母」「排除文件名主体以英文字母开头」「只抓文件名主体以数字开头」互斥）"
             textSize = 13.5f
             isChecked = false
             setTextColor(getColor(R.color.text_primary))
@@ -1414,6 +1415,8 @@ class MainActivity : Activity() {
             if (checked) {
                 if (cbExcludeNameDigit.isChecked) cbExcludeNameDigit.isChecked = false
                 if (cbExcludeNameStartsWithDigit.isChecked) cbExcludeNameStartsWithDigit.isChecked = false
+                // v1.7.11：同一位置只能有一种字符类别（开头不能既是数字又是英文字母）
+                if (cbNameStartsWithLetter.isChecked) cbNameStartsWithLetter.isChecked = false
             }
         }
         // v1.7.7：只抓文件名主体以数字结尾，同样和「排除文件名含数字」互斥；v1.7.10 再加「排除文件名主体以数字结尾」
@@ -1422,6 +1425,9 @@ class MainActivity : Activity() {
             if (checked) {
                 if (cbExcludeNameDigit.isChecked) cbExcludeNameDigit.isChecked = false
                 if (cbExcludeNameEndsWithDigit.isChecked) cbExcludeNameEndsWithDigit.isChecked = false
+                // v1.7.11：结尾三选一（数字 / 英文字母 / 中文），勾这个就取消另外两个「只抓」
+                if (cbNameEndsWithLetter.isChecked) cbNameEndsWithLetter.isChecked = false
+                if (cbNameEndsWithCjk.isChecked) cbNameEndsWithCjk.isChecked = false
             }
         }
         // v1.7.7：文件名含空格 / 排除含空格 互斥
@@ -1463,6 +1469,9 @@ class MainActivity : Activity() {
             if (checked) {
                 if (cbExcludeNameLetter.isChecked) cbExcludeNameLetter.isChecked = false
                 if (cbExcludeNameEndsWithLetter.isChecked) cbExcludeNameEndsWithLetter.isChecked = false
+                // v1.7.11：结尾三选一（数字 / 英文字母 / 中文），勾这个就取消另外两个「只抓」
+                if (cbNameEndsWithDigit.isChecked) cbNameEndsWithDigit.isChecked = false
+                if (cbNameEndsWithCjk.isChecked) cbNameEndsWithCjk.isChecked = false
             }
         }
         cbExcludeNameEndsWithLetter.setOnCheckedChangeListener { _, checked ->
@@ -1478,6 +1487,9 @@ class MainActivity : Activity() {
             if (checked) {
                 if (cbExcludeNameCjk.isChecked) cbExcludeNameCjk.isChecked = false
                 if (cbExcludeNameEndsWithCjk.isChecked) cbExcludeNameEndsWithCjk.isChecked = false
+                // v1.7.11：结尾三选一（数字 / 英文字母 / 中文），勾这个就取消另外两个「只抓」
+                if (cbNameEndsWithDigit.isChecked) cbNameEndsWithDigit.isChecked = false
+                if (cbNameEndsWithLetter.isChecked) cbNameEndsWithLetter.isChecked = false
             }
         }
         // v1.7.10：主体首尾字符的反向 4 个开关互斥
@@ -1486,6 +1498,8 @@ class MainActivity : Activity() {
             if (checked) {
                 if (cbExcludeNameLetter.isChecked) cbExcludeNameLetter.isChecked = false
                 if (cbExcludeNameStartsWithLetter.isChecked) cbExcludeNameStartsWithLetter.isChecked = false
+                // v1.7.11：同一位置只能有一种字符类别（开头不能既是数字又是英文字母）
+                if (cbNameStartsWithDigit.isChecked) cbNameStartsWithDigit.isChecked = false
             }
         }
         cbExcludeNameStartsWithLetter.setOnCheckedChangeListener { _, checked ->
@@ -2463,6 +2477,19 @@ class MainActivity : Activity() {
         if (cbNameStartsWithLetter.isChecked && cbExcludeNameStartsWithLetter.isChecked) cbNameStartsWithLetter.isChecked = false
         if (cbNameEndsWithCjk.isChecked && cbExcludeNameEndsWithCjk.isChecked) cbNameEndsWithCjk.isChecked = false
         if (cbNameEndsWithDigit.isChecked && cbExcludeNameEndsWithDigit.isChecked) cbNameEndsWithDigit.isChecked = false
+        // v1.7.11：主体开头/结尾的「只抓」条件同位置互斥（否则必然 0 命中）；老草稿/预设/口令同时带多个时
+        // 按 数字 > 英文字母 > 中文 只保留一个（先收口和排除项的冲突，再收口同位置多个「只抓」）
+        val bodyStart = BodyCharRules.startKind(cbNameStartsWithDigit.isChecked, cbNameStartsWithLetter.isChecked)
+        cbNameStartsWithDigit.isChecked = bodyStart == BodyCharRules.StartKind.DIGIT
+        cbNameStartsWithLetter.isChecked = bodyStart == BodyCharRules.StartKind.LETTER
+        val bodyEnd = BodyCharRules.endKind(
+            cbNameEndsWithDigit.isChecked,
+            cbNameEndsWithLetter.isChecked,
+            cbNameEndsWithCjk.isChecked,
+        )
+        cbNameEndsWithDigit.isChecked = bodyEnd == BodyCharRules.EndKind.DIGIT
+        cbNameEndsWithLetter.isChecked = bodyEnd == BodyCharRules.EndKind.LETTER
+        cbNameEndsWithCjk.isChecked = bodyEnd == BodyCharRules.EndKind.CJK
         if (cbDuplicatesByMd5.isChecked && !cbDuplicatesOnly.isChecked) cbDuplicatesOnly.isChecked = true
         // v1.6.0：跳过时间未知 / 只抓时间未知互斥（老预设两者同时为 true 时优先跳过未知）
         if (cbSkipUnknownTime.isChecked && cbOnlyUnknownTime.isChecked) cbOnlyUnknownTime.isChecked = false
@@ -3994,16 +4021,42 @@ class MainActivity : Activity() {
         return if (filtered) "当前列表没有群：先取消「只看已勾选 / 只看未勾选 / 只看星标」或清空搜索" else "列表里没有群：先点「刷新群列表」"
     }
 
+    /**
+     * v1.7.11 修复：批量勾选/取消当前列表后，如果还开着对应的「只看已勾选 / 只看未勾选」，
+     * 刚操作的这批群会立刻被过滤掉、列表整页变空（看起来像群全没了 / 没勾上）。
+     * 检测到这种情况就自动关掉那个过滤开关（它的监听器会刷新列表），并把结果告诉 toast。
+     */
+    private fun afterGroupBatchChange(shownBefore: List<GroupItem>): GroupListFilter.EmptyingFilter {
+        val onlyChecked = ::cbGroupOnlyChecked.isInitialized && cbGroupOnlyChecked.isChecked
+        val onlyUnchecked = ::cbGroupOnlyUnchecked.isInitialized && cbGroupOnlyUnchecked.isChecked
+        val dropped = GroupListFilter.emptyingFilterAfterBatch(
+            onlyChecked, onlyUnchecked, shownBefore.map { it.code }, groupChecked,
+        )
+        when (dropped) {
+            GroupListFilter.EmptyingFilter.ONLY_CHECKED -> cbGroupOnlyChecked.isChecked = false
+            GroupListFilter.EmptyingFilter.ONLY_UNCHECKED -> cbGroupOnlyUnchecked.isChecked = false
+            GroupListFilter.EmptyingFilter.NONE -> applyGroupFilter()
+        }
+        return dropped
+    }
+
+    private fun droppedFilterHint(dropped: GroupListFilter.EmptyingFilter): String = when (dropped) {
+        GroupListFilter.EmptyingFilter.ONLY_CHECKED -> "；已自动关掉「只看已勾选」以显示结果"
+        GroupListFilter.EmptyingFilter.ONLY_UNCHECKED -> "；已自动关掉「只看未勾选」以显示结果"
+        GroupListFilter.EmptyingFilter.NONE -> ""
+    }
+
     private fun selectAllShownGroups() {
         if (groupsShown.isEmpty()) {
             toast(emptyGroupsHint())
             return
         }
-        val n = groupsShown.size
-        for (g in groupsShown) groupChecked.add(g.code)
+        val shown = groupsShown.toList()
+        val n = shown.size
+        for (g in shown) groupChecked.add(g.code)
         // v1.3.3：统一走 applyGroupFilter，按钮计数 / 空提示 / 「只看已勾选」列表一起刷新
-        applyGroupFilter()
-        toast("已勾选当前列表的 $n 个群")
+        val dropped = afterGroupBatchChange(shown)
+        toast("已勾选当前列表的 $n 个群" + droppedFilterHint(dropped))
     }
 
     private fun invertGroupSelection() {
@@ -4011,12 +4064,13 @@ class MainActivity : Activity() {
             toast(emptyGroupsHint())
             return
         }
-        val n = groupsShown.size
-        for (g in groupsShown) {
+        val shown = groupsShown.toList()
+        val n = shown.size
+        for (g in shown) {
             if (!groupChecked.remove(g.code)) groupChecked.add(g.code)
         }
-        applyGroupFilter()
-        toast("已反选当前列表的 $n 个群")
+        val dropped = afterGroupBatchChange(shown)
+        toast("已反选当前列表的 $n 个群" + droppedFilterHint(dropped))
     }
 
     /** v1.7.8：只取消当前筛选列表里显示的群（筛选范围外的已勾选群保留）。 */
@@ -4025,15 +4079,20 @@ class MainActivity : Activity() {
             toast(emptyGroupsHint())
             return
         }
-        val n = GroupListFilter.unselectShown(groupChecked, groupsShown.map { it.code })
-        applyGroupFilter()
-        toast(if (n == 0) "当前列表里的群本来就没勾选" else "已取消当前列表的 $n 个群（其他已勾选群保留）")
+        val shown = groupsShown.toList()
+        val n = GroupListFilter.unselectShown(groupChecked, shown.map { it.code })
+        val dropped = afterGroupBatchChange(shown)
+        toast(
+            (if (n == 0) "当前列表里的群本来就没勾选" else "已取消当前列表的 $n 个群（其他已勾选群保留）") +
+                droppedFilterHint(dropped),
+        )
     }
 
     private fun clearGroupSelection() {
+        val shown = groupsShown.toList()
         groupChecked.clear()
-        applyGroupFilter()
-        toast("已取消全部勾选")
+        val dropped = afterGroupBatchChange(shown)
+        toast("已取消全部勾选" + droppedFilterHint(dropped))
     }
 
     /** v1.7.10：只勾选当前筛选列表里显示的群（先清掉其他勾选，再把当前列表全部勾上）。 */
@@ -4042,12 +4101,16 @@ class MainActivity : Activity() {
             toast(emptyGroupsHint())
             return
         }
-        val shown = groupsShown.map { it.code }
+        val shown = groupsShown.toList()
+        val codes = shown.map { it.code }
         val before = groupChecked.size
-        val removed = GroupListFilter.selectOnlyShown(groupChecked, shown)
+        val removed = GroupListFilter.selectOnlyShown(groupChecked, codes)
         val added = groupChecked.size - (before - removed)
-        applyGroupFilter()
-        toast("已只勾选当前列表的 ${shown.toSet().size} 个群（清掉其他 $removed 个" + (if (added > 0) "，新勾上 $added 个" else "") + "）")
+        val dropped = afterGroupBatchChange(shown)
+        toast(
+            "已只勾选当前列表的 ${codes.toSet().size} 个群（清掉其他 $removed 个" +
+                (if (added > 0) "，新勾上 $added 个" else "") + "）" + droppedFilterHint(dropped),
+        )
     }
 
     private fun updateSelectedText() {

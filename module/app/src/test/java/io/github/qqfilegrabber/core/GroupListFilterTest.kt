@@ -194,4 +194,79 @@ class GroupListFilterTest {
         assertEquals(GroupListFilter.SortMode.NAME_LEN, GroupListFilter.SortMode.fromKey(" NAME_LEN "))
         assertEquals("按群名长度", GroupListFilter.SortMode.NAME_LEN.label)
     }
+
+    // ---------- v1.7.11：批量操作后自动关掉会把列表清空的「只看已勾选 / 只看未勾选」 ----------
+
+    @Test
+    fun v1711_emptyingFilterAfterBatch_onlyCheckedWhenAllShownUnchecked() {
+        val shown = listOf(1002L, 1004L)
+        // 「只看已勾选」下把当前列表全部取消勾选 → 列表会变空，要自动关掉「只看已勾选」
+        assertEquals(
+            GroupListFilter.EmptyingFilter.ONLY_CHECKED,
+            GroupListFilter.emptyingFilterAfterBatch(true, false, shown, emptySet()),
+        )
+        // 还留着一个勾选（或别的列表外勾选不影响）→ 当前列表不为空，不用动过滤
+        assertEquals(
+            GroupListFilter.EmptyingFilter.NONE,
+            GroupListFilter.emptyingFilterAfterBatch(true, false, shown, setOf(1002L, 9999L)),
+        )
+        // 没开「只看已勾选」时全取消也不自动关任何东西
+        assertEquals(
+            GroupListFilter.EmptyingFilter.NONE,
+            GroupListFilter.emptyingFilterAfterBatch(false, false, shown, emptySet()),
+        )
+    }
+
+    @Test
+    fun v1711_emptyingFilterAfterBatch_onlyUncheckedWhenAllShownChecked() {
+        val shown = listOf(1001L, 1003L)
+        // 「只看未勾选」下把当前列表全部勾上 → 列表会变空，要自动关掉「只看未勾选」
+        assertEquals(
+            GroupListFilter.EmptyingFilter.ONLY_UNCHECKED,
+            GroupListFilter.emptyingFilterAfterBatch(false, true, shown, shown.toSet() + 9999L),
+        )
+        // 只勾上一部分 → 剩下的未勾选群还在列表里，不用动
+        assertEquals(
+            GroupListFilter.EmptyingFilter.NONE,
+            GroupListFilter.emptyingFilterAfterBatch(false, true, shown, setOf(1001L)),
+        )
+        // 没开「只看未勾选」时全勾上也不自动关任何东西
+        assertEquals(
+            GroupListFilter.EmptyingFilter.NONE,
+            GroupListFilter.emptyingFilterAfterBatch(false, false, shown, shown.toSet()),
+        )
+    }
+
+    @Test
+    fun v1711_emptyingFilterAfterBatch_emptyShownKeepsFilter() {
+        // 当前列表本来就是空的（比如先被搜索/过滤筛没）：批量操作会走空列表提示，不该顺手改用户开着的过滤
+        assertEquals(
+            GroupListFilter.EmptyingFilter.NONE,
+            GroupListFilter.emptyingFilterAfterBatch(true, false, emptyList(), emptySet()),
+        )
+        assertEquals(
+            GroupListFilter.EmptyingFilter.NONE,
+            GroupListFilter.emptyingFilterAfterBatch(false, true, emptyList(), emptySet()),
+        )
+    }
+
+    @Test
+    fun v1711_batchOpsThatTriggerDropping() {
+        // 全选 / 只勾选当前列表：当前列表全变成已勾选 → 「只看未勾选」要自动关
+        val onlyUncheckedShown = listOf(1002L, 1004L)
+        val checked = mutableSetOf(1001L)
+        checked.addAll(onlyUncheckedShown)
+        assertEquals(
+            GroupListFilter.EmptyingFilter.ONLY_UNCHECKED,
+            GroupListFilter.emptyingFilterAfterBatch(false, true, onlyUncheckedShown, checked),
+        )
+        // 取消勾选当前列表：当前列表全变成未勾选 → 「只看已勾选」要自动关
+        val onlyCheckedShown = listOf(1001L, 1003L)
+        val checked2 = mutableSetOf(1001L, 1003L)
+        GroupListFilter.unselectShown(checked2, onlyCheckedShown)
+        assertEquals(
+            GroupListFilter.EmptyingFilter.ONLY_CHECKED,
+            GroupListFilter.emptyingFilterAfterBatch(true, false, onlyCheckedShown, checked2),
+        )
+    }
 }

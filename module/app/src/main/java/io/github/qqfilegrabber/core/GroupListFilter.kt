@@ -110,6 +110,26 @@ object GroupListFilter {
     fun shouldRefreshAfterToggle(checked: Boolean, onlyChecked: Boolean, onlyUnchecked: Boolean): Boolean =
         (!checked && onlyChecked) || (checked && onlyUnchecked)
 
+    /** v1.7.11：批量勾选/取消后，是哪个「只看已勾选 / 只看未勾选」开关会把刚操作的这一批群全部藏掉。 */
+    enum class EmptyingFilter { NONE, ONLY_CHECKED, ONLY_UNCHECKED }
+
+    /**
+     * v1.7.11 修复：批量勾选/取消当前列表后，如果还开着对应的「只看已勾选 / 只看未勾选」，
+     * 这一批群会立刻被过滤掉、整个列表变空，看起来像群列表丢了 / 没勾上。
+     * 返回会把当前列表清空的过滤开关，由界面自动关掉它并显示结果；返回 [EmptyingFilter.NONE] 表示不用动。
+     */
+    fun emptyingFilterAfterBatch(
+        onlyChecked: Boolean,
+        onlyUnchecked: Boolean,
+        shown: List<Long>,
+        checkedAfter: Set<Long>,
+    ): EmptyingFilter {
+        if (shown.isEmpty()) return EmptyingFilter.NONE
+        if (onlyChecked && shown.none { it in checkedAfter }) return EmptyingFilter.ONLY_CHECKED
+        if (onlyUnchecked && shown.all { it in checkedAfter }) return EmptyingFilter.ONLY_UNCHECKED
+        return EmptyingFilter.NONE
+    }
+
     fun sort(items: List<GroupFilterItem>, modeKey: String?): List<GroupFilterItem> {
         return when (SortMode.fromKey(modeKey)) {
             SortMode.DEFAULT -> items
