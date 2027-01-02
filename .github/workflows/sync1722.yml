@@ -31,7 +31,6 @@ jobs:
           rm -rf module
           cp -r '/tmp/qfg_src/QQ群文件抓取器-v1.7.22/module' module
           rm -rf module/local.properties module/keystore.properties module/keystore
-          rm -f qfg1722.apk qfg1722-src.zip qfg1722-manual.md qfg1722-record.md qfg1722-readme.md
           mv qfg1722.apk 'QQ群文件抓取器-v1.7.22.apk'
           mv qfg1722-src.zip 'QQ群文件抓取器-v1.7.22-source.zip'
           mv qfg1722-manual.md '使用说明.md'
