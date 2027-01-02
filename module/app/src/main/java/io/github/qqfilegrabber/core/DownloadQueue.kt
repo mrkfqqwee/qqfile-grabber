@@ -166,7 +166,14 @@ object DownloadQueue {
         fun process(task: DownloadTask) {
             if (isCancelled()) return
             val label = task.match.name
-            if (sink.exists(task)) {
+            val already = try {
+                sink.exists(task)
+            } catch (t: Throwable) {
+                markFailed(task, "检查本地文件失败：${t.javaClass.simpleName}: ${t.message}")
+                report(force = true)
+                return
+            }
+            if (already) {
                 skipped.incrementAndGet()
                 bytesDone.addAndGet(task.match.size.coerceAtLeast(0))
                 report(force = true)
@@ -174,6 +181,10 @@ object DownloadQueue {
             }
             current.add(label)
             report(force = true)
+            // v1.5.1 修复：这次尝试向 bytesDone 净计入的字节（后端丢弃残片/从头覆盖时会报负数扣回）。
+            // 之前 backend.resolve / sink.finalize 等抛异常会直接冲出 process，任务既不进 done/failed/skipped
+            // 也不进失败列表（total 对不上、失败清单漏项）；现在统一捕获并回滚本次字节后记一条失败。
+            val attempt = AtomicLong(0)
             try {
                 val part = sink.partFile(task)
                 if (part == null) {
@@ -205,8 +216,7 @@ object DownloadQueue {
                                     lastMessage = "已取消"
                                     break
                                 }
-                                // 本次尝试向 bytesDone 净计入的字节（后端丢弃残片/从头覆盖时会报负数扣回）
-                                val attempt = AtomicLong(0)
+                                attempt.set(0)
                                 val r = backend.fetch(src, part, task.match.size, task, isCancelled) { delta ->
                                     attempt.addAndGet(delta)
                                     bytesDone.addAndGet(delta)
@@ -260,6 +270,10 @@ object DownloadQueue {
                         }
                     }
                 }
+            } catch (t: Throwable) {
+                val back = attempt.getAndSet(0)
+                if (back != 0L) bytesDone.addAndGet(-back)
+                markFailed(task, "${t.javaClass.simpleName}: ${t.message}")
             } finally {
                 current.remove(label)
                 report(force = true)

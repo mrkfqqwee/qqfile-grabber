@@ -23,7 +23,7 @@ object FolderStatsCsv {
         val percent: String,
     )
 
-    private data class Key(val groupCode: Long, val groupName: String, val folder: String)
+    private data class Key(val groupCode: Long, val folder: String)
 
     private class Acc(
         var count: Int = 0,
@@ -35,9 +35,14 @@ object FolderStatsCsv {
     fun rows(matches: List<MatchEntry>): List<Row> {
         if (matches.isEmpty()) return emptyList()
         val map = HashMap<Key, Acc>()
+        val names = HashMap<Key, String>()
         for (m in matches) {
             val folder = m.folderPath.ifBlank { ROOT_FOLDER }
-            val key = Key(m.groupCode, m.groupName.trim(), folder)
+            val key = Key(m.groupCode, folder)
+            val gn = m.groupName.trim()
+            // v1.5.1 修复：同一群号只按 群号+文件夹 归组（和 ScanStats.topFolders 一致），
+            // 之前把群名也算进 key，同一群里有的条目群名空白/写法不同就会被拆成多行；群名取第一个非空值
+            if (gn.isNotEmpty() && names[key].isNullOrEmpty()) names[key] = gn
             val a = map.getOrPut(key) { Acc() }
             val sz = m.size.coerceAtLeast(0L)
             a.count++
@@ -49,7 +54,7 @@ object FolderStatsCsv {
         return map.entries.map { (key, a) ->
             Row(
                 groupCode = key.groupCode,
-                groupName = key.groupName,
+                groupName = names[key].orEmpty(),
                 folder = key.folder,
                 count = a.count,
                 totalBytes = a.total,

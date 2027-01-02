@@ -4180,7 +4180,8 @@ class MainActivity : Activity() {
                     for (i in 0 until topFolders.length()) {
                         val o = topFolders.optJSONObject(i) ?: continue
                         val folder = o.optString("folder").ifEmpty { "/" }
-                        val gname = o.optString("groupName")
+                        // v1.5.1 修复：多群扫描时群名可能没解析出来，空群名回退成群号，避免看不出是哪个群
+                        val gname = o.optString("groupName").ifBlank { o.optString("groupCode") }
                         parts.add(
                             if (groupsTotal > 1 && gname.isNotBlank()) "【$gname】$folder（${o.optInt("count")}）"
                             else "$folder（${o.optInt("count")}）",

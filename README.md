@@ -4,11 +4,18 @@ LSPosed 模块 + 独立 App：在 QQ 主进程里拉群文件列表，递归扫�
 包名 `io.github.qqfilegrabber` · 作用域 `com.tencent.mobileqq` · 最低 Android 10（API 29）
 
 ## 当前版本
-**v1.5.0**（versionCode 31）— 安装包：[QQ群文件抓取器-v1.5.0.apk](./QQ群文件抓取器-v1.5.0.apk)
+**v1.5.1**（versionCode 32）— 安装包：[QQ群文件抓取器-v1.5.1.apk](./QQ群文件抓取器-v1.5.1.apk)
 
-- 源码 ZIP：[QQ群文件抓取器-v1.5.0-source.zip](./QQ群文件抓取器-v1.5.0-source.zip)
-- 文档：[使用说明.md](./使用说明.md) · [验证记录.md](./验证记录.md)（已同步 v1.5.0）
+- 源码 ZIP：[QQ群文件抓取器-v1.5.1-source.zip](./QQ群文件抓取器-v1.5.1-source.zip)
+- 文档：[使用说明.md](./使用说明.md) · [验证记录.md](./验证记录.md)（已同步 v1.5.1）
 - 旧版 v1.0.8 / v1.0.9 / v1.1.0 / v1.1.1 / v1.2.0 / v1.2.1 / v1.3.0 / v1.3.1 / v1.3.2 / v1.3.3 / v1.3.5 / v1.4.0 / v1.4.1 / v1.4.2 / v1.4.3 / v1.4.4 / v1.4.5 / v1.4.6 / v1.4.7 / v1.4.8 / v1.4.9 的 APK、源码 ZIP 仍保留在仓库根目录（旧 raw 链接不变；v1.3.4 的 10 项功能已包含在 v1.3.5 中）
+- v1.5.1 修复 5 处 bug（详见验证记录「零之三十」）：
+  - 下载队列 worker 异常兜底：`backend.resolve` / `sink.finalize` / `sink.exists` 等抛异常时不再丢任务——回滚本次进度字节并记一条带异常信息的失败
+  - 按群统计 CSV 状态：扫描有进度但目录读取出错（errors>0、ok=false）的群由「失败」修正为「部分出错」，完全没进度才「失败」
+  - 按文件夹统计 CSV：同一群号内群名空白/写法不同不再拆行，按 群号+文件夹 归组并取第一个非空群名
+  - 导出未下载清单 CSV：新增 `UndoneCsv.buildRows` 复用已算好的未下载行，不再查两遍台账，避免行数与提示不一致
+  - 多群扫描「文件夹 Top」：群名未解析时回退显示群号
+  - JVM 单测 403 → 408 全过（55 个测试类），本地与独立低内存重建通过；真机没跑过
 - v1.5.0 新增 10 项延伸功能（详见验证记录「零之二十九」）：
   - 路径正则筛选：卡片 3「常用路径」下方新输入框，对所在文件夹完整路径忽略大小写包含匹配，非法正则界面拦下/核心层按不命中兜底
   - 排除上传者正则：卡片 3「常用排除上传者」下方新输入框，上传者名字匹配就排除（忽略大小写，非法正则按不排除）
@@ -166,9 +173,9 @@ LSPosed 模块 + 独立 App：在 QQ 主进程里拉群文件列表，递归扫�
 
 ## 源码结构
 `module/` 为完整 Gradle 工程（Kotlin 2.2 / AGP 8.7 / compileSdk 35）：
-- `app/src/main/java/io/github/qqfilegrabber/core/`：纯逻辑（筛选/通配符/NFKC 归一化/热门与失效过滤/最多下载次数/最近 N 小时/文件名长度/排除空白后缀/同名去重/只抓新增、扫描与目录剪枝/深度与限时、批量群扫、下载队列、清单、草稿、常用词/常用后缀/常用排除词/常用上传者/常用路径词、常用排除后缀/常用排除上传者/常用排除路径、纯文件名列表（NameList）、常用群组、群列表过滤、快捷档位与日期档、筛选口令、名称匹配方式、扫描对比、MD5 校验、合并总清单、排序/去重/预算与每群体积预算/重试、目录结构（含按上传周）、文件名模板、自然排序、HTML 离线报告（HtmlReport）、星标群、批量群号、筛选预设、抓取记录、抓取记录 CSV、失败清单 CSV、日志导出、台账判定、空间检查、下载条件守卫、.part 清理、扩展名/上传者统计、重复统计（duplicateStats）、已下载统计（doneCounts）、按名字长度排序、重复文件清单 CSV（DuplicateCsv）、扩展名统计 CSV（ExtStatsCsv）、常用剪枝词/常用文件名模板收藏、上传者统计 CSV（UploaderStatsCsv）、上传月份统计 CSV（MonthStatsCsv）、按群统计 CSV（GroupStatsCsv）、命中预览关键词筛选（PreviewFilter）、常用文件名前缀/常用目录模板收藏（FilePrefixFavorites / DirTemplateFavorites）、只读台账判定（recordedPresentReadOnly）、限速算术/共享限速账本、预览排序（PreviewSort）、未下载清单 CSV（UndoneCsv）、按文件夹统计 CSV（FolderStatsCsv）、上传者×分类交叉统计 CSV（UploaderCategoryCsv）、文件夹 Top（topFolders）、模板 `{星期}/{下载次数}/{MD5前8}` 与「按类型+上传者」目录）
+- `app/src/main/java/io/github/qqfilegrabber/core/`：纯逻辑（筛选/通配符/NFKC 归一化/热门与失效过滤/最多下载次数/最近 N 小时/文件名长度/排除空白后缀/同名去重/只抓新增、扫描与目录剪枝/深度与限时、批量群扫、下载队列、清单、草稿、常用词/常用后缀/常用排除词/常用上传者/常用路径词、常用排除后缀/常用排除上传者/常用排除路径、纯文件名列表（NameList）、常用群组、群列表过滤、快捷档位与日期档、筛选口令、名称匹配方式、扫描对比、MD5 校验、合并总清单、排序/去重/预算与每群体积预算/重试、目录结构（含按上传周）、文件名模板、自然排序、HTML 离线报告（HtmlReport）、星标群、批量群号、筛选预设、抓取记录、抓取记录 CSV、失败清单 CSV、日志导出、台账判定、空间检查、下载条件守卫、.part 清理、扩展名/上传者统计、重复统计（duplicateStats）、已下载统计（doneCounts）、按名字长度排序、重复文件清单 CSV（DuplicateCsv）、扩展名统计 CSV（ExtStatsCsv）、常用剪枝词/常用文件名模板收藏、上传者统计 CSV（UploaderStatsCsv）、上传月份统计 CSV（MonthStatsCsv）、按群统计 CSV（GroupStatsCsv）、命中预览关键词筛选（PreviewFilter）、常用文件名前缀/常用目录模板收藏（FilePrefixFavorites / DirTemplateFavorites）、只读台账判定（recordedPresentReadOnly）、限速算术/共享限速账本、预览排序（PreviewSort）、未下载清单 CSV（UndoneCsv）、按文件夹统计 CSV（FolderStatsCsv）、上传者×分类交叉统计 CSV（UploaderCategoryCsv）、文件夹 Top（topFolders）、模板 `{星期}/{下载次数}/{MD5前8}` 与「按类型+上传者」目录、v1.5.1 修复：下载队列异常兜底 / GroupStatsCsv 部分出错判定 / FolderStatsCsv 按群号归组 / UndoneCsv.buildRows / 多群文件夹 Top 群号回退）
 - `app/src/main/java/io/github/qqfilegrabber/`：LSPosed 入口、0x6d8 列表 / 0x6d6_2 下载（含限速）、本机 127.0.0.1 控制服务、界面
-- `app/src/test/`：403 个 JVM 单元测试（55 个测试类）
+- `app/src/test/`：408 个 JVM 单元测试（55 个测试类）
 
 本地构建：在 `module/local.properties` 写入 `sdk.dir=<你的 Android SDK 路径>`，然后
 

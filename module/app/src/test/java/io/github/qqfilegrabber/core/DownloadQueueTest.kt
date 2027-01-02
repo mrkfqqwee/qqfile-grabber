@@ -564,4 +564,44 @@ class DownloadQueueTest {
         assertEquals((10 until 40).map { "f$it" }, snap.failures.map { it.fileId })
         assertEquals(snap.failures.map { "${it.name}: ${it.message}" }, snap.errors)
     }
+
+    // ---------- v1.5.1：worker 抛异常不能丢任务 ----------
+
+    @Test
+    fun v151_backendResolveThrows_isCountedAsFailureWithMessage() {
+        val dir = tempDir()
+        val sink = FakeSink(dir)
+        val backend = object : DownloadBackend {
+            override fun resolve(task: DownloadTask): ResolveResult = throw IllegalStateException("resolve boom")
+            override fun fetch(
+                source: DownloadSource, part: File, expectedSize: Long, task: DownloadTask,
+                isCancelled: () -> Boolean, onBytes: (Long) -> Unit,
+            ): FetchResult = FetchResult.Ok
+        }
+        val snap = DownloadQueue.run(listOf(task("a", "a.pdf", 3)), backend, sink, concurrency = 1)
+        assertEquals(1, snap.total)
+        assertEquals(0, snap.done)
+        assertEquals(1, snap.failed)
+        assertEquals(1, snap.failures.size)
+        assertEquals("a", snap.failures[0].fileId)
+        assertTrue(snap.failures[0].message.contains("resolve boom"))
+    }
+
+    @Test
+    fun v151_sinkFinalizeThrows_rollsBackBytesAndMarksFailed() {
+        val dir = tempDir()
+        val sink = object : FileSink {
+            override fun exists(task: DownloadTask): Boolean = false
+            override fun partFile(task: DownloadTask): File = File(dir, task.fileName + ".part")
+            override fun finalize(task: DownloadTask): Boolean = throw RuntimeException("finalize boom")
+            override fun finalPath(task: DownloadTask): String = File(dir, task.fileName).absolutePath
+        }
+        val backend = FakeBackend("abc".toByteArray())
+        val snap = DownloadQueue.run(listOf(task("a", "a.pdf", 3)), backend, sink, concurrency = 1)
+        assertEquals(1, snap.failed)
+        assertEquals(0, snap.done)
+        assertEquals(0L, snap.bytesDone)
+        assertEquals(1, snap.failures.size)
+        assertTrue(snap.failures[0].message.contains("finalize boom"))
+    }
 }

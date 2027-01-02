@@ -59,4 +59,19 @@ class FolderStatsCsvTest {
             FolderStatsCsv.build(emptyList()),
         )
     }
+
+    @Test
+    fun v151_sameGroupCodeWithDifferentNames_mergesByCodeAndKeepsNonBlankName() {
+        val list = listOf(
+            m("a.pdf", 100, 100, "", "资料"),
+            m("b.pdf", 300, 100, "学习群", "资料"),
+            m("c.pdf", 50, 100, "学习群 ", "资料"),
+        )
+        val rows = FolderStatsCsv.rows(list)
+        assertEquals(1, rows.size)
+        assertEquals(100L, rows[0].groupCode)
+        assertEquals("学习群", rows[0].groupName)
+        assertEquals(3, rows[0].count)
+        assertEquals(450L, rows[0].totalBytes)
+    }
 }

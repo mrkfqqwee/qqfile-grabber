@@ -68,4 +68,16 @@ class UndoneCsvTest {
         val row = UndoneCsv.rows(listOf(m("id1", "a.pdf", time = sec))) { false }[0]
         assertEquals(expected, row.uploadTime)
     }
+
+    @Test
+    fun v151_buildRows_matchesBuild_andAvoidsSecondLookup() {
+        val list = listOf(m("id1", "a.pdf"), m("id2", "b.pdf"))
+        var calls = 0
+        val rows = UndoneCsv.rows(list) { calls++; it.fileId == "id2" }
+        assertEquals(1, rows.size)
+        val viaRows = UndoneCsv.buildRows(rows)
+        val viaBuild = UndoneCsv.build(list) { it.fileId == "id2" }
+        assertEquals(viaBuild, viaRows)
+        assertEquals(2, calls) // 只查了一遍（每个文件一次），不是 rows + build 两遍
+    }
 }

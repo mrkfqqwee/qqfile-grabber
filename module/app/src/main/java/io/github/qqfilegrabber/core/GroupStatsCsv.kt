@@ -20,9 +20,12 @@ object GroupStatsCsv {
     )
 
     fun rows(stats: List<GroupStat>): List<Row> = stats.map { gs ->
+        // v1.5.1 修复：GroupBatch 对「扫描完成但有目录读取出错」的群会把 ok 设为 false（errors>0），
+        // 之前先判 !ok 导致永远显示「失败」，「部分出错」永远走不到；只要已有进度（目录/文件/命中）就算部分出错。
+        val hasProgress = gs.folders > 0 || gs.files > 0 || gs.matched > 0
         val status = when {
-            !gs.ok -> "失败"
-            gs.errors > 0 -> "部分出错"
+            gs.errors > 0 && (gs.ok || hasProgress) -> "部分出错"
+            !gs.ok || gs.errors > 0 -> "失败"
             else -> "正常"
         }
         Row(

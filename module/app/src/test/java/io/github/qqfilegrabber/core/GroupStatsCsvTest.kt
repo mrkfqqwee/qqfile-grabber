@@ -33,4 +33,15 @@ class GroupStatsCsvTest {
         assertEquals("111,\"学习,群\",正常,3,20,5,1000,0", lines[1])
         assertEquals(2, lines.size)
     }
+
+    @Test
+    fun v151_partialErrorWithProgress_isPartialNotFailed() {
+        // GroupBatch 真实产出：目录读取出错时 ok=false 但 folders/files 有进度
+        val stats = listOf(
+            GroupStat(111L, "部分出错群", folders = 1, files = 0, matched = 0, matchedBytes = 0, errors = 1, ok = false),
+            GroupStat(222L, "直接异常群", folders = 0, files = 0, matched = 0, matchedBytes = 0, errors = 1, ok = false),
+        )
+        val rows = GroupStatsCsv.rows(stats)
+        assertEquals(listOf("部分出错", "失败"), rows.map { it.status })
+    }
 }

@@ -59,11 +59,15 @@ object UndoneCsv {
         }.getOrDefault("未知时间")
     }
 
-    fun build(matches: List<MatchEntry>, isDone: (MatchEntry) -> Boolean): String {
+    fun build(matches: List<MatchEntry>, isDone: (MatchEntry) -> Boolean): String =
+        buildRows(rows(matches, isDone))
+
+    /** v1.5.1：由已经算好的行直接拼 CSV，避免调用方重复查一遍本地已下载台账导致行数与落盘内容不一致。 */
+    fun buildRows(rows: List<Row>): String {
         val sb = StringBuilder()
         sb.append('\uFEFF')
         sb.append(HEADER).append('\n')
-        for (r in rows(matches, isDone)) {
+        for (r in rows) {
             sb.append(r.index).append(',')
             sb.append(r.groupCode).append(',')
             sb.append(ManifestCsv.escape(r.groupName)).append(',')

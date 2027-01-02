@@ -809,10 +809,8 @@ object GrabController {
             if (undoneRows.isEmpty()) return null
             val sink = AndroidFileSink(ctx)
             val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            val path = sink.writeText(
-                "未下载清单_$ts.csv",
-                UndoneCsv.build(list) { m -> AndroidFileSink.isDownloadedReadOnly(ctx, m.fileId) },
-            )
+            // v1.5.1 修复：用上面已经算好的 undoneRows 直接拼 CSV，不再查第二遍台账（避免两次判定不一致）
+            val path = sink.writeText("未下载清单_$ts.csv", UndoneCsv.buildRows(undoneRows))
             if (path != null) GrabLog.i("未下载清单已导出：$path（${undoneRows.size} 个文件）")
             path
         }.getOrNull()
