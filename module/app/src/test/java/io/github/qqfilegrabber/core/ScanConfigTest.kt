@@ -2230,4 +2230,66 @@ class ScanConfigTest {
         assertEquals(4, ScanConfig.beijingQuarter(ts(2024, 12, 31)))
         assertEquals(0, ScanConfig.beijingQuarter(0L))
     }
+
+    @Test
+    fun v1725_nameBaseAllAlnumAndCjkLetter() {
+        val now = 1_700_000_000L
+        // 文件名主体纯英文字母数字：字母/数字可混合；含空格、下划线、中文、标点都不算；空主体不算
+        val alnum = ScanConfig(types = emptySet(), nameBaseAllAlnum = true)
+        assertTrue(alnum.matches(entry("Report2026.pdf"), now))
+        assertTrue(alnum.matches(entry("2026Report.PDF"), now))
+        assertTrue(alnum.matches(entry("abc123"), now)) // 无后缀整个名字是主体
+        assertTrue(alnum.matches(entry("Notes.pdf"), now)) // 纯字母也算字母数字
+        assertFalse(alnum.matches(entry("Report 2026.pdf"), now)) // 空格
+        assertFalse(alnum.matches(entry("Report_2026.pdf"), now)) // 下划线
+        assertFalse(alnum.matches(entry("报告2026.pdf"), now)) // 中文
+        assertFalse(alnum.matches(entry(".pdf"), now)) // 空主体
+        assertFalse(alnum.matches(entry("Notes."), now)) // 结尾孤点按无后缀口径，整个名字是主体（含点）
+        // 全角字母/全角数字本身就是字母数字，开不开 NFKC 都命中；全角点不是字母数字，两种模式都不命中
+        assertTrue(ScanConfig(types = emptySet(), nameBaseAllAlnum = true, nfkc = true).matches(entry("Ｒｅｐｏｒｔ２０２６.pdf"), now))
+        assertTrue(ScanConfig(types = emptySet(), nameBaseAllAlnum = true).matches(entry("Ｒｅｐｏｒｔ２０２６.pdf"), now))
+        assertFalse(ScanConfig(types = emptySet(), nameBaseAllAlnum = true, nfkc = true).matches(entry("Report．2026.pdf"), now))
+        assertFalse(ScanConfig(types = emptySet(), nameBaseAllAlnum = true).matches(entry("Report．2026.pdf"), now))
+        // 排除模式：纯字母数字的不要，其他照常保留（空主体不排除）
+        val excAlnum = ScanConfig(types = emptySet(), excludeNameBaseAllAlnum = true)
+        assertFalse(excAlnum.matches(entry("Report2026.pdf"), now))
+        assertTrue(excAlnum.matches(entry("Report 2026.pdf"), now))
+        assertTrue(excAlnum.matches(entry("报告2026.pdf"), now))
+        assertTrue(excAlnum.matches(entry(".pdf"), now))
+        assertTrue(excAlnum.matches(entry("Notes."), now))
+
+        // 文件名主体纯中文汉字或英文字母：可混合；含数字、标点、空格、emoji 都不算
+        val cjkLetter = ScanConfig(types = emptySet(), nameBaseAllCjkLetter = true)
+        assertTrue(cjkLetter.matches(entry("会议Report.pdf"), now))
+        assertTrue(cjkLetter.matches(entry("讲义PDF.pdf"), now))
+        assertTrue(cjkLetter.matches(entry("报告.pdf"), now))
+        assertTrue(cjkLetter.matches(entry("Notes.pdf"), now))
+        assertFalse(cjkLetter.matches(entry("报告2026.pdf"), now)) // 数字
+        assertFalse(cjkLetter.matches(entry("会议 Report.pdf"), now)) // 空格
+        assertFalse(cjkLetter.matches(entry("报告_终稿.pdf"), now)) // 下划线
+        assertFalse(cjkLetter.matches(entry("报告😀.pdf"), now)) // emoji
+        assertFalse(cjkLetter.matches(entry(".pdf"), now)) // 空主体
+        assertFalse(cjkLetter.matches(entry("报告."), now)) // 结尾孤点
+        // 排除模式
+        val excCjkLetter = ScanConfig(types = emptySet(), excludeNameBaseAllCjkLetter = true)
+        assertFalse(excCjkLetter.matches(entry("会议Report.pdf"), now))
+        assertTrue(excCjkLetter.matches(entry("报告2026.pdf"), now))
+        assertTrue(excCjkLetter.matches(entry("会议 Report.pdf"), now))
+        assertTrue(excCjkLetter.matches(entry(".pdf"), now))
+        // 两侧同开：只抓 ∩ 不排除 → 全部不命中
+        val both = ScanConfig(types = emptySet(), nameBaseAllAlnum = true, excludeNameBaseAllAlnum = true)
+        assertFalse(both.matches(entry("Report2026.pdf"), now))
+        assertFalse(ScanConfig().nameBaseAllAlnum)
+        assertFalse(ScanConfig().excludeNameBaseAllAlnum)
+        assertFalse(ScanConfig().nameBaseAllCjkLetter)
+        assertFalse(ScanConfig().excludeNameBaseAllCjkLetter)
+        // 辅助函数
+        assertTrue(ScanConfig.isAllAlnum("Ａｂ１２"))
+        assertFalse(ScanConfig.isAllAlnum("Ａ＿１２"))
+        assertFalse(ScanConfig.isAllAlnum(""))
+        assertTrue(ScanConfig.isAllCjkOrLatin("会议Report"))
+        assertFalse(ScanConfig.isAllCjkOrLatin("会议Report2"))
+        assertFalse(ScanConfig.isAllCjkOrLatin(""))
+    }
+
 }

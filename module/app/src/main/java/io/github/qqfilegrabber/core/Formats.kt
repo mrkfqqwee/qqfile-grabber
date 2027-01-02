@@ -111,6 +111,7 @@ object Formats {
      * - 按大小档+扩展名（v1.7.18）：<群名_群号>/<大小档位>/<扩展名小写或 无后缀>（见 [sizeBucket]）
      * - 按年份+扩展名（v1.7.19）：<群名_群号>/<yyyy>/<扩展名小写或 无后缀>（上传时间缺失用「未知时间」）
      * - 按类型+大小档（v1.7.24）：<群名_群号>/<类型>/<大小档>
+     * - 按大小档+类型（v1.7.25）：<群名_群号>/<大小档>/<类型>
      * - 不分目录：<群名_群号>
      * - 自定义目录（v1.3.4）：<群名_群号>/<按 [dirTemplate] 展开的各级目录>，空模板/展开为空时退回「按类型」
      */
@@ -198,6 +199,9 @@ object Formats {
             // v1.7.24：按类型 + 大小档两级目录（<类型>/<大小档>；档位同 sizeBucket，负数按 0 算「小于1MB」）
             DirLayout.TYPE_SIZE ->
                 "$group/${pathSegment(category.label, "其他")}/${sizeBucket(sizeBytes)}"
+            // v1.7.25：按大小档 + 类型两级目录（<大小档>/<类型>）
+            DirLayout.SIZE_TYPE ->
+                "$group/${sizeBucket(sizeBytes)}/${pathSegment(category.label, "其他")}"
             DirLayout.FLAT -> group
             DirLayout.TEMPLATE -> relativeDirTemplate(
                 groupName, groupCode, category, uploader, uploadTimeSec, effName, sizeBytes, dirTemplate,

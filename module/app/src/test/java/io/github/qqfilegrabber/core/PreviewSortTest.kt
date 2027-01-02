@@ -14,7 +14,7 @@ class PreviewSortTest {
 
     @Test
     fun options_andKeyFallback() {
-        assertEquals(24, PreviewSort.OPTIONS.size) // v1.7.23 新增按类型→新到旧
+        assertEquals(25, PreviewSort.OPTIONS.size) // v1.7.23 新增按类型→新到旧
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey(null).key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("").key)
         assertEquals(PreviewSort.DEFAULT, PreviewSort.fromKey("bogus").key)
@@ -200,7 +200,7 @@ class PreviewSortTest {
 
     @Test
     fun v173_optionsAndSortByExtensionFolderGroup_withTieBreakers() {
-        assertEquals(24, PreviewSort.OPTIONS.size)
+        assertEquals(25, PreviewSort.OPTIONS.size)
         assertEquals(PreviewSort.EXT_ASC, PreviewSort.fromKey(" EXT_ASC ").key)
         assertEquals("按扩展名", PreviewSort.fromKey("ext_asc").label)
         assertEquals(PreviewSort.PATH_ASC, PreviewSort.fromKey("PATH_ASC").key)
@@ -493,7 +493,7 @@ class PreviewSortTest {
         // 注意：这个测试的 m(name, size, t) 构造里同名 A.pdf 的 size 10 / 50 按大小升序 → A.pdf(10) 在 A.pdf(50) 前
         assertEquals(PreviewSort.EXT_TIME_DESC, PreviewSort.fromKey(" EXT_TIME_DESC ").key)
         assertEquals("按扩展名→新到旧", PreviewSort.fromKey("ext_time_desc").label)
-        assertEquals(24, PreviewSort.OPTIONS.size)
+        assertEquals(25, PreviewSort.OPTIONS.size)
         // 不改原列表；空列表安全
         assertEquals("zip_old", list.first().fileId)
         assertTrue(PreviewSort.sort(emptyList(), PreviewSort.EXT_TIME_DESC).isEmpty())
@@ -525,7 +525,7 @@ class PreviewSortTest {
         )
         assertEquals(PreviewSort.EXT_TIME_ASC, PreviewSort.fromKey(" EXT_TIME_ASC ").key)
         assertEquals("按扩展名→旧到新", PreviewSort.fromKey("ext_time_asc").label)
-        assertEquals(24, PreviewSort.OPTIONS.size)
+        assertEquals(25, PreviewSort.OPTIONS.size)
         // 不改原列表；空列表安全
         assertEquals("zip_old", list.first().fileId)
         assertTrue(PreviewSort.sort(emptyList(), PreviewSort.EXT_TIME_ASC).isEmpty())
@@ -555,7 +555,7 @@ class PreviewSortTest {
         assertEquals(expected, PreviewSort.sort(list, PreviewSort.TYPE_TIME_DESC).map { it.fileId })
         assertEquals(PreviewSort.TYPE_TIME_DESC, PreviewSort.fromKey(" TYPE_TIME_DESC ").key)
         assertEquals("按类型→新到旧", PreviewSort.fromKey("type_time_desc").label)
-        assertEquals(24, PreviewSort.OPTIONS.size)
+        assertEquals(25, PreviewSort.OPTIONS.size)
     }
 
     @Test
@@ -581,8 +581,36 @@ class PreviewSortTest {
         assertEquals(expected, PreviewSort.sort(list, PreviewSort.SIZE_TIME_DESC).map { it.fileId })
         assertEquals(PreviewSort.SIZE_TIME_DESC, PreviewSort.fromKey(" SIZE_TIME_DESC ").key)
         assertEquals("按大小→新到旧", PreviewSort.fromKey("size_time_desc").label)
-        assertEquals(24, PreviewSort.OPTIONS.size)
+        assertEquals(25, PreviewSort.OPTIONS.size)
         assertEquals("s100_new", list.first().fileId) // 不改原列表
         assertTrue(PreviewSort.sort(emptyList(), PreviewSort.SIZE_TIME_DESC).isEmpty())
     }
+
+    @Test
+    fun v1725_sizeTimeAsc_sizeDescThenOldest_unknownLast() {
+        fun me(id: String, name: String, size: Long, t: Long) = m(name, size, t).copy(fileId = id)
+        val list = listOf(
+            me("s100_new", "new.pdf", 100, 500),
+            me("s300_old", "old.pdf", 300, 100),
+            me("s500_big", "big.pdf", 500, 50),
+            me("s300_b", "B.pdf", 300, 400),
+            me("s300_unknown", "unknown.pdf", 300, 0),
+            me("s100_unknown", "none.pdf", 100, 0),
+            me("s300_a", "A.pdf", 300, 400),
+            me("s50_small", "small.pdf", 50, 999),
+        )
+        // 大小降序；同大小内上传时间升序（旧到新，未知时间最后）；同时间按名字忽略大小写
+        val expected = listOf(
+            "s500_big",
+            "s300_old", "s300_a", "s300_b", "s300_unknown",
+            "s100_new", "s100_unknown",
+            "s50_small",
+        )
+        assertEquals(expected, PreviewSort.sort(list, PreviewSort.SIZE_TIME_ASC).map { it.fileId })
+        assertEquals(PreviewSort.SIZE_TIME_ASC, PreviewSort.fromKey(" SIZE_TIME_ASC ").key)
+        assertEquals("按大小→旧到新", PreviewSort.fromKey("size_time_asc").label)
+        assertEquals(25, PreviewSort.OPTIONS.size)
+        assertTrue(PreviewSort.sort(emptyList(), PreviewSort.SIZE_TIME_ASC).isEmpty())
+    }
+
 }

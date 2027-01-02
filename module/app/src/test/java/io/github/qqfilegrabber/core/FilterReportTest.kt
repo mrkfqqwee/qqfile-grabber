@@ -424,4 +424,24 @@ class FilterReportTest {
         assertFalse(plain.contains("纯中文汉字"))
         assertFalse(plain.contains("纯英文字母"))
     }
+
+    @Test
+    fun v1725_baseAlnumAndCjkLetterConditionLinesListed_andDefaultNotShown() {
+        val txt = FilterReport.build(
+            ScanConfig(
+                nameBaseAllAlnum = true, excludeNameBaseAllAlnum = true,
+                nameBaseAllCjkLetter = true, excludeNameBaseAllCjkLetter = true,
+            ),
+            version = "1.7.25",
+        )
+        assertTrue(txt.contains("只抓文件名主体为纯英文字母数字：是"))
+        assertTrue(txt.contains("排除文件名主体为纯英文字母数字：是"))
+        assertTrue(txt.contains("只抓文件名主体为纯中文汉字或英文字母：是"))
+        assertTrue(txt.contains("排除文件名主体为纯中文汉字或英文字母：是"))
+        assertTrue(txt.contains("v1.7.25"))
+        val plain = FilterReport.build(ScanConfig(), version = "1.7.25")
+        assertFalse(plain.contains("纯英文字母数字"))
+        assertFalse(plain.contains("纯中文汉字或英文字母"))
+    }
+
 }

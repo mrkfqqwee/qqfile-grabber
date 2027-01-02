@@ -916,4 +916,32 @@ class FilterDraftTest {
         assertFalse(bad.nameBaseAllLetter)
         assertTrue(bad.excludeNameBaseAllLetter)
     }
+
+    @Test
+    fun v1725_baseAlnumAndCjkLetterFields_roundTrip_andOldDraftDefaults() {
+        val d = FilterDraft(
+            nameBaseAllAlnum = true, excludeNameBaseAllAlnum = false,
+            nameBaseAllCjkLetter = false, excludeNameBaseAllCjkLetter = true,
+        )
+        val back = FilterDraft.decode(d.encode())
+        assertEquals(d, back)
+        assertTrue(back.nameBaseAllAlnum)
+        assertFalse(back.excludeNameBaseAllAlnum)
+        assertFalse(back.nameBaseAllCjkLetter)
+        assertTrue(back.excludeNameBaseAllCjkLetter)
+        val old = FilterDraft.decode("types=doc\nkeyword=讲义\n")
+        assertFalse(old.nameBaseAllAlnum)
+        assertFalse(old.excludeNameBaseAllAlnum)
+        assertFalse(old.nameBaseAllCjkLetter)
+        assertFalse(old.excludeNameBaseAllCjkLetter)
+        assertEquals("讲义", old.keyword)
+        val bad = FilterDraft.decode(
+            "nameBaseAllAlnum=yes\nexcludeNameBaseAllAlnum=1\nnameBaseAllCjkLetter=2\nexcludeNameBaseAllCjkLetter=true\n",
+        )
+        assertFalse(bad.nameBaseAllAlnum)
+        assertFalse(bad.excludeNameBaseAllAlnum)
+        assertFalse(bad.nameBaseAllCjkLetter)
+        assertTrue(bad.excludeNameBaseAllCjkLetter)
+    }
+
 }

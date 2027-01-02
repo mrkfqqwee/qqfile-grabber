@@ -31,6 +31,7 @@ import io.github.qqfilegrabber.core.GroupStat
 import io.github.qqfilegrabber.core.GroupSizeCsv
 import io.github.qqfilegrabber.core.GroupStatsCsv
 import io.github.qqfilegrabber.core.GroupUploaderCsv
+import io.github.qqfilegrabber.core.GroupWeekdayCsv
 import io.github.qqfilegrabber.core.GroupTarget
 import io.github.qqfilegrabber.core.HtmlReport
 import io.github.qqfilegrabber.core.HourStatsCsv
@@ -59,6 +60,7 @@ import io.github.qqfilegrabber.core.UndoneCsv
 import io.github.qqfilegrabber.core.UploaderCategoryCsv
 import io.github.qqfilegrabber.core.UploaderExtCsv
 import io.github.qqfilegrabber.core.UploaderMonthCsv
+import io.github.qqfilegrabber.core.UploaderSizeCsv
 import io.github.qqfilegrabber.core.UploaderStatsCsv
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -1280,6 +1282,42 @@ object GrabController {
             val rows = ExtMonthCsv.rows(list, nfkc)
             val path = sink.writeText("扩展名月份交叉统计_$ts.csv", ExtMonthCsv.build(list, nfkc))
             if (path != null) GrabLog.i("扩展名×月份交叉统计已导出：$path（${rows.size} 行 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按上传者 × 大小档交叉统计 CSV（v1.7.25）：每位上传者在四档大小的文件数/总大小/文件数占比
+     * 写到 保存根目录/上传者大小档交叉统计_时间.csv；没有命中或写盘失败返回 null。
+     */
+    fun exportUploaderSizeCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = UploaderSizeCsv.rows(list)
+            val path = sink.writeText("上传者大小档交叉统计_$ts.csv", UploaderSizeCsv.build(list))
+            if (path != null) GrabLog.i("上传者×大小档交叉统计已导出：$path（${rows.size} 行 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按群聊 × 星期交叉统计 CSV（v1.7.25）：每个群周一~周日各上传星期的文件数/总大小/群内占比
+     * 写到 保存根目录/群聊星期交叉统计_时间.csv；没有命中或写盘失败返回 null。
+     */
+    fun exportGroupWeekdayCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = GroupWeekdayCsv.rows(list)
+            val path = sink.writeText("群聊星期交叉统计_$ts.csv", GroupWeekdayCsv.build(list))
+            if (path != null) GrabLog.i("群聊×星期交叉统计已导出：$path（${rows.size} 行 / ${list.size} 个文件）")
             path
         }.getOrNull()
     }

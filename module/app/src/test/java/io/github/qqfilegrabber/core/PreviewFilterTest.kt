@@ -637,4 +637,58 @@ class PreviewFilterTest {
         assertEquals(all, hit("foldernamelen:"))
         assertEquals(all, hit("foldernamelen:abc"))
     }
+
+    @Test
+    fun v1725_digitLetterCjkSpaceCountFields() {
+        val files = listOf(
+            m("a", "Report2026.pdf"),
+            m("b", "会议 2026 终稿 v2.docx"),
+            m("c", "纯汉字 测试.txt"),
+            m("d", "AI 助手😀.md"),
+        )
+        fun hit(q: String) = PreviewFilter.filter(files, q).map { it.fileId }.toSet()
+        val all = setOf("a", "b", "c", "d")
+        // digitcount: 文件名（含扩展名、去首尾空白）数字字符个数
+        assertEquals(setOf("b"), hit("digitcount:5"))
+        assertEquals(setOf("a", "b"), hit("digitcount:>=4"))
+        assertEquals(setOf("c", "d"), hit("digitcount:0"))
+        assertEquals(setOf("a"), hit("数字个数:4"))
+        assertEquals(setOf("b"), hit("文件名数字数:5"))
+        assertEquals(setOf("b"), hit("数字数:5"))
+        assertEquals(setOf("c", "d"), hit("-digitcount:>=1"))
+        assertEquals(setOf("a", "b"), hit("digits:>=4"))
+        assertEquals(all, hit("digitcount:"))
+        assertEquals(all, hit("digitcount:abc"))
+        assertEquals(all, hit("digitcount:-1"))
+        // lettercount: 英文字母（A-Z/a-z/全角）个数，含扩展名：a=9 b=5 c=3 d=4
+        assertEquals(setOf("a"), hit("lettercount:9"))
+        assertEquals(setOf("c"), hit("lettercount:<=3"))
+        assertEquals(all, hit("lettercount:>=1"))
+        assertEquals(emptySet<String>(), hit("lettercount:0"))
+        assertEquals(setOf("a"), hit("字母个数:9"))
+        assertEquals(setOf("a"), hit("文件名字母数:9"))
+        assertEquals(setOf("a", "c"), hit("-lettercount:4-5"))
+        assertEquals(setOf("b", "d"), hit("letters:4-5"))
+        // cjkcount: 中文汉字个数
+        assertEquals(setOf("b"), hit("cjkcount:4"))
+        assertEquals(setOf("c"), hit("cjkcount:5"))
+        assertEquals(setOf("d"), hit("cjkcount:2"))
+        assertEquals(setOf("a"), hit("cjkcount:0"))
+        assertEquals(setOf("b", "c", "d"), hit("cjkcount:>=1"))
+        assertEquals(setOf("c"), hit("汉字个数:5"))
+        assertEquals(setOf("c"), hit("中文个数:5"))
+        assertEquals(setOf("b", "c", "d"), hit("文件名中文数:>=2"))
+        assertEquals(setOf("a"), hit("-cjkcount:>=1"))
+        assertEquals(setOf("b"), hit("chinese_count:4"))
+        // spacecount: 去首尾空白后的空白字符个数
+        assertEquals(setOf("a"), hit("spacecount:0"))
+        assertEquals(setOf("c", "d"), hit("spacecount:1"))
+        assertEquals(setOf("b"), hit("spacecount:3"))
+        assertEquals(setOf("b"), hit("空格个数:3"))
+        assertEquals(setOf("b"), hit("文件名空格数:3"))
+        assertEquals(setOf("a"), hit("-spacecount:>=1"))
+        assertEquals(all, hit("spaces:"))
+        assertEquals(all, hit("spacecount:abc"))
+    }
+
 }

@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.7.24"
+    const val VERSION = "1.7.25"
 
     private val started = AtomicBoolean(false)
 
@@ -325,6 +325,17 @@ object GrabServer {
         }
         "exportExtMonth" -> {
             val path = GrabController.exportExtMonthCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        // v1.7.25：按上传者 × 大小档交叉统计 CSV / 按群聊 × 星期交叉统计 CSV
+        "exportUploaderSize" -> {
+            val path = GrabController.exportUploaderSizeCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        "exportGroupWeekday" -> {
+            val path = GrabController.exportGroupWeekdayCsv()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("没有可导出的命中文件，或写不进保存目录")
         }
@@ -630,6 +641,11 @@ object GrabServer {
             excludeNameBaseAllCjk = c.optBoolean("excludeNameBaseAllCjk", false),
             nameBaseAllLetter = c.optBoolean("nameBaseAllLetter", false),
             excludeNameBaseAllLetter = c.optBoolean("excludeNameBaseAllLetter", false),
+            // ---- v1.7.25 新增 ----
+            nameBaseAllAlnum = c.optBoolean("nameBaseAllAlnum", false),
+            excludeNameBaseAllAlnum = c.optBoolean("excludeNameBaseAllAlnum", false),
+            nameBaseAllCjkLetter = c.optBoolean("nameBaseAllCjkLetter", false),
+            excludeNameBaseAllCjkLetter = c.optBoolean("excludeNameBaseAllCjkLetter", false),
         )
     }
 
