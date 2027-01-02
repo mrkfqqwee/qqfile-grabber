@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object GrabServer {
     const val PORT = 38471
-    const val VERSION = "1.7.13"
+    const val VERSION = "1.7.15"
 
     private val started = AtomicBoolean(false)
 
@@ -257,6 +257,18 @@ object GrabServer {
         // v1.7.12：按上传日期统计 CSV
         "exportDayStats" -> {
             val path = GrabController.exportDayStatsCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        // v1.7.14：按群聊 × 类型交叉统计 CSV
+        "exportGroupCategory" -> {
+            val path = GrabController.exportGroupCategoryCsv()
+            if (path != null) JSONObject().put("ok", true).put("path", path)
+            else err("没有可导出的命中文件，或写不进保存目录")
+        }
+        // v1.7.14：按下载次数分档统计 CSV
+        "exportDownloadBands" -> {
+            val path = GrabController.exportDownloadBandStatsCsv()
             if (path != null) JSONObject().put("ok", true).put("path", path)
             else err("没有可导出的命中文件，或写不进保存目录")
         }
@@ -537,6 +549,10 @@ object GrabServer {
             extAll = c.optBoolean("extAll", false),
             excludeMinFolderDepth = c.optInt("excludeMinFolderDepth", 0).coerceIn(0, 100),
             excludeMaxFolderDepth = c.optInt("excludeMaxFolderDepth", 0).coerceIn(0, 100),
+            // ---- v1.7.14 新增 ----
+            nameStartsWithCjk = c.optBoolean("nameStartsWithCjk", false),
+            excludeNameStartsWithCjk = c.optBoolean("excludeNameStartsWithCjk", false),
+            onlyRootFiles = c.optBoolean("onlyRootFiles", false),
         )
     }
 

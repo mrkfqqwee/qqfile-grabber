@@ -756,4 +756,28 @@ class FilterDraftTest {
         assertFalse(bad.extAll)
     }
 
+    // ---------- v1.7.14 新增 3 个字段 ----------
+
+    @Test
+    fun v1714Fields_roundTrip_and_oldDraftDefaults() {
+        val d = FilterDraft(nameStartsWithCjk = true, excludeNameStartsWithCjk = true, onlyRootFiles = true)
+        val back = FilterDraft.decode(d.encode())
+        assertEquals(d, back)
+        assertTrue(back.nameStartsWithCjk)
+        assertTrue(back.excludeNameStartsWithCjk)
+        assertTrue(back.onlyRootFiles)
+        // 老草稿没有这些 key → 默认 false（不新增任何限制），其余字段照常恢复
+        val old = FilterDraft.decode("types=doc\nkeyword=讲义\nskipRootFiles=true\n")
+        assertFalse(old.nameStartsWithCjk)
+        assertFalse(old.excludeNameStartsWithCjk)
+        assertFalse(old.onlyRootFiles)
+        assertTrue(old.skipRootFiles)
+        assertEquals("讲义", old.keyword)
+        // 非法布尔按 false
+        val bad = FilterDraft.decode("nameStartsWithCjk=yes\nexcludeNameStartsWithCjk=1\nonlyRootFiles=true\n")
+        assertFalse(bad.nameStartsWithCjk)
+        assertFalse(bad.excludeNameStartsWithCjk)
+        assertTrue(bad.onlyRootFiles)
+    }
+
 }

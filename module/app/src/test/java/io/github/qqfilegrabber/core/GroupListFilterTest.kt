@@ -95,8 +95,11 @@ class GroupListFilterTest {
         assertEquals(GroupListFilter.SortMode.NAME, GroupListFilter.SortMode.next("default"))
         assertEquals(GroupListFilter.SortMode.NAME_LEN, GroupListFilter.SortMode.next("name"))
         assertEquals(GroupListFilter.SortMode.CODE, GroupListFilter.SortMode.next("name_len"))
-        assertEquals(GroupListFilter.SortMode.DEFAULT, GroupListFilter.SortMode.next("code"))
+        assertEquals(GroupListFilter.SortMode.CHECKED, GroupListFilter.SortMode.next("code"))
+        assertEquals(GroupListFilter.SortMode.DEFAULT, GroupListFilter.SortMode.next("checked"))
         assertEquals(GroupListFilter.SortMode.DEFAULT, GroupListFilter.SortMode.fromKey("bogus"))
+        assertEquals(GroupListFilter.SortMode.CHECKED, GroupListFilter.SortMode.fromKey(" CHECKED "))
+        assertEquals("已勾选排前", GroupListFilter.SortMode.CHECKED.label)
     }
 
     // ---------- v1.7.4：勾选变化后是否需要立刻重新过滤 ----------
@@ -303,6 +306,54 @@ class GroupListFilterTest {
         val before = checked.toSet()
         assertEquals(0, GroupListFilter.addAll(checked, emptyList()))
         assertEquals(before, checked)
+    }
+
+    // ---------- v1.7.14：群列表排序新增「已勾选排前」 ----------
+
+    @Test
+    fun v1714_sortCheckedFirst_isStableWithinGroups() {
+        // 已勾选 1001、1003 在前（保持原顺序）；未勾选 1002（星标）、1004 在后（保持原顺序）
+        assertEquals(
+            listOf(1001L, 1003L, 1002L, 1004L),
+            codes(GroupListFilter.sort(items, GroupListFilter.SortMode.CHECKED.key)),
+        )
+        // 全都没勾 / 全都勾：等于原顺序
+        val none = items.map { it.copy(checked = false) }
+        assertEquals(listOf(1001L, 1002L, 1003L, 1004L), codes(GroupListFilter.sort(none, "checked")))
+        val all = items.map { it.copy(checked = true) }
+        assertEquals(listOf(1001L, 1002L, 1003L, 1004L), codes(GroupListFilter.sort(all, "checked")))
+        // 和过滤叠加：只看未勾选 + 已勾选排前 = 仍未勾选的原顺序
+        val shown = GroupListFilter.filter(items, "", onlyUnchecked = true)
+        assertEquals(listOf(1002L, 1004L), codes(GroupListFilter.sort(shown, "checked")))
+        // 不改原列表；空列表安全
+        assertEquals(listOf(1001L, 1002L, 1003L, 1004L), codes(items))
+        assertTrue(GroupListFilter.sort(emptyList(), "checked").isEmpty())
+    }
+
+    // ---------- v1.7.15：星标置顶与「已勾选排前」组合修复 ----------
+
+    @Test
+    fun v1715_orderForDisplay_checkedFirstOverridesStarPin() {
+        // items 里 1002 是「未勾选的星标群」、1003 是「已勾选的星标群」、1001 是已勾选未星标、1004 未勾选未星标
+        val favs = listOf(1002L, 1003L)
+        // 已勾选排前：已勾选整体在前（组内星标 1003 在 1001 前），未勾选整体在后（组内星标 1002 在 1004 前）
+        assertEquals(
+            listOf(1003L, 1001L, 1002L, 1004L),
+            codes(GroupListFilter.orderForDisplay(items, GroupListFilter.SortMode.CHECKED.key, favs)),
+        )
+        // 旧行为兼容：非「已勾选排前」仍保持星标整体置顶，再按选定方式排序
+        assertEquals(
+            listOf(1002L, 1003L, 1001L, 1004L),
+            codes(GroupListFilter.orderForDisplay(items, GroupListFilter.SortMode.CODE.key, favs)),
+        )
+        // 没有星标：和纯 sort 完全一致
+        assertEquals(
+            codes(GroupListFilter.sort(items, "checked")),
+            codes(GroupListFilter.orderForDisplay(items, "checked", emptyList())),
+        )
+        // 不改原列表；空列表安全
+        assertEquals(listOf(1001L, 1002L, 1003L, 1004L), codes(items))
+        assertTrue(GroupListFilter.orderForDisplay(emptyList(), "checked", favs).isEmpty())
     }
 
 }

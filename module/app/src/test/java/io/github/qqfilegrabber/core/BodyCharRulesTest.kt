@@ -1,6 +1,7 @@
 package io.github.qqfilegrabber.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BodyCharRulesTest {
@@ -30,4 +31,20 @@ class BodyCharRulesTest {
         assertEquals(BodyCharRules.EndKind.DIGIT, BodyCharRules.endKind(digit = true, letter = true, cjk = true))
         assertEquals(BodyCharRules.EndKind.LETTER, BodyCharRules.endKind(digit = false, letter = true, cjk = true))
     }
+
+    // ---------- v1.7.14：主体开头补「中文」三选一 ----------
+
+    @Test
+    fun v1714_startKind_nowThreeWayExclusive() {
+        // 默认第 3 参 = false，兼容旧调用
+        assertEquals(BodyCharRules.StartKind.NONE, BodyCharRules.startKind(digit = false, letter = false))
+        assertEquals(BodyCharRules.StartKind.CJK, BodyCharRules.startKind(digit = false, letter = false, cjk = true))
+        assertTrue(BodyCharRules.StartKind.CJK.label == "中文")
+        // 任意两个 / 三个同时出现：按 数字 > 英文字母 > 中文 只保留优先级最高的一个
+        assertEquals(BodyCharRules.StartKind.DIGIT, BodyCharRules.startKind(digit = true, letter = false, cjk = true))
+        assertEquals(BodyCharRules.StartKind.DIGIT, BodyCharRules.startKind(digit = true, letter = true, cjk = false))
+        assertEquals(BodyCharRules.StartKind.DIGIT, BodyCharRules.startKind(digit = true, letter = true, cjk = true))
+        assertEquals(BodyCharRules.StartKind.LETTER, BodyCharRules.startKind(digit = false, letter = true, cjk = true))
+    }
+
 }

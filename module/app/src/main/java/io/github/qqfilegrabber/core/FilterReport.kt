@@ -105,6 +105,9 @@ object FilterReport {
         addIf(conds, cfg.nameEndsWithCjk, "只抓文件名主体以中文结尾：是")
         addIf(conds, cfg.nameStartsWithLetter, "只抓文件名主体以英文字母开头：是")
         addIf(conds, cfg.excludeNameStartsWithLetter, "排除文件名主体以英文字母开头：是")
+        // v1.7.14：主体以中文开头（只抓 / 排除）与只抓根目录文件
+        addIf(conds, cfg.nameStartsWithCjk, "只抓文件名主体以中文开头：是")
+        addIf(conds, cfg.excludeNameStartsWithCjk, "排除文件名主体以中文开头：是")
         addIf(conds, cfg.excludeNameEndsWithCjk, "排除文件名主体以中文结尾：是")
         addIf(conds, cfg.excludeNameEndsWithDigit, "排除文件名主体以数字结尾：是")
         addIf(conds, cfg.nameHasSpace, "只抓文件名含空格：是")
@@ -115,6 +118,7 @@ object FilterReport {
         addIf(conds, cfg.excludeNameDigit, "排除文件名含数字：是")
         addIf(conds, cfg.excludeNameLetter, "排除文件名含英文字母：是")
         addIf(conds, cfg.skipRootFiles, "排除群根目录文件：是（只抓子文件夹里的）")
+        addIf(conds, cfg.onlyRootFiles, "只抓群根目录文件：是（只抓群根目录散落的文件，子文件夹里的不算）")
         addIf(conds, cfg.skipUnknownTime, "跳过上传时间未知的文件：是")
         addIf(conds, cfg.onlyUnknownTime, "只抓上传时间未知的文件：是")
 

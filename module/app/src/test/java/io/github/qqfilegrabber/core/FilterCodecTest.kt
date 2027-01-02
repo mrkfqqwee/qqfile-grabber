@@ -132,6 +132,10 @@ class FilterCodecTest {
         extAll = true,
         excludeMinFolderDepth = "1",
         excludeMaxFolderDepth = "2",
+        // v1.7.14
+        nameStartsWithCjk = true,
+        excludeNameStartsWithCjk = true,
+        onlyRootFiles = true,
     )
 
     @Test
@@ -252,6 +256,10 @@ class FilterCodecTest {
         assertTrue(back.skipHidden)
         assertTrue(back.nameStartsWithDigit)
         assertTrue(back.pathUploaderAll)
+        // v1.7.14
+        assertTrue(back.nameStartsWithCjk)
+        assertTrue(back.excludeNameStartsWithCjk)
+        assertTrue(back.onlyRootFiles)
     }
 
     @Test

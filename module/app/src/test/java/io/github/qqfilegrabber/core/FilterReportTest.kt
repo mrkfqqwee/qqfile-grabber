@@ -273,4 +273,31 @@ class FilterReportTest {
         assertFalse(noExtList.contains("自定义后缀全部命中"))
     }
 
+    // ---------- v1.7.14：中文开头（只抓 / 排除）与只抓根目录文件 ----------
+
+    @Test
+    fun v1714_newConditionLinesListed() {
+        val txt = FilterReport.build(
+            ScanConfig(
+                nameStartsWithCjk = true,
+                excludeNameStartsWithCjk = true,
+                onlyRootFiles = true,
+            ),
+            version = "1.7.14",
+        )
+        assertTrue(txt.contains("只抓文件名主体以中文开头：是"))
+        assertTrue(txt.contains("排除文件名主体以中文开头：是"))
+        assertTrue(txt.contains("只抓群根目录文件：是"))
+        assertTrue(txt.contains("v1.7.14"))
+        val only = FilterReport.build(ScanConfig(excludeNameStartsWithCjk = true), version = "1.7.14")
+        assertTrue(only.contains("排除文件名主体以中文开头：是"))
+        assertFalse(only.contains("只抓文件名主体以中文开头"))
+        assertFalse(only.contains("只抓群根目录文件"))
+        // 默认配置不误报
+        val plain = FilterReport.build(ScanConfig())
+        assertFalse(plain.contains("只抓文件名主体以中文开头"))
+        assertFalse(plain.contains("排除文件名主体以中文开头"))
+        assertFalse(plain.contains("只抓群根目录文件"))
+    }
+
 }

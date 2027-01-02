@@ -105,6 +105,7 @@ object Formats {
      * - 按年月+类型（v1.6.0）：<群名_群号>/<yyyy-MM>/<类型>（上传时间缺失用「未知时间」）
      * - 按上传者+年月（v1.7.0）：<群名_群号>/<上传者>/<yyyy-MM>（空上传者用「未知上传者」，上传时间缺失用「未知时间」）
      * - 按上传者+年份（v1.7.12）：<群名_群号>/<上传者>/<yyyy>（空上传者用「未知上传者」，上传时间缺失用「未知时间」）
+     * - 按上传者+扩展名（v1.7.14）：<群名_群号>/<上传者>/<扩展名小写或 无后缀>（空上传者用「未知上传者」）
      * - 按扩展名+年月（v1.7.3）：<群名_群号>/<扩展名小写或 无后缀>/<yyyy-MM>（上传时间缺失用「未知时间」）
      * - 不分目录：<群名_群号>
      * - 自定义目录（v1.3.4）：<群名_群号>/<按 [dirTemplate] 展开的各级目录>，空模板/展开为空时退回「按类型」
@@ -162,6 +163,11 @@ object Formats {
             // v1.7.12：按上传者 + 年份（<上传者>/<yyyy>，空上传者用「未知上传者」、时间缺失用「未知时间」）
             DirLayout.UPLOADER_YEAR ->
                 "$group/${pathSegment(uploader.ifBlank { "未知上传者" }, "未知上传者")}/${yearOf(uploadTimeSec)}"
+            // v1.7.14：按上传者 + 扩展名两级目录（扩展名小写；无后缀放「无后缀」；空上传者「未知上传者」）
+            DirLayout.UPLOADER_EXT -> {
+                val ext = FileClassifier.extensionOf(effName).lowercase(Locale.ROOT).ifEmpty { "无后缀" }
+                "$group/${pathSegment(uploader.ifBlank { "未知上传者" }, "未知上传者")}/${pathSegment(ext, "无后缀")}"
+            }
             DirLayout.FLAT -> group
             DirLayout.TEMPLATE -> relativeDirTemplate(
                 groupName, groupCode, category, uploader, uploadTimeSec, effName, sizeBytes, dirTemplate,
@@ -288,7 +294,8 @@ object Formats {
     }
 
     /** v1.4.0 保存文件名模板不认识的原样保留；v1.4.9 起支持 {分类}/{年月}/{大小档} 等；v1.5.0 起新增 {星期} {下载次数} {MD5前8}；v1.7.12 新增 {大小}。 */
-    private val NAME_TEMPLATE_TOKEN = Regex("\\{(原名|基名|扩展名|群名|群号|上传者|日期|月日|年|月|日|时|时分|季度|周|序号|分类|类型|年月|大小|大小档|星期|下载次数|MD5前8|md5前8)\\}")
+    // v1.7.14：补零序号 {序号2} / {序号3} / {序号4}（2/3/4 位补零，长的放前面避免被 {序号} 截胡）
+    private val NAME_TEMPLATE_TOKEN = Regex("\\{(原名|基名|扩展名|群名|群号|上传者|日期|月日|年|月|日|时|时分|季度|周|序号2|序号3|序号4|序号|分类|类型|年月|大小|大小档|星期|下载次数|MD5前8|md5前8)\\}")
 
     /**
      * 保存文件名模板（v1.4.0）：按模板给保存的文件重新起名，一次正则替换（占位符替换出来的文字不会被二次展开）。
@@ -344,6 +351,10 @@ object Formats {
             "季度" to quarterOf(uploadTimeSec),
             "周" to weekOf(uploadTimeSec),
             "序号" to index.coerceAtLeast(1).toString(),
+            // v1.7.14：补零序号（{序号2} = 01，{序号3} = 001，{序号4} = 0001；超过位数原样输出）
+            "序号2" to String.format(Locale.US, "%02d", index.coerceAtLeast(1)),
+            "序号3" to String.format(Locale.US, "%03d", index.coerceAtLeast(1)),
+            "序号4" to String.format(Locale.US, "%04d", index.coerceAtLeast(1)),
             "分类" to (category?.label ?: "其他"),
             "类型" to (category?.label ?: "其他"),
             "年月" to monthOf(uploadTimeSec),

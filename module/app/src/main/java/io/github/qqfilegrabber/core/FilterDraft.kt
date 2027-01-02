@@ -144,6 +144,10 @@ data class FilterDraft(
     val extAll: Boolean = false,
     val excludeMinFolderDepth: String = "",
     val excludeMaxFolderDepth: String = "",
+    // ---- v1.7.14 新增 ----
+    val nameStartsWithCjk: Boolean = false,
+    val excludeNameStartsWithCjk: Boolean = false,
+    val onlyRootFiles: Boolean = false,
 ) {
     fun encode(): String = buildString {
         append("types=").append(types.joinToString(",") { it.key }).append('\n')
@@ -273,6 +277,10 @@ data class FilterDraft(
         append("extAll=").append(extAll).append('\n')
         append("excludeMinFolderDepth=").append(sanitize(excludeMinFolderDepth)).append('\n')
         append("excludeMaxFolderDepth=").append(sanitize(excludeMaxFolderDepth)).append('\n')
+        // v1.7.14
+        append("nameStartsWithCjk=").append(nameStartsWithCjk).append('\n')
+        append("excludeNameStartsWithCjk=").append(excludeNameStartsWithCjk).append('\n')
+        append("onlyRootFiles=").append(onlyRootFiles).append('\n')
     }
 
     companion object {
@@ -408,6 +416,9 @@ data class FilterDraft(
                     "extAll" -> d.copy(extAll = v.toBoolean())
                     "excludeMinFolderDepth" -> d.copy(excludeMinFolderDepth = v)
                     "excludeMaxFolderDepth" -> d.copy(excludeMaxFolderDepth = v)
+                    "nameStartsWithCjk" -> d.copy(nameStartsWithCjk = v.toBoolean())
+                    "excludeNameStartsWithCjk" -> d.copy(excludeNameStartsWithCjk = v.toBoolean())
+                    "onlyRootFiles" -> d.copy(onlyRootFiles = v.toBoolean())
                     else -> d
                 }
             }

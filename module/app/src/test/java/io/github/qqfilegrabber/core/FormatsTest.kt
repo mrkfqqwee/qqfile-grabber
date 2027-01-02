@@ -599,7 +599,7 @@ class FormatsTest {
         assertTrue(DirLayout.KEYS.contains("weekday"))
         assertEquals(DirLayout.WEEKDAY, DirLayout.fromKey("weekday"))
         assertEquals("按上传星期", DirLayout.labelOf("weekday"))
-        assertEquals(18, DirLayout.KEYS.size) // v1.7.5 新增按类型+扩展名
+        assertEquals(19, DirLayout.KEYS.size) // v1.7.5 新增按类型+扩展名
         // 1700000000 = 北京时间 2023-11-15 14:13:20，周三
         assertEquals("周三", Formats.weekdayOf(1700000000L))
         assertEquals(
@@ -656,7 +656,7 @@ class FormatsTest {
     @Test
     fun v173_dirLayout_extMonth_withNfkcAndUnknownTime() {
         assertTrue(DirLayout.KEYS.contains("ext_month"))
-        assertEquals(18, DirLayout.KEYS.size)
+        assertEquals(19, DirLayout.KEYS.size)
         assertEquals(DirLayout.EXT_MONTH, DirLayout.fromKey("ext_month"))
         assertEquals("按扩展名+年月", DirLayout.labelOf("ext_month"))
         val t = 1700000000L
@@ -739,7 +739,7 @@ class FormatsTest {
         assertTrue(DirLayout.KEYS.contains("type_ext"))
         assertEquals(DirLayout.TYPE_EXT, DirLayout.fromKey("type_ext"))
         assertEquals("按类型+扩展名", DirLayout.labelOf("type_ext"))
-        assertEquals(18, DirLayout.KEYS.size)
+        assertEquals(19, DirLayout.KEYS.size)
         fun epoch(y: Int, m: Int, d: Int) =
             java.time.LocalDateTime.of(y, m, d, 10, 0).toEpochSecond(java.time.ZoneOffset.ofHours(8))
         // 四个季度 + 季度边界（3 月 31 日仍是 Q1，4 月 1 日进入 Q2）
@@ -905,7 +905,7 @@ class FormatsTest {
         assertTrue(DirLayout.KEYS.contains("uploader_year"))
         assertEquals(DirLayout.UPLOADER_YEAR, DirLayout.fromKey("uploader_year"))
         assertEquals("按上传者+年份", DirLayout.labelOf("uploader_year"))
-        assertEquals(18, DirLayout.KEYS.size)
+        assertEquals(19, DirLayout.KEYS.size)
         val t = java.time.LocalDateTime.of(2023, 11, 15, 6, 13).toEpochSecond(java.time.ZoneOffset.ofHours(8))
         assertEquals(
             "学习群_123456/张三/2023",
@@ -951,4 +951,59 @@ class FormatsTest {
             Formats.size(2L * 1024L * 1024L),
         )
     }
+
+    // ---------- v1.7.14：目录结构「按上传者+扩展名」 / 文件名模板补零序号 {序号2/3/4} ----------
+
+    @Test
+    fun v1714_dirLayout_uploaderExt() {
+        assertTrue(DirLayout.KEYS.contains("uploader_ext"))
+        assertEquals(DirLayout.UPLOADER_EXT, DirLayout.fromKey("uploader_ext"))
+        assertEquals(DirLayout.UPLOADER_EXT, DirLayout.fromKey(" uploader_ext "))
+        assertEquals("按上传者+扩展名", DirLayout.labelOf("uploader_ext"))
+        assertEquals(19, DirLayout.KEYS.size)
+        val t = java.time.LocalDateTime.of(2023, 11, 15, 6, 13).toEpochSecond(java.time.ZoneOffset.ofHours(8))
+        assertEquals(
+            "学习群_123456/张三/pdf",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.UPLOADER_EXT, "张三", t, "讲义.PDF"),
+        )
+        // 无后缀放「无后缀」；空上传者放「未知上传者」
+        assertEquals(
+            "学习群_123456/未知上传者/无后缀",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.UPLOADER_EXT, "  ", t, "README"),
+        )
+        // 非法字符替换；扩展名全角先归一（nfkc=true）再小写
+        assertEquals(
+            "学习_群_123456/上传_者/pdf",
+            Formats.relativeDir("学习/群", 123456, FileCategory.VIDEO, DirLayout.UPLOADER_EXT, "上传/者", t, "讲义．ＰＤＦ", nfkc = true),
+        )
+        assertEquals(
+            "学习群_123456/张三/无后缀",
+            Formats.relativeDir("学习群", 123456, FileCategory.DOC, DirLayout.UPLOADER_EXT, "张三", t, "  "),
+        )
+        assertEquals(19, DirLayout.values().size)
+    }
+
+    @Test
+    fun v1714_fileNameTemplate_paddedSequenceTokens() {
+        assertEquals("01_讲义.pdf", Formats.fileNameFromTemplate("{序号2}_{原名}", "讲义.pdf", index = 1))
+        assertEquals("09_讲义.pdf", Formats.fileNameFromTemplate("{序号2}_{原名}", "讲义.pdf", index = 9))
+        assertEquals("10_讲义.pdf", Formats.fileNameFromTemplate("{序号2}_{原名}", "讲义.pdf", index = 10))
+        assertEquals("99_讲义.pdf", Formats.fileNameFromTemplate("{序号2}_{原名}", "讲义.pdf", index = 99))
+        // 超过补零位数：原样输出，不截断
+        assertEquals("100_讲义.pdf", Formats.fileNameFromTemplate("{序号2}_{原名}", "讲义.pdf", index = 100))
+        assertEquals("001_讲义.pdf", Formats.fileNameFromTemplate("{序号3}_{原名}", "讲义.pdf", index = 1))
+        assertEquals("012_讲义.pdf", Formats.fileNameFromTemplate("{序号3}_{原名}", "讲义.pdf", index = 12))
+        assertEquals("1000_讲义.pdf", Formats.fileNameFromTemplate("{序号3}_{原名}", "讲义.pdf", index = 1000))
+        assertEquals("0007_讲义.pdf", Formats.fileNameFromTemplate("{序号4}_{原名}", "讲义.pdf", index = 7))
+        assertEquals("0001_讲义.pdf", Formats.fileNameFromTemplate("{序号4}_{原名}", "讲义.pdf", index = 0))
+        // 老的 {序号} 不受影响（不补零）；全角大括号也认
+        assertEquals("7_讲义.pdf", Formats.fileNameFromTemplate("{序号}_{原名}", "讲义.pdf", index = 7))
+        assertEquals("03_讲义.pdf", Formats.fileNameFromTemplate("｛序号2｝_｛原名｝", "讲义.pdf", index = 3))
+        // 组合模板：补零序号 + 其他占位符 + 自动补原扩展名（模板里没写 {原名}/{扩展名}）
+        assertEquals("03_学习群_讲义.pdf", Formats.fileNameFromTemplate("{序号2}_{群名}_{基名}", "讲义.pdf", "学习群", 1L, "", 0L, 3))
+        assertEquals("004 讲义.pdf", Formats.fileNameFromTemplate("{序号3} {基名}", "讲义.pdf", index = 4))
+        // 不存在的占位符原样保留（不会被误识别成 {序号} + 2）
+        assertEquals("{序号5}_讲义.pdf", Formats.fileNameFromTemplate("{序号5}_{原名}", "讲义.pdf", index = 2))
+    }
+
 }

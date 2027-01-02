@@ -4,6 +4,7 @@ import io.github.qqfilegrabber.core.CategoryStatsCsv
 import io.github.qqfilegrabber.core.DayStatsCsv
 import io.github.qqfilegrabber.core.DirLayout
 import io.github.qqfilegrabber.core.DoneCsv
+import io.github.qqfilegrabber.core.DownloadBandStatsCsv
 import io.github.qqfilegrabber.core.DownloadFailure
 import io.github.qqfilegrabber.core.FailureCsv
 import io.github.qqfilegrabber.core.DownloadQueue
@@ -19,6 +20,7 @@ import io.github.qqfilegrabber.core.FilterReport
 import io.github.qqfilegrabber.core.ForceRedownloadSink
 import io.github.qqfilegrabber.core.Formats
 import io.github.qqfilegrabber.core.GroupBatch
+import io.github.qqfilegrabber.core.GroupCategoryCsv
 import io.github.qqfilegrabber.core.GroupStat
 import io.github.qqfilegrabber.core.GroupStatsCsv
 import io.github.qqfilegrabber.core.GroupTarget
@@ -1064,6 +1066,42 @@ object GrabController {
             val rows = DayStatsCsv.rows(list)
             val path = sink.writeText("上传日期统计_$ts.csv", DayStatsCsv.build(list))
             if (path != null) GrabLog.i("上传日期统计已导出：$path（${rows.size} 个日期 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按群聊 × 类型交叉统计 CSV（v1.7.14）：每个群的分类计数/合计/总大小/占比写到
+     * 保存根目录/群聊类型交叉统计_时间.csv；没有命中或写盘失败返回 null。
+     */
+    fun exportGroupCategoryCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = GroupCategoryCsv.rows(list)
+            val path = sink.writeText("群聊类型交叉统计_$ts.csv", GroupCategoryCsv.build(list))
+            if (path != null) GrabLog.i("群聊×分类交叉统计已导出：$path（${rows.size} 个群 / ${list.size} 个文件）")
+            path
+        }.getOrNull()
+    }
+
+    /**
+     * 导出按下载次数分档统计 CSV（v1.7.14）：按 downloadTimes 分 0次/1-5次/6-20次/21-50次/51-100次/101次以上
+     * 6 档汇总写到 保存根目录/下载次数分档统计_时间.csv；没有命中或写盘失败返回 null。
+     */
+    fun exportDownloadBandStatsCsv(): String? {
+        val list = matches
+        if (list.isEmpty()) return null
+        val ctx = HostEnv.appContext ?: return null
+        return runCatching {
+            val sink = AndroidFileSink(ctx)
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val rows = DownloadBandStatsCsv.rows(list)
+            val path = sink.writeText("下载次数分档统计_$ts.csv", DownloadBandStatsCsv.build(list))
+            if (path != null) GrabLog.i("下载次数分档统计已导出：$path（${rows.size} 档 / ${list.size} 个文件）")
             path
         }.getOrNull()
     }

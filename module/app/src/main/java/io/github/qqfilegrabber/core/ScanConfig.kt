@@ -276,6 +276,13 @@ data class ScanConfig(
     val excludeMinFolderDepth: Int = 0,
     /** 排除所在文件夹深度上限（v1.7.12，0 = 不限；只填一边时另一边不限）。 */
     val excludeMaxFolderDepth: Int = 0,
+    // ---- v1.7.14 新增 ----
+    /** 只抓文件名主体（去掉扩展名后）以中文（CJK 汉字）开头的文件（忽略主体开头空白，含扩展 B 生僻字）。 */
+    val nameStartsWithCjk: Boolean = false,
+    /** 排除文件名主体以中文（CJK 汉字）开头的文件（忽略主体开头空白）。 */
+    val excludeNameStartsWithCjk: Boolean = false,
+    /** 只抓群根目录文件（所在文件夹为空）；和 skipRootFiles 同时开时没有任何文件能命中。 */
+    val onlyRootFiles: Boolean = false,
 ) {
     private val matchMode: NameMatchMode by lazy { NameMatchMode.fromKey(keywordMode) }
     private val afterDateStartSec: Long? by lazy { Formats.dateStartSec(afterDate) }
@@ -514,6 +521,20 @@ data class ScanConfig(
             val head = baseNameWithoutExt(lower).trimStart()
             if (head.isNotEmpty() && isLatinLetter(head[0])) return false
         }
+        // v1.7.14：只抓 / 排除「文件名主体以中文开头」（忽略开头空白，按码点识别，含扩展 B 生僻字）
+        if (nameStartsWithCjk) {
+            val head = baseNameWithoutExt(lower).trimStart()
+            if (head.isEmpty()) return false
+            val cp = head.codePointAt(0)
+            if (!containsCjk(String(Character.toChars(cp)))) return false
+        }
+        if (excludeNameStartsWithCjk) {
+            val head = baseNameWithoutExt(lower).trimStart()
+            if (head.isNotEmpty()) {
+                val cp = head.codePointAt(0)
+                if (containsCjk(String(Character.toChars(cp)))) return false
+            }
+        }
         if (excludeNameEndsWithCjk) {
             val body = baseNameWithoutExt(lower).trimEnd()
             if (body.isNotEmpty()) {
@@ -533,6 +554,8 @@ data class ScanConfig(
         if (excludeNameCjk && containsCjk(lower)) return false
         if (excludeNameDigit && baseNameWithoutExt(lower).any { it.isDigit() }) return false
         if (skipRootFiles && folderPath.isBlank()) return false
+        // v1.7.14：只抓群根目录文件（所在文件夹为空；和 skipRootFiles 同时开时全部不命中）
+        if (onlyRootFiles && folderPath.isNotBlank()) return false
         if (skipUnknownTime && entry.uploadTimeSec <= 0L) return false
         // v1.6.0：只抓上传时间未知的文件（没有上传时间的才算命中；和 skipUnknownTime 互斥）
         if (onlyUnknownTime && entry.uploadTimeSec > 0L) return false

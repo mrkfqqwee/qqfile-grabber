@@ -5,7 +5,8 @@ import java.util.Locale
 /**
  * 下载顺序（v1.0.8；v1.3.0 新增按类型 / 按上传者；v1.3.2 新增按扩展名 / 按文件夹；
  * v1.3.4 新增文件名升序 / 降序 / 按群聊；v1.4.0 新增按下载次数 / 旧到新；v1.4.2 新增文件名自然序；
- * v1.4.6 新增按文件名长度升序 / 降序；v1.4.8 新增冷门优先（下载少优先）/ 文件名自然倒序）。
+ * v1.4.6 新增按文件名长度升序 / 降序；v1.4.8 新增冷门优先（下载少优先）/ 文件名自然倒序；
+ * v1.7.14 新增按群聊→旧到新）。
  */
 enum class SortMode(val key: String, val label: String) {
     DEFAULT("", "默认顺序"),
@@ -26,7 +27,9 @@ enum class SortMode(val key: String, val label: String) {
     NAME_LEN_DESC("name_len_desc", "名字长到短"),
     // ---- v1.4.8 新增 ----
     DOWNLOAD_ASC("downloads_asc", "冷门优先"),
-    NAME_NATURAL_DESC("name_natural_desc", "自然倒序");
+    NAME_NATURAL_DESC("name_natural_desc", "自然倒序"),
+    // ---- v1.7.14 新增 ----
+    GROUP_TIME_ASC("group_time_asc", "按群聊→旧到新");
 
     companion object {
         val KEYS: List<String> = values().map { it.key }
@@ -128,6 +131,15 @@ object JobPlanner {
             val c = naturalCompare(b.name, a.name)
             if (c != 0) c else b.name.compareTo(a.name)
         }
+        // v1.7.14 按群聊→旧到新：群名忽略大小写升序（空群名最后）、同群按群号；群内上传时间升序（未知时间最后）；
+        // 同时间按文件名忽略大小写，再按大小
+        SortMode.GROUP_TIME_ASC -> matches.sortedWith(
+            compareBy<MatchEntry> { it.groupName.trim().lowercase(Locale.ROOT).ifEmpty { "\uFFFF" } }
+                .thenBy { it.groupCode }
+                .thenBy { if (it.uploadTimeSec <= 0L) Long.MAX_VALUE else it.uploadTimeSec }
+                .thenBy { it.name.lowercase(Locale.ROOT) }
+                .thenBy { it.size },
+        )
         SortMode.DEFAULT -> matches
     }
 

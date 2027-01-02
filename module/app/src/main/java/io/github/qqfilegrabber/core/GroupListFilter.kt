@@ -106,25 +106,27 @@ object GroupListFilter {
         return added
     }
 
-    /** v1.7.3：群列表排序方式（默认顺序保持原顺序；按群名忽略大小写，空名用显示名；按群号升序；v1.7.10 新增按群名长度）。 */
+    /** v1.7.3：群列表排序方式（默认顺序保持原顺序；按群名忽略大小写，空名用显示名；按群号升序；v1.7.10 新增按群名长度；v1.7.14 新增已勾选排前）。 */
     enum class SortMode(val key: String, val label: String) {
         DEFAULT("default", "默认顺序"),
         NAME("name", "按群名"),
         NAME_LEN("name_len", "按群名长度"),
-        CODE("code", "按群号");
+        CODE("code", "按群号"),
+        CHECKED("checked", "已勾选排前");
 
         companion object {
             fun fromKey(raw: String?): SortMode =
                 values().firstOrNull { it.key == raw?.trim()?.lowercase(Locale.ROOT) } ?: DEFAULT
 
-            /** 点一次按钮切换到下一种排序（默认 → 按群名 → 按群名长度 → 按群号 → 默认）。 */
+            /** 点一次按钮切换到下一种排序（默认 → 按群名 → 按群名长度 → 按群号 → 已勾选排前 → 默认）。 */
             fun next(raw: String?): SortMode {
                 val cur = fromKey(raw)
                 return when (cur) {
                     DEFAULT -> NAME
                     NAME -> NAME_LEN
                     NAME_LEN -> CODE
-                    CODE -> DEFAULT
+                    CODE -> CHECKED
+                    CHECKED -> DEFAULT
                 }
             }
         }
@@ -175,6 +177,25 @@ object GroupListFilter {
                     .thenBy { it.code },
             )
             SortMode.CODE -> items.sortedBy { it.code }
+            // v1.7.14：已勾选排前（已勾选在前、未勾选在后；各自保持原来的相对顺序，稳定排序）
+            SortMode.CHECKED -> items.sortedBy { if (it.checked) 0 else 1 }
         }
+    }
+
+    /**
+     * v1.7.15 修复：群列表最终展示顺序（排序 + 星标置顶）。
+     * 非「已勾选排前」模式保持旧行为：先按选定方式排序，再把星标常用群整体置顶；
+     * 「已勾选排前」模式下必须先保证已勾选群整体在前（星标只在「已勾选」「未勾选」两组内部各自置顶），
+     * 否则一个未勾选的星标群会被星标置顶到所有已勾选群前面，看起来像排序没生效。
+     */
+    fun orderForDisplay(
+        items: List<GroupFilterItem>,
+        modeKey: String?,
+        favorites: Collection<Long>,
+    ): List<GroupFilterItem> {
+        val sorted = sort(items, modeKey)
+        val ordered = FavoriteGroups.order(sorted, favorites) { it.code }
+        if (SortMode.fromKey(modeKey) != SortMode.CHECKED) return ordered
+        return ordered.filter { it.checked } + ordered.filter { !it.checked }
     }
 }

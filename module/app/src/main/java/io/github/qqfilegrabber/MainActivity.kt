@@ -285,6 +285,10 @@ class MainActivity : Activity() {
     private lateinit var etExcludeKeywordMinHits: EditText
     private lateinit var etExcludeMinFolderDepth: EditText
     private lateinit var etExcludeMaxFolderDepth: EditText
+    // ---- v1.7.14 新增控件 ----
+    private lateinit var cbNameStartsWithCjk: CheckBox
+    private lateinit var cbExcludeNameStartsWithCjk: CheckBox
+    private lateinit var cbOnlyRootFiles: CheckBox
     private var previewLimit: Int = PreviewLimit.DEFAULT
     private val previewLimitButtons = LinkedHashMap<Int, Button>()
     private lateinit var filePrefixFavRow: LinearLayout
@@ -1424,6 +1428,21 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c3.addView(cbExcludeNameStartsWithLetter)
+        // v1.7.14：只抓 / 排除文件名主体以中文开头（去掉扩展名后看第一个字符）
+        cbNameStartsWithCjk = CheckBox(this).apply {
+            text = "只抓文件名主体以中文开头的（去掉扩展名后看第一个字符，是汉字才算，如 数学第12课.pdf、通知.pdf；和「排除文件名含中文」「排除文件名主体以中文开头」「只抓文件名主体以数字开头」「只抓文件名主体以英文字母开头」互斥）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbNameStartsWithCjk)
+        cbExcludeNameStartsWithCjk = CheckBox(this).apply {
+            text = "排除文件名主体以中文开头的（去掉扩展名后第一个字符是汉字就排除，如 数学第12课.pdf、通知.pdf；和「只抓文件名主体以中文开头」互斥）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbExcludeNameStartsWithCjk)
         cbExcludeNameEndsWithCjk = CheckBox(this).apply {
             text = "排除文件名主体以中文结尾的（去掉扩展名后最后一个字是汉字就排除；和「只抓文件名主体以中文结尾」互斥）"
             textSize = 13.5f
@@ -1457,8 +1476,10 @@ class MainActivity : Activity() {
             if (checked) {
                 if (cbExcludeNameDigit.isChecked) cbExcludeNameDigit.isChecked = false
                 if (cbExcludeNameStartsWithDigit.isChecked) cbExcludeNameStartsWithDigit.isChecked = false
-                // v1.7.11：同一位置只能有一种字符类别（开头不能既是数字又是英文字母）
+                // v1.7.11：同一位置只能有一种字符类别（开头数字 / 英文字母 / 中文 三选一）
                 if (cbNameStartsWithLetter.isChecked) cbNameStartsWithLetter.isChecked = false
+                // v1.7.14：补中文开头
+                if (cbNameStartsWithCjk.isChecked) cbNameStartsWithCjk.isChecked = false
             }
         }
         // v1.7.7：只抓文件名主体以数字结尾，同样和「排除文件名含数字」互斥；v1.7.10 再加「排除文件名主体以数字结尾」
@@ -1490,6 +1511,8 @@ class MainActivity : Activity() {
             if (checked) {
                 if (cbNameHasCjk.isChecked) cbNameHasCjk.isChecked = false
                 if (cbNameEndsWithCjk.isChecked) cbNameEndsWithCjk.isChecked = false
+                // v1.7.14：排除含中文 与 只抓主体以中文开头 互斥
+                if (cbNameStartsWithCjk.isChecked) cbNameStartsWithCjk.isChecked = false
             }
         }
         // v1.7.0：含英文字母 / 排除含英文字母 互斥
@@ -1540,8 +1563,10 @@ class MainActivity : Activity() {
             if (checked) {
                 if (cbExcludeNameLetter.isChecked) cbExcludeNameLetter.isChecked = false
                 if (cbExcludeNameStartsWithLetter.isChecked) cbExcludeNameStartsWithLetter.isChecked = false
-                // v1.7.11：同一位置只能有一种字符类别（开头不能既是数字又是英文字母）
+                // v1.7.11：同一位置只能有一种字符类别（开头数字 / 英文字母 / 中文 三选一）
                 if (cbNameStartsWithDigit.isChecked) cbNameStartsWithDigit.isChecked = false
+                // v1.7.14：补中文开头
+                if (cbNameStartsWithCjk.isChecked) cbNameStartsWithCjk.isChecked = false
             }
         }
         cbExcludeNameStartsWithLetter.setOnCheckedChangeListener { _, checked ->
@@ -1556,6 +1581,20 @@ class MainActivity : Activity() {
             if (applyingDraft) return@setOnCheckedChangeListener
             if (checked && cbNameEndsWithDigit.isChecked) cbNameEndsWithDigit.isChecked = false
         }
+        // v1.7.14：主体以中文开头（只抓 / 排除）及和数字/字母开头、排除含中文的互斥收口
+        cbNameStartsWithCjk.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked) {
+                if (cbExcludeNameCjk.isChecked) cbExcludeNameCjk.isChecked = false
+                if (cbExcludeNameStartsWithCjk.isChecked) cbExcludeNameStartsWithCjk.isChecked = false
+                if (cbNameStartsWithDigit.isChecked) cbNameStartsWithDigit.isChecked = false
+                if (cbNameStartsWithLetter.isChecked) cbNameStartsWithLetter.isChecked = false
+            }
+        }
+        cbExcludeNameStartsWithCjk.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbNameStartsWithCjk.isChecked) cbNameStartsWithCjk.isChecked = false
+        }
         cbSkipRootFiles = CheckBox(this).apply {
             text = "排除根目录文件（只抓子文件夹里的，群文件根目录散落的文件不算命中）"
             textSize = 13.5f
@@ -1563,6 +1602,14 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.text_primary))
         }
         c3.addView(cbSkipRootFiles)
+        // v1.7.14：只抓根目录文件（和「排除根目录文件」互斥）
+        cbOnlyRootFiles = CheckBox(this).apply {
+            text = "只抓根目录文件（只抓群文件根目录散落的文件，子文件夹里的不算命中；和上面「排除根目录文件」互斥）"
+            textSize = 13.5f
+            isChecked = false
+            setTextColor(getColor(R.color.text_primary))
+        }
+        c3.addView(cbOnlyRootFiles)
         cbSkipUnknownTime = CheckBox(this).apply {
             text = "跳过上传时间未知的文件（群文件条目没有上传时间的不算命中，配合日期/最近 N 天筛选更干净）"
             textSize = 13.5f
@@ -1585,6 +1632,15 @@ class MainActivity : Activity() {
         cbOnlyUnknownTime.setOnCheckedChangeListener { _, checked ->
             if (applyingDraft) return@setOnCheckedChangeListener
             if (checked && cbSkipUnknownTime.isChecked) cbSkipUnknownTime.isChecked = false
+        }
+        // v1.7.14：排除根目录文件 / 只抓根目录文件 互斥
+        cbSkipRootFiles.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbOnlyRootFiles.isChecked) cbOnlyRootFiles.isChecked = false
+        }
+        cbOnlyRootFiles.setOnCheckedChangeListener { _, checked ->
+            if (applyingDraft) return@setOnCheckedChangeListener
+            if (checked && cbSkipRootFiles.isChecked) cbSkipRootFiles.isChecked = false
         }
 
         // ---- 4. 操作 ----
@@ -1657,7 +1713,7 @@ class MainActivity : Activity() {
         rebuildFavPrefixChips()
         // v1.4.0：保存文件名模板（支持占位符，一次替换不二次展开）
         c4.addView(TextView(this).apply {
-            text = "保存文件名模板（可选：给保存的每个文件重新起名；支持 {原名} {基名} {扩展名} {群名} {群号} {上传者} {日期} {月日} {年} {月} {日} {时} {时分} {季度} {周} {序号} {分类}（{类型} 同义） {年月} {大小} {大小档} {星期} {下载次数} {MD5前8}（{月}/{日}/{时} 两位补零，{时分} = HH-mm 北京时间，{季度} = Q1~Q4，{大小} = 格式化后的文件大小如 1.50 MB）；模板里没写 {原名} / {扩展名} 时自动补原扩展名；如 {日期}_{上传者}_{原名} 或 {年月}_{分类}_{序号}_{基名}；留空 = 用原文件名；上面的文件名前缀会加在模板结果最前面）"
+            text = "保存文件名模板（可选：给保存的每个文件重新起名；支持 {原名} {基名} {扩展名} {群名} {群号} {上传者} {日期} {月日} {年} {月} {日} {时} {时分} {季度} {周} {序号} {序号2} {序号3} {序号4} {分类}（{类型} 同义） {年月} {大小} {大小档} {星期} {下载次数} {MD5前8}（{月}/{日}/{时} 两位补零，{时分} = HH-mm 北京时间，{季度} = Q1~Q4，{大小} = 格式化后的文件大小如 1.50 MB，{序号2}/{序号3}/{序号4} = 2/3/4 位补零序号如 01 / 001 / 0001）；模板里没写 {原名} / {扩展名} 时自动补原扩展名；如 {日期}_{上传者}_{原名} 或 {年月}_{分类}_{序号}_{基名}；留空 = 用原文件名；上面的文件名前缀会加在模板结果最前面）"
             textSize = 12f
             setTextColor(getColor(R.color.text_secondary))
             setPadding(0, dp(4), 0, dp(2))
@@ -1997,11 +2053,17 @@ class MainActivity : Activity() {
         val rowTools19 = row(c4)
         val btnExportDayStats = button(rowTools19, "导出按上传日期统计 CSV", primary = false)
         btnExportDayStats.setOnClickListener { exportDayStats() }
+        // v1.7.14：按群聊 × 类型交叉统计 CSV / 按下载次数分档统计 CSV
+        val rowTools20 = row(c4)
+        val btnExportGroupCategory = button(rowTools20, "导出按群聊×类型交叉统计 CSV", primary = false)
+        btnExportGroupCategory.setOnClickListener { exportGroupCategory() }
+        val btnExportDownloadBands = button(rowTools20, "导出按下载次数分档统计 CSV", primary = false)
+        btnExportDownloadBands.setOnClickListener { exportDownloadBands() }
 
         // ---- 5. 命中预览 ----
         val c5 = card(root, "5. 命中文件预览（条数可选 100/200/500/1000）")
         // v1.4.9：预览关键词筛选（文件名 / 文件夹 / 上传者 / 群名 / 群号，多词空格分隔需全部命中）
-        etPreviewQuery = edit(c5, "预览搜索：文件名 / 文件夹 / 上传者 / 群名（多词空格分隔全部命中；前面加 - 表示排除，如 pdf -答案；空 = 全部）", InputType.TYPE_CLASS_TEXT)
+        etPreviewQuery = edit(c5, "预览搜索：文件名 / 文件夹 / 上传者 / 群名（多词空格分隔全部命中；前面加 - 表示排除，如 pdf -答案；还支持字段前缀：name:讲义 ext:pdf path:资料 up:张三 group:学习，-ext:pdf 排除某字段；空 = 全部）", InputType.TYPE_CLASS_TEXT)
         etPreviewQuery.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -2356,6 +2418,10 @@ class MainActivity : Activity() {
             extAll = cbExtAll.isChecked,
             excludeMinFolderDepth = etExcludeMinFolderDepth.text.toString(),
             excludeMaxFolderDepth = etExcludeMaxFolderDepth.text.toString(),
+            // v1.7.14 新字段
+            nameStartsWithCjk = cbNameStartsWithCjk.isChecked,
+            excludeNameStartsWithCjk = cbExcludeNameStartsWithCjk.isChecked,
+            onlyRootFiles = cbOnlyRootFiles.isChecked,
         )
     }
 
@@ -2514,6 +2580,10 @@ class MainActivity : Activity() {
         cbExtAll.isChecked = d.extAll
         etExcludeMinFolderDepth.setText(d.excludeMinFolderDepth)
         etExcludeMaxFolderDepth.setText(d.excludeMaxFolderDepth)
+        // v1.7.14 新字段
+        cbNameStartsWithCjk.isChecked = d.nameStartsWithCjk
+        cbExcludeNameStartsWithCjk.isChecked = d.excludeNameStartsWithCjk
+        cbOnlyRootFiles.isChecked = d.onlyRootFiles
         } finally {
             applyingDraft = false
         }
@@ -2523,6 +2593,8 @@ class MainActivity : Activity() {
         if (cbNameHasCjk.isChecked && cbExcludeNameCjk.isChecked) cbNameHasCjk.isChecked = false
         if (cbNameHasDigit.isChecked && cbExcludeNameDigit.isChecked) cbNameHasDigit.isChecked = false
         if (cbNameStartsWithDigit.isChecked && cbExcludeNameDigit.isChecked) cbNameStartsWithDigit.isChecked = false
+        if (cbNameStartsWithCjk.isChecked && cbExcludeNameCjk.isChecked) cbNameStartsWithCjk.isChecked = false
+        if (cbNameStartsWithCjk.isChecked && cbExcludeNameStartsWithCjk.isChecked) cbNameStartsWithCjk.isChecked = false
         if (cbNameEndsWithDigit.isChecked && cbExcludeNameDigit.isChecked) cbNameEndsWithDigit.isChecked = false
         if (cbNameHasSpace.isChecked && cbExcludeNameSpace.isChecked) cbNameHasSpace.isChecked = false
         if (cbNameHasLetter.isChecked && cbExcludeNameLetter.isChecked) cbNameHasLetter.isChecked = false
@@ -2537,9 +2609,14 @@ class MainActivity : Activity() {
         if (cbNameEndsWithDigit.isChecked && cbExcludeNameEndsWithDigit.isChecked) cbNameEndsWithDigit.isChecked = false
         // v1.7.11：主体开头/结尾的「只抓」条件同位置互斥（否则必然 0 命中）；老草稿/预设/口令同时带多个时
         // 按 数字 > 英文字母 > 中文 只保留一个（先收口和排除项的冲突，再收口同位置多个「只抓」）
-        val bodyStart = BodyCharRules.startKind(cbNameStartsWithDigit.isChecked, cbNameStartsWithLetter.isChecked)
+        val bodyStart = BodyCharRules.startKind(
+            cbNameStartsWithDigit.isChecked,
+            cbNameStartsWithLetter.isChecked,
+            cbNameStartsWithCjk.isChecked,
+        )
         cbNameStartsWithDigit.isChecked = bodyStart == BodyCharRules.StartKind.DIGIT
         cbNameStartsWithLetter.isChecked = bodyStart == BodyCharRules.StartKind.LETTER
+        cbNameStartsWithCjk.isChecked = bodyStart == BodyCharRules.StartKind.CJK
         val bodyEnd = BodyCharRules.endKind(
             cbNameEndsWithDigit.isChecked,
             cbNameEndsWithLetter.isChecked,
@@ -2553,6 +2630,8 @@ class MainActivity : Activity() {
         if (cbSkipUnknownTime.isChecked && cbOnlyUnknownTime.isChecked) cbOnlyUnknownTime.isChecked = false
         // v1.7.5：跳过空文件 / 只抓空文件互斥（老草稿同时为 true 时优先跳过空文件）
         if (cbSkipEmpty.isChecked && cbOnlyEmpty.isChecked) cbOnlyEmpty.isChecked = false
+        // v1.7.14：排除根目录 / 只抓根目录互斥（老草稿同时为 true 时优先排除根目录）
+        if (cbSkipRootFiles.isChecked && cbOnlyRootFiles.isChecked) cbOnlyRootFiles.isChecked = false
         refreshSortButtons()
         refreshDirLayoutButtons()
         refreshConcurrencyButtons()
@@ -4000,12 +4079,13 @@ class MainActivity : Activity() {
             )
         }
         val filtered = GroupListFilter.filter(items, q, onlyChecked, onlyStarred, onlyUnchecked)
-        val sortedCodes = GroupListFilter.sort(filtered, groupSortMode).map { it.code }
         val byCode = groupsAll.associateBy { it.code }
-        val matched = sortedCodes.mapNotNull { byCode[it] }
-        // v1.1.0：星标的常用群排在最前面（两组内部保持选定排序的先后顺序）
+        // v1.1.0：星标的常用群排在最前面（两组内部保持选定排序的先后顺序）；
+        // v1.7.15 修复：改为走 orderForDisplay，「已勾选排前」时星标只在已勾选/未勾选两组内部置顶，不会把未勾选星标群顶到已勾选群前面
+        val matched = GroupListFilter.orderForDisplay(filtered, groupSortMode, favGroups)
+            .mapNotNull { byCode[it.code] }
         groupsShown.clear()
-        groupsShown.addAll(FavoriteGroups.order(matched, favGroups) { it.code })
+        groupsShown.addAll(matched)
         rebuildGroupList()
         updateSelectedText()
     }
@@ -4704,12 +4784,12 @@ class MainActivity : Activity() {
             cbNameStartsWithLetter.isChecked || cbExcludeNameStartsWithLetter.isChecked ||
             cbExcludeNameEndsWithCjk.isChecked || cbExcludeNameEndsWithDigit.isChecked ||
             cbSkipEmpty.isChecked || cbOnlyEmpty.isChecked || cbSkipDead.isChecked || cbSkipHidden.isChecked || cbExcludeNoExt.isChecked ||
-            cbNameStartsWithDigit.isChecked ||
+            cbNameStartsWithDigit.isChecked || cbNameStartsWithCjk.isChecked || cbExcludeNameStartsWithCjk.isChecked ||
             cbOnlyNew.isChecked || cbOnlyAdded.isChecked ||
             cbDuplicatesOnly.isChecked || cbDuplicatesByMd5.isChecked || cbRequireMd5.isChecked ||
             cbNameHasDigit.isChecked || cbNameHasCjk.isChecked || cbNameHasLetter.isChecked ||
             cbExcludeNameCjk.isChecked || cbExcludeNameDigit.isChecked ||
-            cbSkipRootFiles.isChecked || cbSkipUnknownTime.isChecked ||
+            cbSkipRootFiles.isChecked || cbOnlyRootFiles.isChecked || cbSkipUnknownTime.isChecked ||
             etPrune.text.isNotBlank() || maxResults > 0 || perGroupLimit > 0 ||
             etMaxTotalMb.text.toString().trim().toDoubleOrNull()?.let { it > 0.0 } == true ||
             perGroupMaxMb > 0.0 ||
@@ -4866,6 +4946,10 @@ class MainActivity : Activity() {
             put("extAll", cbExtAll.isChecked)
             put("excludeMinFolderDepth", excludeMinFolderDepth)
             put("excludeMaxFolderDepth", excludeMaxFolderDepth)
+            // v1.7.14 新增
+            put("nameStartsWithCjk", cbNameStartsWithCjk.isChecked)
+            put("excludeNameStartsWithCjk", cbExcludeNameStartsWithCjk.isChecked)
+            put("onlyRootFiles", cbOnlyRootFiles.isChecked)
         }
     }
 
@@ -5044,6 +5128,22 @@ class MainActivity : Activity() {
     private fun exportDayStats() {
         asyncCall(JSONObject().put("cmd", "exportDayStats"), 8000) { r ->
             if (r != null && r.optBoolean("ok")) toast("按上传日期统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.14：导出按群聊 × 类型交叉统计 CSV（每个群各类型计数/合计/总大小/占比）。 */
+    private fun exportGroupCategory() {
+        asyncCall(JSONObject().put("cmd", "exportGroupCategory"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("群聊×类型交叉统计已导出：${r.optString("path")}")
+            else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
+        }
+    }
+
+    /** v1.7.14：导出按下载次数分档统计 CSV（0次 / 1-5次 / 6-20次 / 21-50次 / 51-100次 / 101次以上）。 */
+    private fun exportDownloadBands() {
+        asyncCall(JSONObject().put("cmd", "exportDownloadBands"), 8000) { r ->
+            if (r != null && r.optBoolean("ok")) toast("下载次数分档统计已导出：${r.optString("path")}")
             else toast("导出失败：${r?.optString("error") ?: "连不上 QQ 进程"}")
         }
     }

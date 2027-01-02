@@ -1835,4 +1835,65 @@ class ScanConfigTest {
         assertFalse(combo.matches(entry("a.pdf"), now, "/资料/子目录")) // 2 层被排除
     }
 
+    // ---------- v1.7.14：主体以中文开头（只抓 / 排除） / 只抓根目录文件 ----------
+
+    @Test
+    fun v1714_nameStartsWithCjk_onlyAndExclude() {
+        // 只抓主体以中文开头：扩展名、数字、字母开头都不算；开头空白忽略；含扩展 B 生僻字也算中文
+        val only = ScanConfig(types = emptySet(), nameStartsWithCjk = true)
+        assertTrue(only.matches(entry("数学第12课.pdf"), now))
+        assertTrue(only.matches(entry("通知.pdf"), now))
+        assertTrue(only.matches(entry("  报告.docx"), now))
+        assertTrue(only.matches(entry("𠮷野家.pdf"), now))
+        assertFalse(only.matches(entry("01_讲义.pdf"), now))
+        assertFalse(only.matches(entry("report.pdf"), now))
+        assertFalse(only.matches(entry("　abc.pdf"), now))
+        assertFalse(only.matches(entry("abc.pdf"), now, "/资料")) // 文件夹名里有中文不算，只看文件名主体
+        // 排除主体以中文开头：只排除首字是汉字的，中文在中间 / 字母开头都保留
+        val exclude = ScanConfig(types = emptySet(), excludeNameStartsWithCjk = true)
+        assertFalse(exclude.matches(entry("数学第12课.pdf"), now))
+        assertFalse(exclude.matches(entry("𠮷野家.pdf"), now))
+        assertTrue(exclude.matches(entry("report.pdf"), now))
+        assertTrue(exclude.matches(entry("01_讲义.pdf"), now))
+        assertTrue(exclude.matches(entry("abc通知.pdf"), now))
+        assertTrue(exclude.matches(entry("123.pdf"), now))
+        // 老配置 / 默认值不误伤
+        assertTrue(ScanConfig(types = emptySet()).matches(entry("任意.pdf"), now))
+        // 和关键词独立叠加：只抓中文开头 且 关键词命中才保留
+        val combo = ScanConfig(types = emptySet(), nameStartsWithCjk = true, keyword = "数学")
+        assertTrue(combo.matches(entry("数学第12课.pdf"), now))
+        assertFalse(combo.matches(entry("语文第12课.pdf"), now))
+    }
+
+    @Test
+    fun v1714_onlyRootFiles_andSkipRootFiles() {
+        val onlyRoot = ScanConfig(types = emptySet(), onlyRootFiles = true)
+        assertTrue(onlyRoot.matches(entry("根目录.pdf"), now, ""))
+        assertTrue(onlyRoot.matches(entry("根目录.pdf"), now, "   "))
+        assertFalse(onlyRoot.matches(entry("子目录.pdf"), now, "/资料"))
+        assertFalse(onlyRoot.matches(entry("深层.pdf"), now, "/资料/子目录"))
+        // 只抓根目录 + 文件夹深度上下限：根目录 0 层，最少 1 层会被包含条件拦掉
+        assertFalse(ScanConfig(types = emptySet(), onlyRootFiles = true, minFolderDepth = 1).matches(entry("a.pdf"), now, ""))
+        // 排除根目录文件 与 只抓根目录文件 同时开：没有任何文件能命中
+        val both = ScanConfig(types = emptySet(), skipRootFiles = true, onlyRootFiles = true)
+        assertFalse(both.matches(entry("a.pdf"), now, ""))
+        assertFalse(both.matches(entry("a.pdf"), now, "/资料"))
+        // 只抓根目录 + 只抓上传时间未知 + 关键词 独立叠加
+        val combo = ScanConfig(types = emptySet(), onlyRootFiles = true, onlyUnknownTime = true, keyword = "通知")
+        assertTrue(combo.matches(entry("通知.pdf", uploadTimeSec = 0L), now, ""))
+        assertFalse(combo.matches(entry("通知.pdf", uploadTimeSec = 0L), now, "/资料"))
+        assertFalse(combo.matches(entry("其他.pdf", uploadTimeSec = 0L), now, ""))
+        // 默认 false 不影响原逻辑
+        assertTrue(ScanConfig(types = emptySet()).matches(entry("a.pdf"), now, "/资料"))
+    }
+
+    @Test
+    fun v1714_newFields_defaults_areOff() {
+        val d = ScanConfig()
+        assertFalse(d.nameStartsWithCjk)
+        assertFalse(d.excludeNameStartsWithCjk)
+        assertFalse(d.onlyRootFiles)
+        assertEquals(d, d.copy())
+    }
+
 }
